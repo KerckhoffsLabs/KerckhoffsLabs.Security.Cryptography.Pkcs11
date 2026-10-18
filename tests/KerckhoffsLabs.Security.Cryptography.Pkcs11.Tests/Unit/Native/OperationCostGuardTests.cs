@@ -140,6 +140,21 @@ public sealed class OperationCostGuardTests
         Assert.True(allocated <= 480, $"Reading one attribute allocated {allocated} B; the budget is 480 B.");
     }
 
+    // The span-first workers write where the caller says: no buffer that scales with the input, on
+    // either side.
+    [Fact]
+    public void TryEncrypt_AllocatesNoInputSizedBuffer()
+        => AssertAllocationSlope(maxBuffersPerInput: 0, (session, data) =>
+            session.TryEncrypt(Gcm(), new ObjectHandle(1), data, Destination.AsSpan(0, data.Length + 16), out _));
+
+    [Fact]
+    public void TryDecrypt_AllocatesNoInputSizedBuffer()
+        => AssertAllocationSlope(maxBuffersPerInput: 0, (session, data) =>
+            session.TryDecrypt(Gcm(), new ObjectHandle(1), data, Destination.AsSpan(0, data.Length - 16), out _));
+
+    // Large enough for the 2 MiB input plus a tag; reused so the destination is not what is measured.
+    private static readonly byte[] Destination = new byte[LargeInput + 16];
+
     private static Mechanism Gcm() => new(CKM.CKM_AES_GCM, new CkmAesGcmParams(new byte[12], [], tagBits: 128));
 
     private delegate void Operation(Pkcs11SessionCore session, ReadOnlySpan<byte> data);
