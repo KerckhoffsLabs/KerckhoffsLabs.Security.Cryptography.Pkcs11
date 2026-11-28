@@ -37,11 +37,12 @@ public sealed class AllocationBudgetTests
     // set from (about 10% headroom, as for the core's 480 B attribute-read budget).
     public static TheoryData<string, bool, int> Budgets => new()
     {
-        // The key-strength read under Recommended costs 528 B on either key: its attribute template and result, the
-        // KeyStrengthRequest and its `with` copies, and a third lease with its token-gate record.
-        { "HMAC-SHA256 sign", true, 1336 },        // 1,208 B
+        // The key-strength read under Recommended costs 392 B on either key: its attribute template and result, the
+        // KeyStrengthRequest (built once; it was 528 B with two `with` copies of it), and a third lease with its
+        // token-gate record.
+        { "HMAC-SHA256 sign", true, 1184 },        // 1,072 B
         { "HMAC-SHA256 sign", false, 752 },        // 680 B
-        { "AES-GCM encrypt 32 B", true, 1160 },    // 1,048 B
+        { "AES-GCM encrypt 32 B", true, 1008 },    // 912 B
         { "AES-GCM encrypt 32 B", false, 576 },    // 520 B
         // Keyless: the policy reads no key, so both cost the same.
         { "SHA-256 digest", true, 600 },           // 544 B

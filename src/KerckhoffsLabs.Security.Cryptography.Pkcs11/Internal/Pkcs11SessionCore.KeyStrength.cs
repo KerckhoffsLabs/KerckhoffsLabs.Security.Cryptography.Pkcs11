@@ -19,13 +19,23 @@ internal sealed partial class Pkcs11SessionCore
     private bool InspectsKeys => _effectivePolicy.InspectsKeys;
 
     /// <summary>
+    /// Whether the effective policy can refuse a key the session has just created, so that reading it back is worth a
+    /// round trip. Only a <see cref="ComposedCryptoPolicy"/> can say it cannot: it judges a <see cref="KeyStrengthRequest"/>
+    /// with its key-strength rule alone, and that rule declares it (<see cref="KeyStrengthRule.JudgesCreatedKeys"/>).
+    /// Any other policy, a caller's own or a wrapper around a built-in one, is assumed to judge them, and is read for.
+    /// </summary>
+    private bool JudgesCreatedKeys
+        => _effectivePolicy is not ComposedCryptoPolicy composed || composed.Catalogue.KeyStrength.JudgesCreatedKeys;
+
+    /// <summary>
     /// Submits the strength of the key <paramref name="key"/> points at to the policy, before the token is
     /// asked to use it. Does nothing unless the policy inspects keys.
     /// </summary>
     /// <remarks>
     /// Nothing is cached: a handle can be reused for a different key (destroyed and recreated, or another
     /// session's object), so each guarded call reads the key the handle names now. The read is one
-    /// <c>C_GetAttributeValue</c> call (see <see cref="ReadKeyStrength"/>), and only under an inspecting policy.
+    /// <c>C_GetAttributeValue</c> call, and a second for an RSA or EC key's modulus or curve (see
+    /// <see cref="ReadKeyStrength"/>), and only under an inspecting policy.
     /// </remarks>
     /// <exception cref="CryptoPolicyViolationException">The policy refused the key.</exception>
     /// <param name="key">The key the operation uses.</param>
@@ -80,20 +90,21 @@ internal sealed partial class Pkcs11SessionCore
         if (size is { } attribute && value is null && read.IsUnanswered(slot))
             value = ReadUlongOrNull(key, attribute);
 
-        KeyStrengthRequest request = Describe(keyType, source, size, value) with { Operation = operation };
-        return keyType switch
+        // The request is built once, with everything read: no copies of it on the way.
+        int? modulusBits = keyType == CKK.CKK_RSA
+            ? BitLength(ReadValueOrNull(key, CKA.CKA_MODULUS, read.ModulusLength, read.IsUnanswered(UnansweredAttributes.Modulus)))
+            : null;
+        Pkcs11ECCurve? curve = keyType == CKK.CKK_EC
+            ? NamedCurveOf(ReadValueOrNull(key, CKA.CKA_EC_PARAMS, read.EcParamsLength, read.IsUnanswered(UnansweredAttributes.EcParams)))
+            : null;
+        return new KeyStrengthRequest(keyType, source)
         {
-            CKK.CKK_RSA => request with
-            {
-                ModulusBits = BitLength(ReadValueOrNull(key, CKA.CKA_MODULUS, read.ModulusLength,
-                    read.IsUnanswered(UnansweredAttributes.Modulus))),
-            },
-            CKK.CKK_EC => request with
-            {
-                Curve = NamedCurveOf(ReadValueOrNull(key, CKA.CKA_EC_PARAMS, read.EcParamsLength,
-                    read.IsUnanswered(UnansweredAttributes.EcParams))),
-            },
-            _ => request,
+            ValueLengthBytes = size == CKA.CKA_VALUE_LEN ? LengthOf(value) : null,
+            ParameterSet = size == CKA.CKA_PARAMETER_SET ? value : null,
+            HssLevels = size == CKA.CKA_HSS_LEVELS ? value : null,
+            ModulusBits = modulusBits,
+            Curve = curve,
+            Operation = operation,
         };
     }
 
@@ -278,7 +289,8 @@ internal sealed partial class Pkcs11SessionCore
     /// <summary>
     /// The post-check: reads back each key the token has just <paramref name="created"/> and submits what the
     /// token actually made. If any is refused, every handle in <paramref name="created"/> is destroyed (both
-    /// halves of a pair go together) and none is returned. Does nothing unless the policy inspects keys.
+    /// halves of a pair go together) and none is returned. Does nothing unless the policy inspects keys and can refuse
+    /// a created key (<see cref="JudgesCreatedKeys"/>).
     /// </summary>
     /// <remarks>
     /// The template may have stated nothing (the token chose a default), or a value the token did not honour;
@@ -289,7 +301,7 @@ internal sealed partial class Pkcs11SessionCore
     /// <exception cref="CryptoPolicyViolationException">The policy refused a created key.</exception>
     private void EnforceCreatedKeyStrength(params ReadOnlySpan<ObjectHandle> created)
     {
-        if (!InspectsKeys)
+        if (!InspectsKeys || !JudgesCreatedKeys)
             return;
 
         ICryptoPolicy policy = _effectivePolicy;

@@ -39,12 +39,16 @@ internal static class ExistingKeyStrength
 
     /// <summary><see cref="CryptoPolicy.Recommended"/>'s rule: RSA-2048 and the curve allow-list, for every operation.</summary>
     internal static KeyStrengthRule Recommended(FrozenDictionary<string, string> allowedCurves)
-        => KeyStrengthRule.FromDelegate(request => Judge(request, allowedCurves, legacyVerify: false), RecommendedRationale);
+        => KeyStrengthRule.FromDelegate(request => Judge(request, allowedCurves, legacyVerify: false), RecommendedRationale,
+            judgesCreatedKeys: false);
 
     /// <summary><see cref="CryptoPolicy.NistApproved"/>'s rule: as Recommended's, with SP 800-131A's legacy-use verification.</summary>
     internal static KeyStrengthRule NistApproved(FrozenDictionary<string, string> allowedCurves)
-        => KeyStrengthRule.FromDelegate(request => Judge(request, allowedCurves, legacyVerify: true), NistApprovedRationale);
+        => KeyStrengthRule.FromDelegate(request => Judge(request, allowedCurves, legacyVerify: true), NistApprovedRationale,
+            judgesCreatedKeys: false);
 
+    // A request from any source but ExistingKey is allowed, which is what lets both rules say they do not judge
+    // created keys (KeyStrengthRule.JudgesCreatedKeys): keep the two in step.
     private static PolicyDecision Judge(KeyStrengthRequest request, FrozenDictionary<string, string> allowedCurves, bool legacyVerify)
     {
         if (request.Source != KeyStrengthSource.ExistingKey)
