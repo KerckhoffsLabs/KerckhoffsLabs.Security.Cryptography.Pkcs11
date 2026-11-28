@@ -94,15 +94,16 @@ public sealed class KeyOperationCallCountTests
     }
 
     // What a key's first operation adds, once, and the second does not repeat:
-    // - every private key: CKA_ALWAYS_AUTHENTICATE, through the generic two-call reader (length, then value), so a key
-    //   that needs a context login gets one; the answer is kept on the Pkcs11Key;
-    // - an RSA decryption key: its modulus, through the same reader, to refuse a ciphertext the key cannot have made.
+    // - every private key: CKA_ALWAYS_AUTHENTICATE, in one call into a one-byte buffer, so a key that needs a context
+    //   login gets one; the answer is kept on the Pkcs11Key (it was two calls, through the generic reader);
+    // - an RSA decryption key: its modulus, through the generic two-call reader (length, then value), to refuse a
+    //   ciphertext the key cannot have made.
     [Theory]
-    [InlineData("ECDSA P-256 sign", true, "C_GetAttributeValue×4, C_Sign×2, C_SignInit×1")]
-    [InlineData("ECDSA P-256 sign", false, "C_GetAttributeValue×2, C_Sign×2, C_SignInit×1")]
-    [InlineData("RSA-2048 PSS sign", true, "C_GetAttributeValue×4, C_Sign×2, C_SignInit×1")]
-    [InlineData("RSA-2048 OAEP decrypt", true, "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×6")]
-    [InlineData("RSA-2048 OAEP decrypt", false, "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×4")]
+    [InlineData("ECDSA P-256 sign", true, "C_GetAttributeValue×3, C_Sign×2, C_SignInit×1")]
+    [InlineData("ECDSA P-256 sign", false, "C_GetAttributeValue×1, C_Sign×2, C_SignInit×1")]
+    [InlineData("RSA-2048 PSS sign", true, "C_GetAttributeValue×3, C_Sign×2, C_SignInit×1")]
+    [InlineData("RSA-2048 OAEP decrypt", true, "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×5")]
+    [InlineData("RSA-2048 OAEP decrypt", false, "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×3")]
     // A secret key and a public key read nothing more on first use.
     [InlineData("AES-GCM encrypt", true, "C_Encrypt×1, C_EncryptInit×1, C_GetAttributeValue×1")]
     [InlineData("ECDSA P-256 verify", true, "C_GetAttributeValue×2, C_Verify×1, C_VerifyInit×1")]
