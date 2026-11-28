@@ -265,18 +265,20 @@ public sealed class Pkcs11SessionCoreMessageAndMiscTests
 
     private sealed class MechListFake : SessionTestModule
     {
-        public CKR SessionInfoRv = CKR.CKR_OK;
-        public readonly CKR MechListRv = CKR.CKR_OK;
+        public CKR MechListRv = CKR.CKR_OK;
         public CKM[] Mechanisms = [CKM.CKM_AES_GCM, CKM.CKM_SHA256];
         public int SessionInfoCalls { get; private set; }
         public int MechListCalls { get; private set; }
+        public List<ulong> ListedSlots { get; } = [];
 
+        // Answers for another slot than the session's, so a probe that took the slot from here would read the wrong list.
         protected override CKR C_GetSessionInfo(NativeCULong session, ref CK_SESSION_INFO info)
-        { SessionInfoCalls++; info.SlotId = (NativeCULong)1; return SessionInfoRv; }
+        { SessionInfoCalls++; info.SlotId = (NativeCULong)99; return CKR.CKR_OK; }
 
         protected override CKR C_GetMechanismList(NativeCULong slotId, NativeBuffer<NativeCULong> mechanismList, ref NativeCULong count)
         {
             MechListCalls++;
+            ListedSlots.Add((ulong)slotId);
             if (mechanismList.IsNull) { count = (NativeCULong)Mechanisms.Length; return MechListRv; }
             for (int i = 0; i < Mechanisms.Length; i++)
                 mechanismList.Span[i] = (NativeCULong)(ulong)Mechanisms[i];
@@ -311,13 +313,26 @@ public sealed class Pkcs11SessionCoreMessageAndMiscTests
         Assert.True(s.SupportsMechanism(CKM.CKM_SHA256));
         Assert.False(s.SupportsMechanism(CKM.CKM_RSA_PKCS));
 
-        Assert.Equal(1, fake.SessionInfoCalls); // probe ran exactly once; later calls hit the cache
+        Assert.Equal(2, fake.MechListCalls); // the probe (a count, then the list) ran once; later calls hit the cache
+    }
+
+    // The list is the token's in the slot the session was opened on, which the session knows: no C_GetSessionInfo.
+    [Fact]
+    public void SupportsMechanism_ReadsTheListOfTheSessionsSlot_WithoutAskingTheModuleForIt()
+    {
+        using var fake = new MechListFake();
+        using var s = fake.CreateSession(SessionId, slotId: 7);
+
+        Assert.True(s.SupportsMechanism(CKM.CKM_AES_GCM));
+
+        Assert.Equal([7UL, 7UL], fake.ListedSlots);
+        Assert.Equal(0, fake.SessionInfoCalls);
     }
 
     [Fact]
-    public void SupportsMechanism_GetSessionInfoFails_ReturnsFalse()
+    public void SupportsMechanism_MechanismListFails_ReturnsFalse()
     {
-        using var fake = new MechListFake { SessionInfoRv = CKR.CKR_SESSION_HANDLE_INVALID };
+        using var fake = new MechListFake { MechListRv = CKR.CKR_DEVICE_ERROR };
         using var s = fake.CreateSession(SessionId);
         Assert.False(s.SupportsMechanism(CKM.CKM_AES_GCM));
     }
@@ -345,7 +360,7 @@ public sealed class Pkcs11SessionCoreMessageAndMiscTests
         s.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => s.SupportsMechanism(CKM.CKM_AES_GCM));
-        Assert.Equal(1, fake.SessionInfoCalls);              // and it did not re-probe on the way out
+        Assert.Equal(2, fake.MechListCalls);                 // and it did not re-probe on the way out
     }
 
     // === DigestKey ==========================================================

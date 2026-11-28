@@ -701,7 +701,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
 
     /// <summary>
     /// Lazy-cached set of mechanism types supported by the token in this session's slot.
-    /// Populated on first access via C_GetSessionInfo + C_GetMechanismList. Both the population
+    /// Populated on first access via C_GetMechanismList on <see cref="_slotId"/>. Both the population
     /// and the reads run under <see cref="_busyLock"/>, which is what publishes the set safely.
     /// </summary>
     private HashSet<CKM>? _supportedMechanisms;
@@ -713,16 +713,13 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// </summary>
     private Dictionary<CKM, ulong?>? _mechanismFlags;
 
-    /// <summary>The slot the mechanism list was read from, set with <see cref="_supportedMechanisms"/>.</summary>
-    private NativeCULong _mechanismSlotId;
-
     /// <summary>
     /// Returns true if the token in this session's slot supports the given mechanism.
     /// Result is cached after the first call.
     /// </summary>
     /// <remarks>
     /// Takes the busy lock for the whole body, like every other native-touching method: the probe
-    /// issues C_GetSessionInfo and C_GetMechanismList, which must not overlap another thread's
+    /// issues C_GetMechanismList, which must not overlap another thread's
     /// in-flight call on this session. The lock spans the cached read as well, because reading the
     /// cache reference outside it is the unsafe-publication half of the same race — one thread can
     /// otherwise observe the reference before the set it points at is fully constructed.
@@ -759,23 +756,20 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         _mechanismFlags ??= [];
         if (!_mechanismFlags.TryGetValue(mechanism, out ulong? flags))
         {
-            CKR rv = _pkcs11Library.C_GetMechanismInfo(_mechanismSlotId, mechanism, out CK_MECHANISM_INFO info);
+            CKR rv = _pkcs11Library.C_GetMechanismInfo(_slotId, mechanism, out CK_MECHANISM_INFO info);
             flags = rv == CKR.CKR_OK ? (ulong)info.Flags : null;
             _mechanismFlags[mechanism] = flags;
         }
         return flags is not { } known || (known & requiredFlags) == requiredFlags;
     }
 
-    // The caller holds the busy lock.
+    // The caller holds the busy lock. The list is the token's, read from the slot the session was opened on: the
+    // session knows it, so no C_GetSessionInfo asks for it.
     private bool IsMechanismListed(CKM mechanism)
     {
         if (_supportedMechanisms is null)
         {
-            CKR rv = _pkcs11Library.C_GetSessionInfo(_sessionId, out CK_SESSION_INFO info);
-            if (rv != CKR.CKR_OK) return false;
-            _mechanismSlotId = info.SlotId;
-
-            rv = _pkcs11Library.C_GetMechanismList(info.SlotId, [], out NativeCULong count);
+            CKR rv = _pkcs11Library.C_GetMechanismList(_slotId, [], out NativeCULong count);
             if (rv != CKR.CKR_OK || count.Value == 0)
             {
                 _supportedMechanisms = [];
@@ -783,7 +777,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             }
 
             CKM[] list = new CKM[(int)count.Value];
-            rv = _pkcs11Library.C_GetMechanismList(info.SlotId, list, out count);
+            rv = _pkcs11Library.C_GetMechanismList(_slotId, list, out count);
             // Only the first `count` entries were returned; the rest still hold default(CKM), which is a
             // real mechanism (CKM_RSA_PKCS_KEY_PAIR_GEN) the module never reported.
             _supportedMechanisms = rv == CKR.CKR_OK ? [.. list.AsSpan(0, (int)Math.Min(count.Value, (ulong)list.Length))] : [];
