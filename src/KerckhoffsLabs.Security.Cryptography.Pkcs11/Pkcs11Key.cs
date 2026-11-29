@@ -227,6 +227,15 @@ public sealed partial class Pkcs11Key : IDisposable
         ObjectHandle handle = PrivateHandle;
         if (handle.IsInvalid)
             return false;
+
+        // One call into a one-byte buffer. An attribute the key lacks or will not reveal reads as false, as the generic
+        // read below decodes it; the answer is kept on the key, so anything else (an error, a value that is not one
+        // CK_BBOOL long) goes to the generic read, which reports it as before rather than remembering a guess.
+        CKR rv = _session.Core.ReadBool(handle, CKA.CKA_ALWAYS_AUTHENTICATE, out bool? value);
+        if (value is { } read)
+            return read;
+        if (rv is CKR.CKR_ATTRIBUTE_TYPE_INVALID or CKR.CKR_ATTRIBUTE_SENSITIVE)
+            return false;
         using var attrs = _session.Core.GetAttributeValue(handle, [CKA.CKA_ALWAYS_AUTHENTICATE]);
         return Decode(attrs[0], static a => a.GetValueAsBool(), false);
     }

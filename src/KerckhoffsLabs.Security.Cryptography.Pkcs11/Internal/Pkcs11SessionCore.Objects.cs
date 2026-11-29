@@ -133,6 +133,17 @@ internal sealed partial class Pkcs11SessionCore
     }
 
     /// <summary>
+    /// Reads one <c>CK_BBOOL</c> attribute in one <c>C_GetAttributeValue</c> call (<see cref="ObjectIdentityReader.ReadBool"/>):
+    /// the module's answer, and the value when it is a clean one.
+    /// </summary>
+    internal CKR ReadBool(ObjectHandle objectHandle, CKA attribute, out bool? value)
+    {
+        using var _ = AcquireExclusive();
+
+        return ObjectIdentityReader.ReadBool(_pkcs11Library, _sessionId, (NativeCULong)objectHandle.ObjectId, attribute, out value);
+    }
+
+    /// <summary>
     /// The most attributes a read lays out on the stack: the template and the two arrays that record
     /// what was allocated for it. A longer read puts them on the heap, so no caller can exhaust the
     /// stack by asking for many attributes.

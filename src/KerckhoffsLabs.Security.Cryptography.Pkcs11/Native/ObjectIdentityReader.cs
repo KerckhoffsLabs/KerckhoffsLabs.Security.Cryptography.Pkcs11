@@ -142,12 +142,25 @@ internal static unsafe class ObjectIdentityReader
     /// </summary>
     internal static bool? TryReadBool(LowLevelPkcs11Library library, NativeCULong session, NativeCULong objectId, CKA attribute)
     {
-        byte value = 0;
-        Span<CK_ATTRIBUTE> template = [Entry(attribute, &value, sizeof(byte))];
-        if (library.C_GetAttributeValue(session, objectId, template) != CKR.CKR_OK
-            || (ulong)template[0].valueLen != sizeof(byte))
-            return null;
-        return value != 0;
+        _ = ReadBool(library, session, objectId, attribute, out bool? value);
+        return value;
+    }
+
+    /// <summary>
+    /// <see cref="TryReadBool"/> with the module's answer: <paramref name="value"/> is set only for <c>CKR_OK</c> and a
+    /// value one <c>CK_BBOOL</c> long, and the return value lets the caller tell an attribute the object lacks or will
+    /// not reveal (<c>CKR_ATTRIBUTE_TYPE_INVALID</c>, <c>CKR_ATTRIBUTE_SENSITIVE</c>) from a failure.
+    /// </summary>
+    internal static CKR ReadBool(LowLevelPkcs11Library library, NativeCULong session, NativeCULong objectId, CKA attribute,
+        out bool? value)
+    {
+        value = null;
+        byte answer = 0;
+        Span<CK_ATTRIBUTE> template = [Entry(attribute, &answer, sizeof(byte))];
+        CKR rv = library.C_GetAttributeValue(session, objectId, template);
+        if (rv == CKR.CKR_OK && (ulong)template[0].valueLen == sizeof(byte))
+            value = answer != 0;
+        return rv;
     }
 
     /// <summary>
