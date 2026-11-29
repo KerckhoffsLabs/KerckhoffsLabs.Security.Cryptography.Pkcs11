@@ -70,7 +70,7 @@ public static class CryptoPolicy
     /// <see cref="ICryptoPolicy.AllowsOverride"/> false unless changed; <c>CryptoPolicy.NistApproved</c> itself never changes.
     /// </para>
     /// </remarks>
-    public static ComposedCryptoPolicy NistApproved { get; } = NistApprovedDefinition.Create();
+    public static ComposedCryptoPolicy NistApproved => NistApprovedHolder.Instance;
 
     /// <summary>
     /// Allows only the NSA CNSA 2.0 algorithms at their CNSA 2.0 sizes: AES-256 in GCM (128-bit tag only) and
@@ -118,7 +118,7 @@ public static class CryptoPolicy
     /// itself never changes.
     /// </para>
     /// </remarks>
-    public static ComposedCryptoPolicy Cnsa20 { get; } = Cnsa20Definition.Create();
+    public static ComposedCryptoPolicy Cnsa20 => Cnsa20Holder.Instance;
 
     /// <summary>
     /// Allows everything, including broken algorithms and plaintext key export. For legacy interop only.
@@ -142,4 +142,18 @@ public static class CryptoPolicy
     /// </para>
     /// </remarks>
     public static ICryptoPolicy AllowInsecure { get; } = new AllowInsecurePolicy();
+
+    // Every library reads Recommended at load, which runs this class's type initializer. NistApproved and
+    // Cnsa20 each live in their own holder, so a policy is built on its first read, not at that load, and
+    // Native AOT does not link a definition the application never names. The runtime runs each holder's
+    // initializer once, so every read returns the same instance.
+    private static class NistApprovedHolder
+    {
+        internal static readonly ComposedCryptoPolicy Instance = NistApprovedDefinition.Create();
+    }
+
+    private static class Cnsa20Holder
+    {
+        internal static readonly ComposedCryptoPolicy Instance = Cnsa20Definition.Create();
+    }
 }

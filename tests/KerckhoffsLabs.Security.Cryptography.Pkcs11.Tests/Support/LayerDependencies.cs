@@ -184,6 +184,10 @@ internal static class LayerDependencies
         }
     }
 
+    /// <summary>The types, fields and methods the IL of <paramref name="method"/> refers to; none when it has no body.</summary>
+    public static IEnumerable<MemberInfo> IlReferences(MethodBase method)
+        => method.GetMethodBody() is { } body ? IlReferences(method, body) : [];
+
     // The members referred to by the metadata tokens in method's IL.
     private static IEnumerable<MemberInfo> IlReferences(MethodBase method, MethodBody body)
     {
