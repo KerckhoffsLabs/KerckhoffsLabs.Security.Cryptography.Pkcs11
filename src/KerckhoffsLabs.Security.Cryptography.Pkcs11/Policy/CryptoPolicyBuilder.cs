@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -323,12 +322,12 @@ public sealed class CryptoPolicyBuilder
     /// <summary>Builds the policy from the builder's current rules.</summary>
     public ComposedCryptoPolicy Build() => new(_name, _allowsOverride, new PolicyCatalogue
     {
-        AllowedMechanisms = _mechanisms.ToFrozenDictionary(),
-        AllowedVendorMechanisms = _vendorMechanisms.ToFrozenDictionary(),
-        AllowedHashes = _hashes.ToFrozenDictionary(StringComparer.Ordinal),
-        AllowedCurves = _curves.ToFrozenDictionary(StringComparer.Ordinal),
-        AllowedKdfs = _kdfs.ToFrozenDictionary(),
-        AllowedKeyAgreementKeyTypes = _keyAgreementKeyTypes.ToFrozenDictionary(),
+        AllowedMechanisms = Table(_mechanisms),
+        AllowedVendorMechanisms = Table(_vendorMechanisms),
+        AllowedHashes = Table(_hashes),
+        AllowedCurves = Table(_curves),
+        AllowedKdfs = Table(_kdfs),
+        AllowedKeyAgreementKeyTypes = Table(_keyAgreementKeyTypes),
         RsaKeyGeneration = _rsaKeyGeneration,
         KeyTemplate = _keyTemplate,
         KeyMaterialExport = _keyMaterialExport,
@@ -336,12 +335,12 @@ public sealed class CryptoPolicyBuilder
         UnlistedMechanismHint = _unlistedMechanismHint,
         BuiltInReference = _builtInReference,
         Documentation = _documentation,
-        DocumentedRefusedMechanisms = _refusedMechanisms.ToFrozenDictionary(),
-        DocumentedRefusedHashes = _refusedHashes.ToFrozenDictionary(StringComparer.Ordinal),
-        DocumentedRefusedCurves = _refusedCurves.ToFrozenDictionary(StringComparer.Ordinal),
-        DocumentedRefusedKdfs = _refusedKdfs.ToFrozenDictionary(),
-        DocumentedRefusedKeyAgreementKeyTypes = _refusedKeyAgreementKeyTypes.ToFrozenDictionary(),
-        DocumentedRefusedPrfs = _refusedPrfs.ToFrozenDictionary(StringComparer.Ordinal),
+        DocumentedRefusedMechanisms = Table(_refusedMechanisms),
+        DocumentedRefusedHashes = Table(_refusedHashes),
+        DocumentedRefusedCurves = Table(_refusedCurves),
+        DocumentedRefusedKdfs = Table(_refusedKdfs),
+        DocumentedRefusedKeyAgreementKeyTypes = Table(_refusedKeyAgreementKeyTypes),
+        DocumentedRefusedPrfs = Table(_refusedPrfs),
     });
 
     private static string ValidateName(string name)
@@ -384,6 +383,11 @@ public sealed class CryptoPolicyBuilder
 
     private static string CurveOid(Pkcs11ECCurve curve) =>
         curve.Oid ?? throw new ArgumentException("The curve has no OID.", nameof(curve));
+
+    // The built policy's own copy of a builder table, with the same comparer: the builder can go on changing its table
+    // (ToBuilder, or a caller who keeps the builder), and the policy never sees it.
+    private static ReadOnlyTable<TKey, TValue> Table<TKey, TValue>(Dictionary<TKey, TValue> source) where TKey : notnull
+        => new(source, source.Comparer);
 
     private static void Copy<TKey, TValue>(IReadOnlyDictionary<TKey, TValue> source, Dictionary<TKey, TValue> target) where TKey : notnull
     {

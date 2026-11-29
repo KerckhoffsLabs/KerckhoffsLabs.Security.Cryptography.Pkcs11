@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
@@ -38,18 +37,26 @@ internal static class ExistingKeyStrength
         "Other key types are not judged by size.";
 
     /// <summary><see cref="CryptoPolicy.Recommended"/>'s rule: RSA-2048 and the curve allow-list, for every operation.</summary>
-    internal static KeyStrengthRule Recommended(FrozenDictionary<string, string> allowedCurves)
-        => KeyStrengthRule.FromDelegate(request => Judge(request, allowedCurves, legacyVerify: false), RecommendedRationale,
+    /// <param name="allowedCurves">The policy's curve allow-list, OID to rationale; the rule keeps its own copy.</param>
+    internal static KeyStrengthRule Recommended(IEnumerable<KeyValuePair<string, string>> allowedCurves)
+    {
+        var curves = new ReadOnlyTable<string, string>(allowedCurves, StringComparer.Ordinal);
+        return KeyStrengthRule.FromDelegate(request => Judge(request, curves, legacyVerify: false), RecommendedRationale,
             judgesCreatedKeys: false);
+    }
 
     /// <summary><see cref="CryptoPolicy.NistApproved"/>'s rule: as Recommended's, with SP 800-131A's legacy-use verification.</summary>
-    internal static KeyStrengthRule NistApproved(FrozenDictionary<string, string> allowedCurves)
-        => KeyStrengthRule.FromDelegate(request => Judge(request, allowedCurves, legacyVerify: true), NistApprovedRationale,
+    /// <param name="allowedCurves">The policy's curve allow-list, OID to rationale; the rule keeps its own copy.</param>
+    internal static KeyStrengthRule NistApproved(IEnumerable<KeyValuePair<string, string>> allowedCurves)
+    {
+        var curves = new ReadOnlyTable<string, string>(allowedCurves, StringComparer.Ordinal);
+        return KeyStrengthRule.FromDelegate(request => Judge(request, curves, legacyVerify: true), NistApprovedRationale,
             judgesCreatedKeys: false);
+    }
 
     // A request from any source but ExistingKey is allowed, which is what lets both rules say they do not judge
     // created keys (KeyStrengthRule.JudgesCreatedKeys): keep the two in step.
-    private static PolicyDecision Judge(KeyStrengthRequest request, FrozenDictionary<string, string> allowedCurves, bool legacyVerify)
+    private static PolicyDecision Judge(KeyStrengthRequest request, ReadOnlyTable<string, string> allowedCurves, bool legacyVerify)
     {
         if (request.Source != KeyStrengthSource.ExistingKey)
             return PolicyDecision.Allow;
@@ -75,7 +82,7 @@ internal static class ExistingKeyStrength
             $"use a key of at least {MinimumModulusBits} bits."),
     };
 
-    private static PolicyDecision JudgeCurve(Pkcs11ECCurve? curve, CryptoOperation? operation, FrozenDictionary<string, string> allowedCurves,
+    private static PolicyDecision JudgeCurve(Pkcs11ECCurve? curve, CryptoOperation? operation, ReadOnlyTable<string, string> allowedCurves,
         bool legacyVerify) => curve switch
         {
             null => PolicyDecision.Deny(

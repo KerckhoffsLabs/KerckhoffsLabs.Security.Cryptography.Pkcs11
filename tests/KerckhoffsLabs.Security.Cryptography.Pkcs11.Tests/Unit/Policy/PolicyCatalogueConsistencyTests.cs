@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
@@ -130,12 +129,12 @@ public sealed class PolicyCatalogueConsistencyTests
         KeyMaterialExport = c.KeyMaterialExport,
         KeyStrength = c.KeyStrength,
         UnlistedMechanismHint = c.UnlistedMechanismHint,
-        DocumentedRefusedMechanisms = FrozenDictionary<CKM, DocumentedRefusal>.Empty,
-        DocumentedRefusedHashes = FrozenDictionary<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedCurves = FrozenDictionary<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedKdfs = FrozenDictionary<CKD, DocumentedRefusal>.Empty,
-        DocumentedRefusedKeyAgreementKeyTypes = FrozenDictionary<CKK, DocumentedRefusal>.Empty,
-        DocumentedRefusedPrfs = FrozenDictionary<string, DocumentedRefusal>.Empty,
+        DocumentedRefusedMechanisms = ReadOnlyTable<CKM, DocumentedRefusal>.Empty,
+        DocumentedRefusedHashes = ReadOnlyTable<string, DocumentedRefusal>.Empty,
+        DocumentedRefusedCurves = ReadOnlyTable<string, DocumentedRefusal>.Empty,
+        DocumentedRefusedKdfs = ReadOnlyTable<CKD, DocumentedRefusal>.Empty,
+        DocumentedRefusedKeyAgreementKeyTypes = ReadOnlyTable<CKK, DocumentedRefusal>.Empty,
+        DocumentedRefusedPrfs = ReadOnlyTable<string, DocumentedRefusal>.Empty,
     };
 
     private static IEnumerable<PolicyRequest> EveryRequest(PolicyCatalogue c)
@@ -202,7 +201,7 @@ public sealed class PolicyCatalogueConsistencyTests
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
-    private static FrozenSet<string> AllowedPrfs(PolicyCatalogue catalogue, string familyPrefix) =>
+    private static ReadOnlyHashSet<string> AllowedPrfs(PolicyCatalogue catalogue, string familyPrefix) =>
         Assert.Single(PolicyCatalogueMarkdown.AllowedKdfPrfs(catalogue), kv => kv.Key.StartsWith(familyPrefix, StringComparison.Ordinal)).Value;
 
     private static IEnumerable<(Mechanism Mechanism, CryptoOperation Operation, string Prf, string Family)> KdfRequestsOverEveryPrf()

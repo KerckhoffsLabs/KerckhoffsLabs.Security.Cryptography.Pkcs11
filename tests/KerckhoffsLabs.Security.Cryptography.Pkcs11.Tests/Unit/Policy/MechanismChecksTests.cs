@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -10,25 +9,25 @@ public sealed class MechanismChecksTests
 {
     private static readonly PolicyCatalogue Owner = new()
     {
-        AllowedMechanisms = FrozenDictionary<CKM, MechanismRule>.Empty,
-        AllowedVendorMechanisms = FrozenDictionary<ulong, MechanismRule>.Empty,
-        AllowedHashes = FrozenDictionary<string, AllowedHash>.Empty,
-        AllowedCurves = FrozenDictionary<string, string>.Empty,
-        AllowedKdfs = FrozenDictionary<CKD, string>.Empty,
-        AllowedKeyAgreementKeyTypes = FrozenDictionary<CKK, string>.Empty,
+        AllowedMechanisms = ReadOnlyTable<CKM, MechanismRule>.Empty,
+        AllowedVendorMechanisms = ReadOnlyTable<ulong, MechanismRule>.Empty,
+        AllowedHashes = ReadOnlyTable<string, AllowedHash>.Empty,
+        AllowedCurves = ReadOnlyTable<string, string>.Empty,
+        AllowedKdfs = ReadOnlyTable<CKD, string>.Empty,
+        AllowedKeyAgreementKeyTypes = ReadOnlyTable<CKK, string>.Empty,
         RsaKeyGeneration = RsaKeyGenerationRule.Minimum(2048),
         KeyTemplate = KeyTemplateRule.RequireSensitive(),
         KeyMaterialExport = KeyMaterialExportRule.Refuse(),
         KeyStrength = KeyStrengthRule.Unchecked,
-        DocumentedRefusedMechanisms = FrozenDictionary<CKM, DocumentedRefusal>.Empty,
-        DocumentedRefusedHashes = FrozenDictionary<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedCurves = FrozenDictionary<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedKdfs = FrozenDictionary<CKD, DocumentedRefusal>.Empty,
-        DocumentedRefusedKeyAgreementKeyTypes = FrozenDictionary<CKK, DocumentedRefusal>.Empty,
+        DocumentedRefusedMechanisms = ReadOnlyTable<CKM, DocumentedRefusal>.Empty,
+        DocumentedRefusedHashes = ReadOnlyTable<string, DocumentedRefusal>.Empty,
+        DocumentedRefusedCurves = ReadOnlyTable<string, DocumentedRefusal>.Empty,
+        DocumentedRefusedKdfs = ReadOnlyTable<CKD, DocumentedRefusal>.Empty,
+        DocumentedRefusedKeyAgreementKeyTypes = ReadOnlyTable<CKK, DocumentedRefusal>.Empty,
         DocumentedRefusedPrfs = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
         {
             ["CKM_SHA_1_HMAC"] = new("SHA-1 is collision-broken.", "CKM_SHA256_HMAC"),
-        }.ToFrozenDictionary(StringComparer.Ordinal),
+        }.ToReadOnlyTable(StringComparer.Ordinal),
     };
 
     private static PolicyDecision Run(MechanismCheck check, Mechanism m, CryptoOperation op = CryptoOperation.Encrypt)

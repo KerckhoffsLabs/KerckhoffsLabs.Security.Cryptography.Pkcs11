@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
 
@@ -7,7 +6,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 /// <summary>Recommended's parameter checks, with the policy's plain-language wording.</summary>
 internal static class RecommendedWording
 {
-    private static readonly FrozenSet<CKM> ParamHashes = FrozenSet.ToFrozenSet(
+    private static readonly ReadOnlyHashSet<CKM> ParamHashes = ReadOnlyHashSet.Of(
     [
         CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA512_256,
         CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512,
@@ -40,7 +39,7 @@ internal static class RecommendedWording
         Pss("parameters, when given, must be CkmRsaPkcsPssParams naming SHA-256 or stronger, with a salt no longer than that hash"));
 
     public static readonly MechanismCheck PqcPreHash = new PqcPreHashCheck(
-        FrozenSet.ToFrozenSet([CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA512_256,
+        ReadOnlyHashSet.Of([CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA512_256,
                                CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512]),
         new PqcPreHashWording(
             "requires CkmHashPqcSignParams naming a pre-hash of at least 256 bits",
@@ -65,7 +64,7 @@ internal static class RecommendedWording
                           (refusal.Alternative is { } a ? $" Use {a}." : ""));
 
     public static readonly MechanismCheck Pbkdf2Prf = new KdfPrfCheck(KdfPrfFamily.Pbkdf2,
-        FrozenSet.ToFrozenSet(new[] { CKP.CKP_PKCS5_PBKD2_HMAC_SHA256, CKP.CKP_PKCS5_PBKD2_HMAC_SHA384,
+        ReadOnlyHashSet.Of(new[] { CKP.CKP_PKCS5_PBKD2_HMAC_SHA256, CKP.CKP_PKCS5_PBKD2_HMAC_SHA384,
             CKP.CKP_PKCS5_PBKD2_HMAC_SHA512, CKP.CKP_PKCS5_PBKD2_HMAC_SHA512_256 }.Select(p => p.ToString()), StringComparer.Ordinal),
         Prf("PBKDF2",
             "requires CkmPkcs5Pbkd2Params naming an allowed PRF (CKP_PKCS5_PBKD2_HMAC_SHA256, _SHA384, _SHA512, or _SHA512_256)",
@@ -73,7 +72,7 @@ internal static class RecommendedWording
             "CKP_PKCS5_PBKD2_HMAC_SHA256 or stronger"));
 
     public static readonly MechanismCheck Sp800108Prf = new KdfPrfCheck(KdfPrfFamily.Sp800108,
-        FrozenSet.ToFrozenSet(new[] { CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,
+        ReadOnlyHashSet.Of(new[] { CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,
             CKM.CKM_SHA3_256_HMAC, CKM.CKM_SHA3_384_HMAC, CKM.CKM_SHA3_512_HMAC, CKM.CKM_AES_CMAC }.Select(p => p.ToString()), StringComparer.Ordinal),
         Prf("SP 800-108",
             "requires CkmSp800108KdfParams naming an allowed PRF (CKM_SHA256/384/512_HMAC, CKM_SHA3_256/384/512_HMAC, or CKM_AES_CMAC)",
@@ -82,7 +81,7 @@ internal static class RecommendedWording
             "CKM_SHA256_HMAC or stronger, or CKM_AES_CMAC"));
 
     public static readonly MechanismCheck HkdfPrf = new KdfPrfCheck(KdfPrfFamily.Hkdf,
-        FrozenSet.ToFrozenSet(new[] { CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512,
+        ReadOnlyHashSet.Of(new[] { CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512,
             CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512,
             CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,
             CKM.CKM_SHA3_256_HMAC, CKM.CKM_SHA3_384_HMAC, CKM.CKM_SHA3_512_HMAC }.Select(p => p.ToString()), StringComparer.Ordinal),

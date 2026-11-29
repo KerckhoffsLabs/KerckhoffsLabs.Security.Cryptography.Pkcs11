@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -8,7 +7,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
 internal sealed record OaepHashWording(string Description, string MissingParameters, Func<CKM, string> DisallowedHash);
 
 /// <summary>Requires <see cref="CkmRsaPkcsOaepParams"/> naming one of a set of hashes.</summary>
-internal sealed class OaepHashCheck(FrozenSet<CKM> allowed, OaepHashWording wording) : MechanismCheck(wording.Description)
+internal sealed class OaepHashCheck(ReadOnlyHashSet<CKM> allowed, OaepHashWording wording) : MechanismCheck(wording.Description)
 {
     private protected override object DecisionKey => SetKey(allowed);
 

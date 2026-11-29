@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
@@ -37,7 +36,7 @@ internal static class MechanismParameterLength
 
     // A table, not a switch: one rule per group of mechanisms. A mechanism named in two groups fails the
     // type's initialization, where a switch would have flagged the second arm as subsumed.
-    private static readonly FrozenDictionary<CKM, Rule> Rules = new RuleTable
+    private static readonly ReadOnlyTable<CKM, Rule> Rules = new(new RuleTable
     {
         // An IV of the cipher's 16-byte block.
         { Iv(16),
@@ -216,7 +215,7 @@ internal static class MechanismParameterLength
             CKM.CKM_HASH_SLH_DSA_SHA3_512, CKM.CKM_HASH_SLH_DSA_SHAKE128, CKM.CKM_HASH_SLH_DSA_SHAKE256 },
         { Struct<CK_HASH_SIGN_ADDITIONAL_CONTEXT>(nameof(CK_HASH_SIGN_ADDITIONAL_CONTEXT)),
             CKM.CKM_HASH_ML_DSA, CKM.CKM_HASH_SLH_DSA },
-    }.ToFrozenDictionary();
+    });
 
     /// <summary>The rule for <paramref name="type"/>'s parameter, or <see langword="null"/> when it has none.</summary>
     internal static Rule? For(CKM type) => Rules.TryGetValue(type, out Rule rule) ? rule : null;
