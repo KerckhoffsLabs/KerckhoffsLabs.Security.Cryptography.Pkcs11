@@ -73,16 +73,17 @@ internal sealed partial class Pkcs11SessionCore
         operation.Begin(CKF.CKF_SIGN, rv, OpSignInit);
         AuthenticateContext(context);
 
-        byte[] signature = CallWithLengthProbe(data,
-            (ReadOnlySpan<byte> input, Span<byte> buf, bool lengthOnly, out NativeCULong len) => _pkcs11Library.C_Sign(_sessionId, input, buf, lengthOnly, out len),
+        var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
+        byte[] signature = CallWithLengthProbe(in state, data, [],
+            static (in s, input, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_Sign(s.Core._sessionId, input, buf, lengthOnly, out len),
             OpSign,
             KnownOutputLength.OfSignature(mechanism.Type),
-            () =>
+            static (in s) =>
             {
                 // A restarted operation is a new use of the key: it is authenticated again, with the same PIN.
-                CKR restarted = _pkcs11Library.C_SignInit(_sessionId, in ckMechanism, (NativeCULong)keyHandle.ObjectId);
+                CKR restarted = s.Core._pkcs11Library.C_SignInit(s.Core._sessionId, in s.Mechanism, s.Key);
                 if (restarted == CKR.CKR_OK)
-                    AuthenticateContext(context);
+                    s.Core.AuthenticateContext(s.Context);
                 return restarted;
             });
         operation.Completed();
