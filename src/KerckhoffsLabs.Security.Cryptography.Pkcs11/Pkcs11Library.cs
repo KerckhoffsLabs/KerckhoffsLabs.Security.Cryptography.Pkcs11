@@ -333,7 +333,14 @@ public sealed class Pkcs11Library : IDisposable
 
             // Another component already initialized the library: treat as success. The module handle owes
             // C_Finalize only for an initialization it performed, so Dispose leaves their state alone.
-            if (rv == CKR.CKR_CRYPTOKI_ALREADY_INITIALIZED) return;
+            // When that component is another load through this library, the mode it recorded is shared
+            // and known; when it is not, the mode stays Unknown and every call is serialized, so say so.
+            if (rv == CKR.CKR_CRYPTOKI_ALREADY_INITIALIZED)
+            {
+                if (LowLevel.Module.ConcurrencyMode == ConcurrencyMode.Unknown)
+                    Log.InitializedElsewhere(_logger, _libraryPath);
+                return;
+            }
 
             Pkcs11Exception.ThrowIfError(rv, Pkcs11Operations.OpInitialize);
         }

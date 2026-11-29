@@ -98,6 +98,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "PKCS#11 library {LibraryPath} refused CKF_OS_LOCKING_OK; retrying without OS locking, and serializing every call into it")]
     public static partial void OsLockingRefused(ILogger logger, string? libraryPath);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "PKCS#11 library {LibraryPath} was already initialized by another component in this process, in a threading mode this library cannot know, so every call into it is serialized. To have it called concurrently, initialize it through this library before any other component does, or leave its initialization to this library alone")]
+    public static partial void InitializedElsewhere(ILogger logger, string? libraryPath);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Unloading PKCS#11 library {LibraryPath}")]
     public static partial void UnloadingLibrary(ILogger logger, string? libraryPath);
 

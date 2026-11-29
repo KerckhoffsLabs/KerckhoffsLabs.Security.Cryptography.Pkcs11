@@ -271,8 +271,15 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
     /// PKCS#11 v3.2 §5.4, that it will not be — and also when it was initialized by something other than
     /// this library, in a way that is not known.
     /// </summary>
-    internal bool SupportsConcurrentAccess
-        => _loads is not null && (ConcurrencyMode)Volatile.Read(ref _loads.Mode) == ConcurrencyMode.OsLocking;
+    internal bool SupportsConcurrentAccess => ConcurrencyMode == ConcurrencyMode.OsLocking;
+
+    /// <summary>
+    /// How the module was initialized, by whichever load of it initialized it: <see cref="ConcurrencyMode.Unknown"/>
+    /// until a load's <c>C_Initialize</c> succeeds, so it stays so when something other than this library
+    /// initialized the module, and again after <c>C_Finalize</c>.
+    /// </summary>
+    internal ConcurrencyMode ConcurrencyMode
+        => _loads is null ? ConcurrencyMode.Unknown : (ConcurrencyMode)Volatile.Read(ref _loads.Mode);
 
     /// <summary>
     /// Takes the module-wide call lock unless the module may be called concurrently; returns whether
