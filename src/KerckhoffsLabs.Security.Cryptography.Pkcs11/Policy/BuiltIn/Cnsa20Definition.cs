@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 using S = KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.CryptoOperations;
@@ -77,7 +76,7 @@ internal static class Cnsa20Definition
 
     // --- Mechanisms ---
 
-    private static FrozenDictionary<CKM, MechanismRule> BuildAllowedMechanisms()
+    private static Dictionary<CKM, MechanismRule> BuildAllowedMechanisms()
     {
         var rules = new Dictionary<CKM, MechanismRule>();
 
@@ -117,14 +116,14 @@ internal static class Cnsa20Definition
         Allow(S.GenerateKeyPair, "CNSA 2.0 ML-KEM-1024 / ML-DSA-87 (FIPS 203 / 204), LMS / XMSS (SP 800-208)",
             CKM.CKM_ML_KEM_KEY_PAIR_GEN, CKM.CKM_ML_DSA_KEY_PAIR_GEN, CKM.CKM_HSS_KEY_PAIR_GEN, CKM.CKM_XMSS_KEY_PAIR_GEN);
 
-        return rules.ToFrozenDictionary();
+        return rules;
     }
 
     /// <summary>
     /// The mechanisms that <c>Recommended</c> or <c>NistApproved</c> allow (and a few close relatives) but CNSA 2.0
     /// excludes, each with its CNSA 2.0 alternative.
     /// </summary>
-    private static FrozenDictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
+    private static Dictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
     {
         var refused = new Dictionary<CKM, DocumentedRefusal>();
 
@@ -227,7 +226,7 @@ internal static class Cnsa20Definition
             "CKM_HKDF_DERIVE or an SP 800-108 KDF (CKM_SP800_108_*_KDF) over a 256-bit secret held on the token",
             CKM.CKM_PKCS5_PBKD2);
 
-        return refused.ToFrozenDictionary();
+        return refused;
     }
 
     // The FAQ's "Can I use SHA-3 as a hash?" and "Under what circumstances is SHA-3 available for use?".
@@ -237,13 +236,13 @@ internal static class Cnsa20Definition
 
     // --- Hashes (HashUseRequest) ---
 
-    private static FrozenDictionary<string, AllowedHash> BuildAllowedHashes() => new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
+    private static Dictionary<string, AllowedHash> BuildAllowedHashes() => new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
     {
         ["SHA384"] = new(AnyOperation, "CNSA 2.0 SHA-384 (FIPS 180-4)"),
         ["SHA512"] = new(AnyOperation, "CNSA 2.0 SHA-512 (FIPS 180-4)"),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+    };
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes()
     {
         var refusal = new DocumentedRefusal("CNSA 2.0 allows only SHA-384 and SHA-512.", "SHA384 or SHA512");
         var sha3 = new DocumentedRefusal(Sha3Reason, "SHA384 or SHA512");
@@ -256,12 +255,12 @@ internal static class Cnsa20Definition
             ["SHA3-256"] = sha3,
             ["SHA3-384"] = sha3,
             ["SHA3-512"] = sha3,
-        }.ToFrozenDictionary(StringComparer.Ordinal);
+        };
     }
 
     // --- EC curves (EcKeyGenerationRequest): none allowed ---
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
     {
         var refusal = new DocumentedRefusal(
             "CNSA 2.0 has no elliptic-curve algorithms.",
@@ -277,12 +276,12 @@ internal static class Cnsa20Definition
             Pkcs11ECCurve.NamedCurves.BrainpoolP512r1, Pkcs11ECCurve.NamedCurves.BrainpoolP512t1])
             curves[curve.Oid!] = refusal;
 #pragma warning restore KLPKCS11007
-        return curves.ToFrozenDictionary(StringComparer.Ordinal);
+        return curves;
     }
 
     // --- Key-agreement KDFs (KeyAgreementKdfRequest): none allowed ---
 
-    private static FrozenDictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
+    private static Dictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
     {
         var refusal = new DocumentedRefusal(
             "CNSA 2.0 has no elliptic-curve key agreement, so no ECDH KDF is used.",
@@ -293,12 +292,12 @@ internal static class Cnsa20Definition
             CKD.CKD_SHA224_KDF_SP800, CKD.CKD_SHA256_KDF_SP800, CKD.CKD_SHA384_KDF_SP800, CKD.CKD_SHA512_KDF_SP800,
             CKD.CKD_SHA3_224_KDF_SP800, CKD.CKD_SHA3_256_KDF_SP800, CKD.CKD_SHA3_384_KDF_SP800, CKD.CKD_SHA3_512_KDF_SP800,
             CKD.CKD_SHA3_256_KDF, CKD.CKD_SHA3_384_KDF, CKD.CKD_SHA3_512_KDF,
-        }.ToFrozenDictionary(k => k, _ => refusal);
+        }.ToDictionary(k => k, _ => refusal);
     }
 
     // --- KDF PRFs (documentation only; Cnsa20Wording's PRF checks decide the verdict) ---
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
     {
         var refusal = new DocumentedRefusal("CNSA 2.0 allows only SHA-384 and SHA-512.", "HMAC-SHA-384 or HMAC-SHA-512 (or SHA-384 / SHA-512 for HKDF)");
         Dictionary<string, DocumentedRefusal> prfs = new[]
@@ -312,6 +311,6 @@ internal static class Cnsa20Definition
             "This policy allows only HMAC-SHA-384/512 (or SHA-384/512 itself for HKDF) as a KDF PRF. CNSA 2.0 admits KDFs " +
             "composed of its hashes or block ciphers (NSA CNSA 2.0 FAQ Ver. 2.2), so an AES-256-CMAC KDF would comply; it is not enabled here.",
             "HMAC-SHA-384 or HMAC-SHA-512 (or SHA-384 / SHA-512 for HKDF)");
-        return prfs.ToFrozenDictionary(StringComparer.Ordinal);
+        return prfs;
     }
 }

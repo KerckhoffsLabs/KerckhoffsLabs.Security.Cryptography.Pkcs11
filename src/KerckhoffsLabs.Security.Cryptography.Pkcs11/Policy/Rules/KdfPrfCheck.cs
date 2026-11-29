@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 
@@ -34,13 +34,13 @@ internal sealed class KdfPrfFamily(string documentationLabel, string shortName, 
 /// Requires a KDF's parameters to name an allowed PRF. A PRF on the owning policy's documented PRF refusal
 /// list is denied with that reason and alternative.
 /// </summary>
-internal sealed class KdfPrfCheck(KdfPrfFamily family, FrozenSet<string> allowed, KdfPrfWording wording) : MechanismCheck(wording.Description)
+internal sealed class KdfPrfCheck(KdfPrfFamily family, ReadOnlyHashSet<string> allowed, KdfPrfWording wording) : MechanismCheck(wording.Description)
 {
     private protected override object DecisionKey => $"{family.DocumentationLabel}|{SetKey(allowed)}";
 
     public KdfPrfFamily Family => family;
 
-    public FrozenSet<string> AllowedPrfs => allowed;
+    public ReadOnlyHashSet<string> AllowedPrfs => allowed;
 
     internal override PolicyDecision Evaluate(Mechanism mechanism, CryptoOperation operation, PolicyCatalogue owner)
     {

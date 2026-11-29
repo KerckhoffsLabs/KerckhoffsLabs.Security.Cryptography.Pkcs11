@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
 
@@ -8,15 +7,15 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 internal static class NistApprovedWording
 {
     // Approved hashes (FIPS 180-4 / FIPS 202) usable inside OAEP / PSS.
-    private static readonly FrozenSet<CKM> ParamHashes = FrozenSet.ToFrozenSet(
+    private static readonly ReadOnlyHashSet<CKM> ParamHashes = ReadOnlyHashSet.Of(
     [
         CKM.CKM_SHA_1, CKM.CKM_SHA224, CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512,
         CKM.CKM_SHA512_224, CKM.CKM_SHA512_256, CKM.CKM_SHA3_224, CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512,
     ]);
 
     // SP 800-131A Rev.2 §9: SHA-1 stays approved for RSA-PSS verification only.
-    private static readonly FrozenSet<CKM> PssSignHashes = ParamHashes.Where(h => h != CKM.CKM_SHA_1).ToFrozenSet();
-    private static readonly FrozenSet<CKM> PssVerifyOnlyHashes = FrozenSet.ToFrozenSet([CKM.CKM_SHA_1]);
+    private static readonly ReadOnlyHashSet<CKM> PssSignHashes = ReadOnlyHashSet.Of(ParamHashes.Where(h => h != CKM.CKM_SHA_1));
+    private static readonly ReadOnlyHashSet<CKM> PssVerifyOnlyHashes = ReadOnlyHashSet.Of([CKM.CKM_SHA_1]);
 
     public static readonly MechanismCheck Oaep = new OaepHashCheck(ParamHashes, new OaepHashWording(
         "requires CkmRsaPkcsOaepParams naming an approved hash",
@@ -43,7 +42,7 @@ internal static class NistApprovedWording
         Pss("(see rationale)"));
 
     public static readonly MechanismCheck PqcPreHash = new PqcPreHashCheck(
-        FrozenSet.ToFrozenSet([CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512]),
+        ReadOnlyHashSet.Of([CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512]),
         new PqcPreHashWording(
             "requires CkmHashPqcSignParams naming a pre-hash of at least 128-bit collision strength",
             "FIPS 204 §5.4 / FIPS 205 §10: HashML-DSA / HashSLH-DSA require CkmHashPqcSignParams with a pre-hash " +
@@ -67,7 +66,7 @@ internal static class NistApprovedWording
                           (refusal.Alternative is { } a ? $" Use {a}." : ""));
 
     public static readonly MechanismCheck Pbkdf2Prf = new KdfPrfCheck(KdfPrfFamily.Pbkdf2,
-        FrozenSet.ToFrozenSet(new[] { CKP.CKP_PKCS5_PBKD2_HMAC_SHA1, CKP.CKP_PKCS5_PBKD2_HMAC_SHA224, CKP.CKP_PKCS5_PBKD2_HMAC_SHA256,
+        ReadOnlyHashSet.Of(new[] { CKP.CKP_PKCS5_PBKD2_HMAC_SHA1, CKP.CKP_PKCS5_PBKD2_HMAC_SHA224, CKP.CKP_PKCS5_PBKD2_HMAC_SHA256,
             CKP.CKP_PKCS5_PBKD2_HMAC_SHA384, CKP.CKP_PKCS5_PBKD2_HMAC_SHA512,
             CKP.CKP_PKCS5_PBKD2_HMAC_SHA512_224, CKP.CKP_PKCS5_PBKD2_HMAC_SHA512_256 }.Select(p => p.ToString()), StringComparer.Ordinal),
         Prf("PBKDF2", "SP 800-132",
@@ -77,7 +76,7 @@ internal static class NistApprovedWording
             "an HMAC-SHA-1/224/256/384/512/512-224/512-256 PRF"));
 
     public static readonly MechanismCheck Sp800108Prf = new KdfPrfCheck(KdfPrfFamily.Sp800108,
-        FrozenSet.ToFrozenSet(new[] { CKM.CKM_SHA_1_HMAC, CKM.CKM_SHA224_HMAC, CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,
+        ReadOnlyHashSet.Of(new[] { CKM.CKM_SHA_1_HMAC, CKM.CKM_SHA224_HMAC, CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,
             CKM.CKM_SHA512_224_HMAC, CKM.CKM_SHA512_256_HMAC,
             CKM.CKM_SHA3_224_HMAC, CKM.CKM_SHA3_256_HMAC, CKM.CKM_SHA3_384_HMAC, CKM.CKM_SHA3_512_HMAC,
             CKM.CKM_AES_CMAC }.Select(p => p.ToString()), StringComparer.Ordinal),
@@ -88,7 +87,7 @@ internal static class NistApprovedWording
             "HMAC over an approved hash, or AES-CMAC"));
 
     public static readonly MechanismCheck HkdfPrf = new KdfPrfCheck(KdfPrfFamily.Hkdf,
-        FrozenSet.ToFrozenSet(new[] { CKM.CKM_SHA_1, CKM.CKM_SHA224, CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512,
+        ReadOnlyHashSet.Of(new[] { CKM.CKM_SHA_1, CKM.CKM_SHA224, CKM.CKM_SHA256, CKM.CKM_SHA384, CKM.CKM_SHA512,
             CKM.CKM_SHA512_224, CKM.CKM_SHA512_256,
             CKM.CKM_SHA3_224, CKM.CKM_SHA3_256, CKM.CKM_SHA3_384, CKM.CKM_SHA3_512,
             CKM.CKM_SHA_1_HMAC, CKM.CKM_SHA224_HMAC, CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,

@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -64,27 +64,27 @@ public sealed class CatalogueEvaluatorTests
                 [DualMechanism] = new(CryptoOperations.Sign, CryptoOperations.None, null, "TEST-DUAL"),
                 [RsaKeyGenMechanism] = new(CryptoOperations.GenerateKeyPair, CryptoOperations.None, null, "TEST-RSA-KEYGEN"),
                 [NonRsaKeyGenMechanism] = new(CryptoOperations.GenerateKeyPair, CryptoOperations.None, null, "TEST-EC-KEYGEN"),
-            }, editMechanisms).ToFrozenDictionary(),
+            }, editMechanisms).ToReadOnlyTable(),
             AllowedVendorMechanisms = Edited(new Dictionary<ulong, MechanismRule>
             {
                 [(ulong)VendorMechanism] = new(CryptoOperations.Encrypt, CryptoOperations.None, null, "TEST-VENDOR"),
-            }, editVendorMechanisms).ToFrozenDictionary(),
+            }, editVendorMechanisms).ToReadOnlyTable(),
             AllowedHashes = new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
             {
                 ["SHA256"] = new(CryptoOperations.Sign | CryptoOperations.Verify, "TEST-HASH-ALLOWED"),
-            }.ToFrozenDictionary(StringComparer.Ordinal),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
             AllowedCurves = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["1.2.3.4"] = "TEST-CURVE-ALLOWED",
-            }.ToFrozenDictionary(StringComparer.Ordinal),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
             AllowedKdfs = new Dictionary<CKD, string>
             {
                 [CKD.CKD_SHA256_KDF] = "TEST-KDF-ALLOWED",
-            }.ToFrozenDictionary(),
+            }.ToReadOnlyTable(),
             AllowedKeyAgreementKeyTypes = new Dictionary<CKK, string>
             {
                 [CKK.CKK_EC] = "TEST-KEYTYPE-ALLOWED",
-            }.ToFrozenDictionary(),
+            }.ToReadOnlyTable(),
             RsaKeyGeneration = RsaKeyGenerationRule.FromDelegate(
                 r => r.ModulusBits < 1024 ? PolicyDecision.Deny("RSA modulus too small") : PolicyDecision.Allow,
                 "TEST-RSA-KEYGEN-RULE"),
@@ -97,24 +97,24 @@ public sealed class CatalogueEvaluatorTests
                 [DocumentedRefusedMechanism] = new("it is cryptographically broken", "SHA256"),
                 [DocumentedRefusedMechanismNoAlternative] = new("it is a broken stream cipher.", null),
                 [DualMechanism] = new("key transport is refused", null),
-            }.ToFrozenDictionary(),
+            }.ToReadOnlyTable(),
             DocumentedRefusedHashes = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
             {
                 ["MD5"] = new("broken hash", "SHA256"),
-            }.ToFrozenDictionary(StringComparer.Ordinal),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
             DocumentedRefusedCurves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
             {
                 ["1.2.3.9"] = new("too weak", null),
-            }.ToFrozenDictionary(StringComparer.Ordinal),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
             DocumentedRefusedKdfs = new Dictionary<CKD, DocumentedRefusal>
             {
                 [CKD.CKD_NULL] = new("applies no KDF at all", "CKD_SHA256_KDF"),
-            }.ToFrozenDictionary(),
+            }.ToReadOnlyTable(),
             DocumentedRefusedKeyAgreementKeyTypes = new Dictionary<CKK, DocumentedRefusal>
             {
                 [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are refused.", "a CKK_EC key"),
-            }.ToFrozenDictionary(),
-            DocumentedRefusedPrfs = FrozenDictionary<string, DocumentedRefusal>.Empty,
+            }.ToReadOnlyTable(),
+            DocumentedRefusedPrfs = ReadOnlyTable<string, DocumentedRefusal>.Empty,
         };
 
     private static Dictionary<TKey, MechanismRule> Edited<TKey>(Dictionary<TKey, MechanismRule> rules, Action<Dictionary<TKey, MechanismRule>>? edit)

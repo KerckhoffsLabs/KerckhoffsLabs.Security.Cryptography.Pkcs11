@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Globalization;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
@@ -15,7 +14,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 internal static class MechanismNames
 {
     /// <summary>The preferred name for each aliased <see cref="CKM"/> value.</summary>
-    private static readonly FrozenDictionary<CKM, string> Preferred = new Dictionary<CKM, string>
+    private static readonly ReadOnlyTable<CKM, string> Preferred = new(new Dictionary<CKM, string>
     {
         [CKM.CKM_CAST128_KEY_GEN] = nameof(CKM.CKM_CAST128_KEY_GEN),
         [CKM.CKM_CAST128_ECB] = nameof(CKM.CKM_CAST128_ECB),
@@ -33,7 +32,7 @@ internal static class MechanismNames
         [CKM.CKM_SHA3_512_KEY_DERIVE] = nameof(CKM.CKM_SHA3_512_KEY_DERIVE),
         [CKM.CKM_SHAKE_128_KEY_DERIVE] = nameof(CKM.CKM_SHAKE_128_KEY_DERIVE),
         [CKM.CKM_SHAKE_256_KEY_DERIVE] = nameof(CKM.CKM_SHAKE_256_KEY_DERIVE),
-    }.ToFrozenDictionary();
+    });
 
     /// <summary>The name to show for <paramref name="mechanism"/>: its current PKCS#11 v3 name when it has aliases.</summary>
     public static string Of(CKM mechanism)

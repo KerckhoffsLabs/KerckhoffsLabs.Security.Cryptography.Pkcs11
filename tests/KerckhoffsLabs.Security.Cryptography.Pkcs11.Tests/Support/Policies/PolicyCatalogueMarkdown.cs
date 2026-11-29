@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
@@ -348,7 +347,7 @@ internal static class PolicyCatalogueMarkdown
         Line();
         Line("| KDF family | Allowed PRFs |");
         Line(TwoColumnSeparator);
-        foreach ((string family, FrozenSet<string> prfs) in AllowedKdfPrfs(catalogue).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        foreach ((string family, ReadOnlyHashSet<string> prfs) in AllowedKdfPrfs(catalogue).OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             string prfList = string.Join(", ", prfs.Order(StringComparer.Ordinal).Select(p => $"`{Escape(p)}`"));
             Line($"| {Escape(family)} | {prfList} |");
@@ -361,13 +360,13 @@ internal static class PolicyCatalogueMarkdown
     /// mechanisms, keyed by the KDF family's documentation label: read from the checks that enforce them, so
     /// the page can never drift from what a verdict uses.
     /// </summary>
-    internal static FrozenDictionary<string, FrozenSet<string>> AllowedKdfPrfs(PolicyCatalogue catalogue) =>
+    internal static ReadOnlyTable<string, ReadOnlyHashSet<string>> AllowedKdfPrfs(PolicyCatalogue catalogue) =>
         catalogue.AllowedMechanisms.Values.Concat(catalogue.AllowedVendorMechanisms.Values)
             .Select(rule => rule.ParameterCheck).OfType<KdfPrfCheck>()
             .GroupBy(check => check.Family.DocumentationLabel, StringComparer.Ordinal)
-            .ToFrozenDictionary(
+            .ToReadOnlyTable(
                 g => g.Key,
-                g => g.SelectMany(check => check.AllowedPrfs).ToFrozenSet(StringComparer.Ordinal),
+                g => g.SelectMany(check => check.AllowedPrfs).ToReadOnlyHashSet(StringComparer.Ordinal),
                 StringComparer.Ordinal);
 
     // === Rules ===
@@ -483,7 +482,7 @@ internal static class PolicyCatalogueMarkdown
     // === Family grouping (documentation only; see the remarks on this type) ===
 
     private static IEnumerable<(string Family, IEnumerable<(string Name, MechanismRule Rule)> Entries)> GroupMechanismsByFamily(
-        FrozenDictionary<CKM, MechanismRule> mechanisms)
+        ReadOnlyTable<CKM, MechanismRule> mechanisms)
         => mechanisms
             .Select(kv => (Name: MechanismNames.Of(kv.Key), Family: MechanismFamily(kv.Key), kv.Value))
             .GroupBy(e => e.Family, StringComparer.Ordinal)
@@ -491,7 +490,7 @@ internal static class PolicyCatalogueMarkdown
             .Select(g => (g.Key, g.OrderBy(e => e.Name, StringComparer.Ordinal).Select(e => (e.Name, e.Value))));
 
     private static IEnumerable<(string Family, IEnumerable<(string Name, DocumentedRefusal Refusal)> Entries)> GroupRefusalsByFamily(
-        FrozenDictionary<CKM, DocumentedRefusal> refusals)
+        ReadOnlyTable<CKM, DocumentedRefusal> refusals)
         => refusals
             .Select(kv => (Name: MechanismNames.Of(kv.Key), Family: MechanismFamily(kv.Key), kv.Value))
             .GroupBy(e => e.Family, StringComparer.Ordinal)

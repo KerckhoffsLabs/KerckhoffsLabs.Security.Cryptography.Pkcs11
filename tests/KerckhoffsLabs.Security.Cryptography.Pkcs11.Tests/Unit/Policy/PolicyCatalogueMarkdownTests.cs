@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -37,9 +37,9 @@ public sealed class PolicyCatalogueMarkdownTests
             [CKM.CKM_ECDSA] = new(CryptoOperations.Sign | CryptoOperations.Verify, CryptoOperations.None, null, "ECDSA signatures."),
             // A KDF PRF check, so the allowed-PRF table has a row; its PRFs are out of order on purpose.
             [CKM.CKM_HKDF_DERIVE] = new(CryptoOperations.Derive, CryptoOperations.None,
-                new KdfPrfCheck(KdfPrfFamily.Hkdf, FrozenSet.ToFrozenSet(["CKM_SHA384", "CKM_SHA256"], StringComparer.Ordinal), HkdfWording),
+                new KdfPrfCheck(KdfPrfFamily.Hkdf, ReadOnlyHashSet.Of(["CKM_SHA384", "CKM_SHA256"], StringComparer.Ordinal), HkdfWording),
                 "HKDF."),
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         AllowedVendorMechanisms = new Dictionary<ulong, MechanismRule>
         {
             // Legacy-only, with a described parameter check and a CRLF in its rationale.
@@ -49,24 +49,24 @@ public sealed class PolicyCatalogueMarkdownTests
             // A parameter check described by the rationale, as NistApproved's legacy CKM_SHA1_RSA_PKCS_PSS entry is.
             [0x8000_0003UL] = new(CryptoOperations.Sign | CryptoOperations.Verify, CryptoOperations.None,
                 MechanismCheck.FromDelegate((_, _) => PolicyDecision.Allow, "(see rationale)"), "Third vendor mechanism."),
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         AllowedHashes = new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
         {
             ["SHA256"] = new(CryptoOperations.Sign | CryptoOperations.Verify, "SHA-2."),
-        }.ToFrozenDictionary(StringComparer.Ordinal),
+        }.ToReadOnlyTable(StringComparer.Ordinal),
         AllowedCurves = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [Pkcs11ECCurve.NamedCurves.NistP256.Oid!] = "NIST prime curve.",
             ["1.2.999.1"] = "An OID with no known friendly name.",
-        }.ToFrozenDictionary(StringComparer.Ordinal),
+        }.ToReadOnlyTable(StringComparer.Ordinal),
         AllowedKdfs = new Dictionary<CKD, string>
         {
             [CKD.CKD_SHA256_KDF] = "ANSI X9.63 KDF.",
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         AllowedKeyAgreementKeyTypes = new Dictionary<CKK, string>
         {
             [CKK.CKK_EC] = "ECDH over a prime curve.",
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         RsaKeyGeneration = RsaKeyGenerationRule.FromDelegate(_ => PolicyDecision.Allow, "Modulus must be at least 2048 | 4096 bits."),
         KeyTemplate = KeyTemplateRule.FromDelegate(_ => PolicyDecision.Allow, "CKA_SENSITIVE=false is refused."),
         KeyMaterialExport = KeyMaterialExportRule.FromDelegate(_ => PolicyDecision.Allow, "Export is refused."),
@@ -75,28 +75,28 @@ public sealed class PolicyCatalogueMarkdownTests
         {
             [CKM.CKM_MD5] = new("MD5 is broken.", "SHA256"),
             [CKM.CKM_DES_ECB] = new("ECB leaks structure | is bad.", null),
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         DocumentedRefusedHashes = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
         {
             ["SHA1"] = new("SHA-1 is broken.", "SHA256"),
-        }.ToFrozenDictionary(StringComparer.Ordinal),
+        }.ToReadOnlyTable(StringComparer.Ordinal),
         DocumentedRefusedCurves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
         {
             ["1.2.999.2"] = new("Too weak.", "NistP256"),
-        }.ToFrozenDictionary(StringComparer.Ordinal),
+        }.ToReadOnlyTable(StringComparer.Ordinal),
         DocumentedRefusedKdfs = new Dictionary<CKD, DocumentedRefusal>
         {
             [CKD.CKD_NULL] = new("No KDF at all.", "CKD_SHA256_KDF"),
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         DocumentedRefusedKeyAgreementKeyTypes = new Dictionary<CKK, DocumentedRefusal>
         {
             [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are not approved.", "a CKK_EC key"),
             [CKK.CKK_EC_EDWARDS] = new("Edwards keys do not agree keys.", null),
-        }.ToFrozenDictionary(),
+        }.ToReadOnlyTable(),
         DocumentedRefusedPrfs = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
         {
             ["CKM_SHA_1_HMAC"] = new("SHA-1 is broken.", "a stronger PRF"),
-        }.ToFrozenDictionary(StringComparer.Ordinal),
+        }.ToReadOnlyTable(StringComparer.Ordinal),
     };
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class PolicyCatalogueMarkdownTests
             AllowedMechanisms = new Dictionary<CKM, MechanismRule>
             {
                 [mechanism] = new(CryptoOperations.Encrypt, CryptoOperations.None, null, "Allowed."),
-            }.ToFrozenDictionary(),
+            }.ToReadOnlyTable(),
             AllowedVendorMechanisms = catalogue.AllowedVendorMechanisms,
             AllowedHashes = catalogue.AllowedHashes,
             AllowedCurves = catalogue.AllowedCurves,
@@ -406,7 +406,7 @@ public sealed class PolicyCatalogueMarkdownTests
             DocumentedRefusedMechanisms = new Dictionary<CKM, DocumentedRefusal>
             {
                 [mechanism] = new("Refused.", null),
-            }.ToFrozenDictionary(),
+            }.ToReadOnlyTable(),
             DocumentedRefusedHashes = catalogue.DocumentedRefusedHashes,
             DocumentedRefusedCurves = catalogue.DocumentedRefusedCurves,
             DocumentedRefusedKdfs = catalogue.DocumentedRefusedKdfs,

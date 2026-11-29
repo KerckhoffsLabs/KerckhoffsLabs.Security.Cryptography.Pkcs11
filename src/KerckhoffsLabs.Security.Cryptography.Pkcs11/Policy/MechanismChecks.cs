@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
 
@@ -17,7 +16,7 @@ public static class MechanismChecks
     /// <exception cref="ArgumentException"><paramref name="allowedHashes"/> is empty.</exception>
     public static MechanismCheck OaepHash(IEnumerable<CKM> allowedHashes)
     {
-        FrozenSet<CKM> allowed = NonEmpty(allowedHashes, nameof(allowedHashes));
+        ReadOnlyHashSet<CKM> allowed = NonEmpty(allowedHashes, nameof(allowedHashes));
         string list = List(allowed);
         return new OaepHashCheck(allowed, new OaepHashWording(
             $"requires CkmRsaPkcsOaepParams naming {list}",
@@ -37,8 +36,8 @@ public static class MechanismChecks
     /// <exception cref="ArgumentException">A set is empty (pass <see langword="null"/> for no verify-only hashes), or names a hash with no known output length.</exception>
     public static MechanismCheck RsaPss(IEnumerable<CKM> allowedHashes, bool parametersRequired, IEnumerable<CKM>? verifyOnlyHashes = null)
     {
-        FrozenSet<CKM> allowed = KnownHashes(NonEmpty(allowedHashes, nameof(allowedHashes)), nameof(allowedHashes));
-        FrozenSet<CKM> verifyOnly = verifyOnlyHashes is null
+        ReadOnlyHashSet<CKM> allowed = KnownHashes(NonEmpty(allowedHashes, nameof(allowedHashes)), nameof(allowedHashes));
+        ReadOnlyHashSet<CKM> verifyOnly = verifyOnlyHashes is null
             ? []
             : KnownHashes(NonEmpty(verifyOnlyHashes, nameof(verifyOnlyHashes)), nameof(verifyOnlyHashes));
         string list = List(allowed);
@@ -59,7 +58,7 @@ public static class MechanismChecks
     /// <exception cref="ArgumentException"><paramref name="allowedHashes"/> is empty.</exception>
     public static MechanismCheck PqcPreHash(IEnumerable<CKM> allowedHashes)
     {
-        FrozenSet<CKM> allowed = NonEmpty(allowedHashes, nameof(allowedHashes));
+        ReadOnlyHashSet<CKM> allowed = NonEmpty(allowedHashes, nameof(allowedHashes));
         string list = List(allowed);
         return new PqcPreHashCheck(allowed, new PqcPreHashWording(
             $"requires CkmHashPqcSignParams naming {list}",
@@ -119,7 +118,7 @@ public static class MechanismChecks
 
     private static KdfPrfCheck Prf(KdfPrfFamily family, IEnumerable<string> prfs, string parameterType, string subject)
     {
-        FrozenSet<string> allowed = prfs.ToFrozenSet(StringComparer.Ordinal);
+        ReadOnlyHashSet<string> allowed = ReadOnlyHashSet.Of(prfs, StringComparer.Ordinal);
         string list = string.Join(", ", allowed.Order(StringComparer.Ordinal));
         return new KdfPrfCheck(family, allowed, new KdfPrfWording(
             $"requires {parameterType} naming {list}",
@@ -129,18 +128,18 @@ public static class MechanismChecks
                               (refusal.Alternative is { } a ? $" Use {a}." : "")));
     }
 
-    private static FrozenSet<T> NonEmpty<T>(IEnumerable<T> values, string paramName)
+    private static ReadOnlyHashSet<T> NonEmpty<T>(IEnumerable<T> values, string paramName)
     {
         // The caller's parameter is named explicitly: the values are its argument, not this helper's.
         if (values is null)
             throw new ArgumentNullException(paramName);
-        FrozenSet<T> set = values.ToFrozenSet();
+        ReadOnlyHashSet<T> set = ReadOnlyHashSet.Of(values);
         if (set.Count == 0)
             throw new ArgumentException("At least one value is required.", paramName);
         return set;
     }
 
-    private static FrozenSet<CKM> KnownHashes(FrozenSet<CKM> hashes, string paramName)
+    private static ReadOnlyHashSet<CKM> KnownHashes(ReadOnlyHashSet<CKM> hashes, string paramName)
     {
         CKM[] unknown = [.. hashes.Where(h => !HashOutputLengths.IsKnown(h)).Order()];
         if (unknown.Length > 0)
@@ -155,6 +154,6 @@ public static class MechanismChecks
             throw new ArgumentOutOfRangeException(paramName, bits, "The length must be between 32 and 128 bits.");
     }
 
-    private static string List(FrozenSet<CKM> values) =>
+    private static string List(ReadOnlyHashSet<CKM> values) =>
         string.Join(", ", values.Select(v => v.ToString()).Order(StringComparer.Ordinal));
 }

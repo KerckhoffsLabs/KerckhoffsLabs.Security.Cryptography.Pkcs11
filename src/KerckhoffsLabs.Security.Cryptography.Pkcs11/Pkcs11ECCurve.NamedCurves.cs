@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11;
@@ -126,8 +125,8 @@ public readonly partial struct Pkcs11ECCurve
         // have one source. The properties read from here rather than being auto-properties: coverage
         // tools don't report an auto-property's compiler-generated getter or the static constructor its
         // initializer runs in, which left this whole class unmeasured.
-        private static readonly FrozenDictionary<string, Pkcs11ECCurve> BuiltIn =
-            Pkcs11CurveCatalog.Default.Curves.ToFrozenDictionary(c => c.Oid, FromInfo, StringComparer.Ordinal);
+        private static readonly ReadOnlyTable<string, Pkcs11ECCurve> BuiltIn = new(
+            Pkcs11CurveCatalog.Default.Curves.Select(c => KeyValuePair.Create(c.Oid, FromInfo(c))), StringComparer.Ordinal);
 
         private static Pkcs11ECCurve Get(string oid) => BuiltIn[oid];
     }

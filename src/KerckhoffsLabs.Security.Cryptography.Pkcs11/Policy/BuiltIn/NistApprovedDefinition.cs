@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
@@ -49,6 +48,8 @@ internal static class NistApprovedDefinition
     /// <summary>Builds the NistApproved policy.</summary>
     internal static ComposedCryptoPolicy Create()
     {
+        // Built once: the key-strength rule judges a key's curve against it, and the policy allows the same curves.
+        Dictionary<string, string> curves = BuildAllowedCurves();
         CryptoPolicyBuilder b = CryptoPolicyBuilder.ForBuiltIn("NistApproved")
             .WithBuiltInReference("CryptoPolicy.NistApproved")
             .WithDocumentation(PolicyDocumentation.NistApproved)
@@ -63,10 +64,10 @@ internal static class NistApprovedDefinition
             .WithKeyMaterialExportRule(KeyMaterialExportRule.Refuse(
                 "Reading key material off the module in plaintext is not permitted (FIPS 140-3, ISO/IEC 19790 §7.9).",
                 kind => $"FIPS 140-3 (ISO/IEC 19790 §7.9): reading the {kind} off the module in plaintext is not permitted."))
-            .WithKeyStrengthRule(ExistingKeyStrength.NistApproved(BuildAllowedCurves()));
+            .WithKeyStrengthRule(ExistingKeyStrength.NistApproved(curves));
         foreach ((CKM mechanism, MechanismRule rule) in BuildAllowedMechanisms()) b.AllowRule(mechanism, rule);
         foreach ((string name, AllowedHash hash) in BuildAllowedHashes()) b.AllowHash(name, hash.Operations, hash.Rationale);
-        foreach ((string oid, string rationale) in BuildAllowedCurves()) b.AllowCurve(oid, rationale);
+        foreach ((string oid, string rationale) in curves) b.AllowCurve(oid, rationale);
         foreach ((CKD kdf, string rationale) in BuildAllowedKdfs()) b.AllowKeyAgreementKdf(kdf, rationale);
         foreach ((CKM mechanism, DocumentedRefusal refusal) in BuildDocumentedRefusedMechanisms()) b.DocumentRefusedMechanism(mechanism, refusal);
         foreach ((string hash, DocumentedRefusal refusal) in BuildDocumentedRefusedHashes()) b.DocumentRefusedHash(hash, refusal);
@@ -82,7 +83,7 @@ internal static class NistApprovedDefinition
 
     // --- Mechanisms ---
 
-    private static FrozenDictionary<CKM, MechanismRule> BuildAllowedMechanisms()
+    private static Dictionary<CKM, MechanismRule> BuildAllowedMechanisms()
     {
         var rules = new Dictionary<CKM, MechanismRule>();
 
@@ -210,11 +211,11 @@ internal static class NistApprovedDefinition
         Approve(S.GenerateKeyPair, "FIPS 203 / 204 / 205",
             CKM.CKM_ML_KEM_KEY_PAIR_GEN, CKM.CKM_ML_DSA_KEY_PAIR_GEN, CKM.CKM_SLH_DSA_KEY_PAIR_GEN);
 
-        return rules.ToFrozenDictionary();
+        return rules;
     }
 
     /// <summary>The mechanisms considered and refused, each with the source that excludes it.</summary>
-    private static FrozenDictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
+    private static Dictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
     {
         var refused = new Dictionary<CKM, DocumentedRefusal>();
 
@@ -292,12 +293,12 @@ internal static class NistApprovedDefinition
             "CKM_SHA256 or stronger",
             CKM.CKM_MD2, CKM.CKM_MD5, CKM.CKM_RIPEMD128, CKM.CKM_RIPEMD160);
 
-        return refused.ToFrozenDictionary();
+        return refused;
     }
 
     // --- Hashes (HashUseRequest) ---
 
-    private static FrozenDictionary<string, AllowedHash> BuildAllowedHashes() => new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
+    private static Dictionary<string, AllowedHash> BuildAllowedHashes() => new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
     {
         ["SHA256"] = new(AnyOperation, FipsHashCitation),
         ["SHA384"] = new(AnyOperation, FipsHashCitation),
@@ -308,16 +309,16 @@ internal static class NistApprovedDefinition
         // Legacy use: verifying an old signature only (SP 800-131A Rev.2 §9); any other operation is
         // refused with this rationale quoted.
         ["SHA1"] = new(S.Verify, "SP 800-131A Rev.2 §9 (legacy-use verification only; SHA-1 signature generation is no longer approved)"),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+    };
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes() => new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes() => new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
     {
         ["MD5"] = new("Not defined by FIPS 180-4 or FIPS 202; MD5 is cryptographically broken.", "SHA256"),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+    };
 
     // --- EC curves (EcKeyGenerationRequest) ---
 
-    private static FrozenDictionary<string, string> BuildAllowedCurves()
+    private static Dictionary<string, string> BuildAllowedCurves()
     {
         var curves = new Dictionary<string, string>(StringComparer.Ordinal);
         const string Rationale = "SP 800-186 §3.2.1.2 / SP 800-131A Rev.2 Table 2 (len(n) >= 224 acceptable)";
@@ -331,10 +332,10 @@ internal static class NistApprovedDefinition
         curves[Pkcs11ECCurve.NamedCurves.NistP384.Oid!] = Rationale;
         curves[Pkcs11ECCurve.NamedCurves.NistP521.Oid!] = Rationale;
 
-        return curves.ToFrozenDictionary(StringComparer.Ordinal);
+        return curves;
     }
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
     {
         var curves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal);
         var refusal = new DocumentedRefusal(
@@ -350,7 +351,7 @@ internal static class NistApprovedDefinition
         curves[Pkcs11ECCurve.NamedCurves.BrainpoolP512r1.Oid!] = refusal;
         curves[Pkcs11ECCurve.NamedCurves.BrainpoolP512t1.Oid!] = refusal;
 
-        return curves.ToFrozenDictionary(StringComparer.Ordinal);
+        return curves;
     }
 
     // --- Key-agreement KDFs (KeyAgreementKdfRequest) ---
@@ -361,7 +362,7 @@ internal static class NistApprovedDefinition
     /// (<c>*_KDF_SP800</c>) take SHA-2 or SHA-3. SHA-1 variants are refused by design even where a
     /// publication tolerates them.
     /// </summary>
-    private static FrozenDictionary<CKD, string> BuildAllowedKdfs()
+    private static Dictionary<CKD, string> BuildAllowedKdfs()
     {
         const string AnsiX963Kdf = "SP 800-135 Rev.1 §5.1 (ANSI X9.63 KDF over an approved FIPS 180 hash)";
         const string OneStepKdf = "SP 800-56C Rev.2 (one-step KDF)";
@@ -380,10 +381,10 @@ internal static class NistApprovedDefinition
             [CKD.CKD_SHA3_256_KDF_SP800] = OneStepKdf,
             [CKD.CKD_SHA3_384_KDF_SP800] = OneStepKdf,
             [CKD.CKD_SHA3_512_KDF_SP800] = OneStepKdf,
-        }.ToFrozenDictionary();
+        };
     }
 
-    private static FrozenDictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
+    private static Dictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
     {
         const string AnsiX963Sha3NotDefined =
             "SP 800-135 Rev.1 §5.1 approves the ANSI X9.63 KDF only with a FIPS 180 hash; no SHA-3 variant is defined.";
@@ -394,13 +395,13 @@ internal static class NistApprovedDefinition
             [CKD.CKD_SHA3_256_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_256_KDF_SP800"),
             [CKD.CKD_SHA3_384_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_384_KDF_SP800"),
             [CKD.CKD_SHA3_512_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_512_KDF_SP800"),
-        }.ToFrozenDictionary();
+        };
     }
 
     // --- KDF PRFs (documentation only; see the KDF PRF checks in NistApprovedWording.cs, which
     // decides the verdict, and DocumentedRefusedPrfs' remarks) ---
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
     {
         const string GostReason = "GOST R 34.11-94 is a regional (Russian national standard) hash that has not been reviewed for this policy.";
         const string ApprovedPrf = "an approved PRF (HMAC over an approved hash, or AES-CMAC where the mechanism allows it)";
@@ -409,7 +410,7 @@ internal static class NistApprovedDefinition
         {
             [nameof(CKP.CKP_PKCS5_PBKD2_HMAC_GOSTR3411)] = new(GostReason, ApprovedPrf),
             [nameof(CKM.CKM_GOSTR3411_HMAC)] = new(GostReason, ApprovedPrf),
-        }.ToFrozenDictionary(StringComparer.Ordinal);
+        };
     }
 
 }

@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
@@ -38,6 +37,8 @@ internal static class RecommendedDefinition
         // still be wrapped — exported encrypted under a KEK — which is the standard way to back up and
         // transport keys. Non-extractable remains the default: the session's secure key defaults set
         // CKA_EXTRACTABLE to false when the caller says nothing.
+        // Built once: the key-strength rule judges a key's curve against it, and the policy allows the same curves.
+        Dictionary<string, string> curves = BuildAllowedCurves();
         CryptoPolicyBuilder b = CryptoPolicyBuilder.ForBuiltIn("Recommended")
             .WithBuiltInReference("CryptoPolicy.Recommended")
             .WithDocumentation(PolicyDocumentation.Recommended)
@@ -51,10 +52,10 @@ internal static class RecommendedDefinition
                 "A key template with CKA_SENSITIVE=false is refused; non-extractable (CKA_EXTRACTABLE=false) stays the default.",
                 "Creating a key with CKA_SENSITIVE=false would create a non-sensitive key whose value can be read off the token."))
             .WithKeyMaterialExportRule(KeyMaterialExportRule.Refuse())
-            .WithKeyStrengthRule(inspectKeys ? ExistingKeyStrength.Recommended(BuildAllowedCurves()) : KeyStrengthRule.Unchecked);
+            .WithKeyStrengthRule(inspectKeys ? ExistingKeyStrength.Recommended(curves) : KeyStrengthRule.Unchecked);
         foreach ((CKM mechanism, MechanismRule rule) in BuildAllowedMechanisms()) b.AllowRule(mechanism, rule);
         foreach ((string name, AllowedHash hash) in BuildAllowedHashes()) b.AllowHash(name, hash.Operations, hash.Rationale);
-        foreach ((string oid, string rationale) in BuildAllowedCurves()) b.AllowCurve(oid, rationale);
+        foreach ((string oid, string rationale) in curves) b.AllowCurve(oid, rationale);
         foreach ((CKD kdf, string rationale) in BuildAllowedKdfs()) b.AllowKeyAgreementKdf(kdf, rationale);
         foreach ((CKM mechanism, DocumentedRefusal refusal) in BuildDocumentedRefusedMechanisms()) b.DocumentRefusedMechanism(mechanism, refusal);
         foreach ((string hash, DocumentedRefusal refusal) in BuildDocumentedRefusedHashes()) b.DocumentRefusedHash(hash, refusal);
@@ -69,7 +70,7 @@ internal static class RecommendedDefinition
 
     // --- Mechanisms ---
 
-    private static FrozenDictionary<CKM, MechanismRule> BuildAllowedMechanisms()
+    private static Dictionary<CKM, MechanismRule> BuildAllowedMechanisms()
     {
         var rules = new Dictionary<CKM, MechanismRule>();
 
@@ -169,14 +170,14 @@ internal static class RecommendedDefinition
         AllowChecked(S.GenerateKey | S.Derive, "PBKDF2 (RFC 8018 / SP 800-132) password-based key derivation.", RecommendedWording.Pbkdf2Prf,
             CKM.CKM_PKCS5_PBKD2);
 
-        return rules.ToFrozenDictionary();
+        return rules;
     }
 
     /// <summary>
     /// Mechanisms considered and refused, each with its reason and alternative. Documentation only: every
     /// one of them is refused because it is absent from <see cref="BuildAllowedMechanisms"/>.
     /// </summary>
-    private static FrozenDictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
+    private static Dictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
     {
         var refused = new Dictionary<CKM, DocumentedRefusal>();
 
@@ -299,12 +300,12 @@ internal static class RecommendedDefinition
         Refuse("RSA key generation via ANSI X9.31 was removed from FIPS 186-5.", "CKM_RSA_PKCS_KEY_PAIR_GEN",
             CKM.CKM_RSA_X9_31_KEY_PAIR_GEN);
 
-        return refused.ToFrozenDictionary();
+        return refused;
     }
 
     // --- Hashes (HashUseRequest) ---
 
-    private static FrozenDictionary<string, AllowedHash> BuildAllowedHashes()
+    private static Dictionary<string, AllowedHash> BuildAllowedHashes()
     {
         const string Rationale = "SHA-2 / SHA-3 with at least 128-bit collision resistance.";
         return new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
@@ -315,21 +316,21 @@ internal static class RecommendedDefinition
             ["SHA3-256"] = new(AnyOperation, Rationale),
             ["SHA3-384"] = new(AnyOperation, Rationale),
             ["SHA3-512"] = new(AnyOperation, Rationale),
-        }.ToFrozenDictionary(StringComparer.Ordinal);
+        };
     }
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes() => new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes() => new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
     {
         ["SHA1"] = new("SHA-1 is collision-broken and deprecated in signature contexts.", "SHA256 or stronger"),
         ["MD5"] = new("MD5 is a broken hash function.", "SHA256 or stronger"),
         ["SHA224"] = new(
             "SHA-224 has no HashAlgorithmName constant in the BCL and offers no practical benefit over SHA-256 on equal-cost hardware.",
             "SHA256 or stronger"),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+    };
 
     // --- EC curves (EcKeyGenerationRequest) ---
 
-    private static FrozenDictionary<string, string> BuildAllowedCurves()
+    private static Dictionary<string, string> BuildAllowedCurves()
     {
         var curves = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -347,10 +348,10 @@ internal static class RecommendedDefinition
             Pkcs11ECCurve.NamedCurves.BrainpoolP384r1, Pkcs11ECCurve.NamedCurves.BrainpoolP384t1,
             Pkcs11ECCurve.NamedCurves.BrainpoolP512r1, Pkcs11ECCurve.NamedCurves.BrainpoolP512t1);
 
-        return curves.ToFrozenDictionary(StringComparer.Ordinal);
+        return curves;
     }
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
     {
         var curves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal);
         var weak = new DocumentedRefusal("The curve provides less than 128-bit security.", "NistP256 or stronger");
@@ -370,12 +371,12 @@ internal static class RecommendedDefinition
             "SM2 is a regional (Chinese national standard) curve that has not been reviewed for this policy.",
             "NistP256 or stronger");
 
-        return curves.ToFrozenDictionary(StringComparer.Ordinal);
+        return curves;
     }
 
     // --- Key-agreement KDFs (KeyAgreementKdfRequest) ---
 
-    private static FrozenDictionary<CKD, string> BuildAllowedKdfs()
+    private static Dictionary<CKD, string> BuildAllowedKdfs()
     {
         const string X963 = "ANSI X9.63 KDF over SHA-2 / SHA-3 with at least 256-bit output.";
         const string OneStep = "SP 800-56C one-step KDF over SHA-2 / SHA-3 with at least 256-bit output.";
@@ -393,10 +394,10 @@ internal static class RecommendedDefinition
             [CKD.CKD_SHA3_256_KDF_SP800] = OneStep,
             [CKD.CKD_SHA3_384_KDF_SP800] = OneStep,
             [CKD.CKD_SHA3_512_KDF_SP800] = OneStep,
-        }.ToFrozenDictionary();
+        };
     }
 
-    private static FrozenDictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
+    private static Dictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
     {
         var refused = new Dictionary<CKD, DocumentedRefusal>();
 
@@ -423,13 +424,13 @@ internal static class RecommendedDefinition
         Refuse("CKD_CPDIVERSIFY_KDF is a CryptoPro (GOST) key-diversification function, not a general-purpose key-agreement KDF.",
             Sha256Kdf, CKD.CKD_CPDIVERSIFY_KDF);
 
-        return refused.ToFrozenDictionary();
+        return refused;
     }
 
     // --- KDF PRFs (documentation only; see the KDF PRF checks in RecommendedWording.cs, which
     // decides the verdict, and DocumentedRefusedPrfs' remarks) ---
 
-    private static FrozenDictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
+    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
     {
         const string StrongerPrf = "a SHA-256-or-stronger PRF";
         const string Sha1Reason = "SHA-1 is collision-broken and deprecated.";
@@ -447,7 +448,7 @@ internal static class RecommendedDefinition
             [nameof(CKM.CKM_SHA512_224_HMAC)] = new(Sha512_224Reason, StrongerPrf),
             [nameof(CKP.CKP_PKCS5_PBKD2_HMAC_GOSTR3411)] = new(GostReason, StrongerPrf),
             [nameof(CKM.CKM_GOSTR3411_HMAC)] = new(GostReason, StrongerPrf),
-        }.ToFrozenDictionary(StringComparer.Ordinal);
+        };
     }
 
 }

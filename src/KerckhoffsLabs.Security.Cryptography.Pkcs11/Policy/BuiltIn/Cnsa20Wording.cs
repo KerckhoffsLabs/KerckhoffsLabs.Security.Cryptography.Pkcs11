@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Globalization;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -32,7 +31,7 @@ internal static class Cnsa20Wording
                           (refusal.Alternative is { } a ? $" Use {a}." : ""));
 
     public static readonly MechanismCheck Sp800108Prf = new KdfPrfCheck(KdfPrfFamily.Sp800108,
-        FrozenSet.ToFrozenSet(new[] { CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC }.Select(p => p.ToString()), StringComparer.Ordinal),
+        ReadOnlyHashSet.Of(new[] { CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC }.Select(p => p.ToString()), StringComparer.Ordinal),
         Prf("SP 800-108",
             "requires CkmSp800108KdfParams naming HMAC-SHA-384 or HMAC-SHA-512",
             $"{Cnsa}: SP 800-108 key derivation requires CkmSp800108KdfParams naming HMAC-SHA-384 or HMAC-SHA-512.",
@@ -40,7 +39,7 @@ internal static class Cnsa20Wording
 
     // Same value format as NistApprovedWording.HkdfPrf: tokens name the HKDF PRF by its hash or its _HMAC form.
     public static readonly MechanismCheck HkdfPrf = new KdfPrfCheck(KdfPrfFamily.Hkdf,
-        FrozenSet.ToFrozenSet(new[] { CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC }.Select(p => p.ToString()),
+        ReadOnlyHashSet.Of(new[] { CKM.CKM_SHA384, CKM.CKM_SHA512, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC }.Select(p => p.ToString()),
             StringComparer.Ordinal),
         Prf("HKDF",
             "requires CkmHkdfParams naming SHA-384 or SHA-512 (hash or _HMAC form)",

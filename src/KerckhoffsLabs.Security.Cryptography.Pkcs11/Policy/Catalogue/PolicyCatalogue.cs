@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -21,26 +20,26 @@ internal sealed record AllowedHash(CryptoOperations Operations, string Rationale
 internal sealed class PolicyCatalogue
 {
     /// <summary>Standard (<see cref="CKM"/>-typed) mechanisms, keyed by their mechanism type.</summary>
-    public required FrozenDictionary<CKM, MechanismRule> AllowedMechanisms { get; init; }
+    public required ReadOnlyTable<CKM, MechanismRule> AllowedMechanisms { get; init; }
 
     /// <summary>
     /// Vendor-defined mechanisms, keyed by their raw <c>CK_MECHANISM_TYPE</c> value. Populated only
     /// through <c>CryptoPolicyBuilder.AllowMechanism</c> with a vendor-defined value; empty for
     /// the built-in policies.
     /// </summary>
-    public required FrozenDictionary<ulong, MechanismRule> AllowedVendorMechanisms { get; init; }
+    public required ReadOnlyTable<ulong, MechanismRule> AllowedVendorMechanisms { get; init; }
 
     /// <summary>Allowed hashes for a <see cref="HashUseRequest"/>, keyed by <see cref="System.Security.Cryptography.HashAlgorithmName.Name"/>.</summary>
-    public required FrozenDictionary<string, AllowedHash> AllowedHashes { get; init; }
+    public required ReadOnlyTable<string, AllowedHash> AllowedHashes { get; init; }
 
     /// <summary>Allowed EC curves for an <see cref="EcKeyGenerationRequest"/>, keyed by OID, mapped to a rationale.</summary>
-    public required FrozenDictionary<string, string> AllowedCurves { get; init; }
+    public required ReadOnlyTable<string, string> AllowedCurves { get; init; }
 
     /// <summary>Allowed KDFs for a <see cref="KeyAgreementKdfRequest"/>, mapped to a rationale.</summary>
-    public required FrozenDictionary<CKD, string> AllowedKdfs { get; init; }
+    public required ReadOnlyTable<CKD, string> AllowedKdfs { get; init; }
 
     /// <summary>Allowed key types for a <see cref="KeyAgreementKeyRequest"/>, mapped to a rationale.</summary>
-    public required FrozenDictionary<CKK, string> AllowedKeyAgreementKeyTypes { get; init; }
+    public required ReadOnlyTable<CKK, string> AllowedKeyAgreementKeyTypes { get; init; }
 
     /// <summary>The rule applied to RSA key-pair generation once its mechanism is allowed.</summary>
     public required RsaKeyGenerationRule RsaKeyGeneration { get; init; }
@@ -71,19 +70,19 @@ internal sealed class PolicyCatalogue
     public PolicyDocumentation Documentation { get; init; }
 
     /// <summary>Documented refusals for mechanisms (documentation only; see the remarks on this type).</summary>
-    public required FrozenDictionary<CKM, DocumentedRefusal> DocumentedRefusedMechanisms { get; init; }
+    public required ReadOnlyTable<CKM, DocumentedRefusal> DocumentedRefusedMechanisms { get; init; }
 
     /// <summary>Documented refusals for hashes (documentation only; see the remarks on this type).</summary>
-    public required FrozenDictionary<string, DocumentedRefusal> DocumentedRefusedHashes { get; init; }
+    public required ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedHashes { get; init; }
 
     /// <summary>Documented refusals for EC curves, keyed by OID (documentation only; see the remarks on this type).</summary>
-    public required FrozenDictionary<string, DocumentedRefusal> DocumentedRefusedCurves { get; init; }
+    public required ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedCurves { get; init; }
 
     /// <summary>Documented refusals for KDFs (documentation only; see the remarks on this type).</summary>
-    public required FrozenDictionary<CKD, DocumentedRefusal> DocumentedRefusedKdfs { get; init; }
+    public required ReadOnlyTable<CKD, DocumentedRefusal> DocumentedRefusedKdfs { get; init; }
 
     /// <summary>Documented refusals for key-agreement key types (documentation only; see the remarks on this type).</summary>
-    public required FrozenDictionary<CKK, DocumentedRefusal> DocumentedRefusedKeyAgreementKeyTypes { get; init; }
+    public required ReadOnlyTable<CKK, DocumentedRefusal> DocumentedRefusedKeyAgreementKeyTypes { get; init; }
 
     /// <summary>
     /// Documented refusals for KDF PRFs — the <c>CKP</c>/<c>CKM</c> pseudo-random function named inside
@@ -93,7 +92,7 @@ internal sealed class PolicyCatalogue
     /// the reason and alternative when the wording names a documented refusal, and lets the generated
     /// catalogue documentation render each policy's PRF deny list.
     /// </summary>
-    public required FrozenDictionary<string, DocumentedRefusal> DocumentedRefusedPrfs { get; init; }
+    public required ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedPrfs { get; init; }
 }
 
 /// <summary>The built-in a catalogue documents, selecting the docs generator's policy-specific sections.</summary>

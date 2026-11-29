@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
@@ -378,8 +377,8 @@ public sealed class CryptoPolicyBuilderTests
         Assert.Equal(source.AllowedCurves.OrderBy(kv => kv.Key), copy.AllowedCurves.OrderBy(kv => kv.Key));
         Assert.Equal(source.AllowedKdfs.OrderBy(kv => kv.Key), copy.AllowedKdfs.OrderBy(kv => kv.Key));
         Assert.Equal(source.AllowedKeyAgreementKeyTypes.OrderBy(kv => kv.Key), copy.AllowedKeyAgreementKeyTypes.OrderBy(kv => kv.Key));
-        FrozenDictionary<string, FrozenSet<string>> sourcePrfs = PolicyCatalogueMarkdown.AllowedKdfPrfs(source);
-        FrozenDictionary<string, FrozenSet<string>> copyPrfs = PolicyCatalogueMarkdown.AllowedKdfPrfs(copy);
+        ReadOnlyTable<string, ReadOnlyHashSet<string>> sourcePrfs = PolicyCatalogueMarkdown.AllowedKdfPrfs(source);
+        ReadOnlyTable<string, ReadOnlyHashSet<string>> copyPrfs = PolicyCatalogueMarkdown.AllowedKdfPrfs(copy);
         Assert.Equal(sourcePrfs.Keys.Order(), copyPrfs.Keys.Order());
         Assert.All(sourcePrfs, kv => Assert.True(kv.Value.SetEquals(copyPrfs[kv.Key])));
         Assert.Equal(source.DocumentedRefusedMechanisms.OrderBy(kv => kv.Key), copy.DocumentedRefusedMechanisms.OrderBy(kv => kv.Key));

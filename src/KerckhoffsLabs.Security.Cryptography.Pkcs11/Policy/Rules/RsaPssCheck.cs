@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
@@ -18,7 +17,7 @@ internal sealed record RsaPssWording(
 /// output. Raw <c>CKM_RSA_PKCS_PSS</c> requires the parameters; a hash-bound PSS mechanism checks them only
 /// when given. Raw parameter bytes it cannot read are refused, since passing them would skip the hash and salt checks.
 /// </summary>
-internal sealed class RsaPssCheck(FrozenSet<CKM> allowed, FrozenSet<CKM> verifyOnly, bool parametersRequired, RsaPssWording wording)
+internal sealed class RsaPssCheck(ReadOnlyHashSet<CKM> allowed, ReadOnlyHashSet<CKM> verifyOnly, bool parametersRequired, RsaPssWording wording)
     : MechanismCheck(wording.Description)
 {
     private protected override object DecisionKey => $"{SetKey(allowed)}|{SetKey(verifyOnly)}|{parametersRequired}";
