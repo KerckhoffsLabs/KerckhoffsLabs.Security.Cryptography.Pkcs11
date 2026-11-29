@@ -315,22 +315,16 @@ public sealed class DSAPkcs11 : DSA
             ? DigestOnToken(data.AsSpan(offset, count))
             : base.HashData(data, offset, count, hashAlgorithm);
 
-    // C_Digest is single-part, so the stream is read to its end first, as SHA256Pkcs11 buffers its input.
+    // C_Digest is single-part, so the stream is read to its end first, as SHA256Pkcs11 buffers its input;
+    // disposing the buffer zeroes it, and it zeroes each array it outgrows on the way.
     private byte[] HashStream(Stream data, HashAlgorithmName hashAlgorithm)
     {
         if (!CanDigestOnToken(hashAlgorithm))
             return base.HashData(data, hashAlgorithm);
 
-        using var buffer = new MemoryStream();
-        data.CopyTo(buffer);
-        try
-        {
-            return DigestOnToken(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(buffer.GetBuffer());
-        }
+        using var buffer = new TokenInputBuffer();
+        buffer.AppendFrom(data);
+        return DigestOnToken(buffer.Written);
     }
 
     private bool CanDigestOnToken(HashAlgorithmName hashAlgorithm)

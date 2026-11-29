@@ -12,7 +12,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// PKCS#11 exposes HMAC as a one-shot <c>C_Sign</c> operation; there is no streaming
 /// multi-part HMAC API in the spec. This class bridges the BCL's streaming
 /// <c>HashCore</c>/<c>HashFinal</c> contract by buffering all data written
-/// via <c>HashCore</c> into a <see cref="System.IO.MemoryStream"/> and issuing
+/// via <c>HashCore</c>, zeroing it once used, and issuing
 /// a single <see cref="Pkcs11Key.Sign(Mechanism, ReadOnlySpan{byte})"/> on
 /// <c>HashFinal</c>.
 /// </para>
@@ -29,7 +29,7 @@ public sealed class HMACPkcs11 : HMAC
 {
     private readonly Pkcs11Key _key;
     private readonly HashAlgorithmName _hashAlgorithm;
-    private readonly System.IO.MemoryStream _buffer = new();
+    private readonly TokenInputBuffer _input = new();
 
     /// <summary>
     /// Initialises a new PKCS#11-backed HMAC instance.
@@ -65,27 +65,32 @@ public sealed class HMACPkcs11 : HMAC
     }
 
     /// <summary>
-    /// Resets the internal buffer so the instance can be reused for a new computation.
+    /// Zeroes and empties the internal buffer so the instance can be reused for a new computation.
     /// Called automatically by <see cref="HashAlgorithm.ComputeHash(byte[])"/> before
     /// each new computation.
     /// </summary>
-    public override void Initialize() => _buffer.SetLength(0);
+    public override void Initialize() => _input.Reset();
 
     /// <inheritdoc/>
     protected override void HashCore(byte[] rgb, int ib, int cb)
-        => _buffer.Write(rgb, ib, cb);
+        => _input.Append(rgb.AsSpan(ib, cb));
 
     /// <inheritdoc/>
     protected override void HashCore(ReadOnlySpan<byte> source)
-        => _buffer.Write(source);
+        => _input.Append(source);
 
     /// <inheritdoc/>
     protected override byte[] HashFinal()
     {
         var mech = Pkcs11MechanismMap.Hmac(_hashAlgorithm);
-        byte[] data = _buffer.ToArray();
-        _buffer.SetLength(0);
-        return _key.Sign(mech, data);
+        try
+        {
+            return _key.Sign(mech, _input.Written);
+        }
+        finally
+        {
+            _input.Reset();
+        }
     }
 
     /// <inheritdoc/>
@@ -125,7 +130,7 @@ public sealed class HMACPkcs11 : HMAC
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _buffer.Dispose();
+        if (disposing) _input.Dispose();
         base.Dispose(disposing);
     }
 

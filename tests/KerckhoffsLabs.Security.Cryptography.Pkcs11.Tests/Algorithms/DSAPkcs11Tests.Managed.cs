@@ -960,6 +960,19 @@ public sealed class DSAPkcs11Tests_Managed
         Assert.False(Sha224Verifies[call](dsa, tampered, sig, format));
     }, token: new ManagedSoftToken { Sha224Digest = StandInSha224 });
 
+    // The stream is read to its end into a buffer that grows many times on the way; the token digests all of it.
+    [Fact(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
+    public void Sha224SignData_LongStream_HashesAllOfIt() => WithDsa((dsa, bcl, session) =>
+    {
+        byte[] data = RandomNumberGenerator.GetBytes(70_000);
+        using var stream = new MemoryStream(data);
+        byte[] sig;
+        using (session.UsePolicy(CryptoPolicy.AllowInsecure))
+            sig = dsa.SignData(stream, Sha224);
+
+        Assert.True(bcl.VerifySignature(StandInSha224(data), sig, P1363));
+    }, token: new ManagedSoftToken { Sha224Digest = StandInSha224 });
+
     // The hash is put to the session's policy before the token digests anything, as for every other hash.
     [Fact(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
     public void Sha224_GatedByDefault_ThrowsBeforeTheTokenDigests()

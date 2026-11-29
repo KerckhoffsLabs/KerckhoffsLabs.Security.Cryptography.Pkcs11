@@ -24,7 +24,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 public sealed class SHA3_512Pkcs11 : SHA3_512
 {
     private readonly Pkcs11Session _session;
-    private readonly System.IO.MemoryStream _buffer = new();
+    private readonly TokenInputBuffer _input = new();
 
     /// <summary>
     /// Initialises a new PKCS#11-backed SHA3-512 instance over <paramref name="session"/>.
@@ -39,30 +39,35 @@ public sealed class SHA3_512Pkcs11 : SHA3_512
         // SHA3_512's base constructor already fixes HashSizeValue at 512.
     }
 
-    /// <summary>Resets the internal buffer so the instance can be reused for a new computation.</summary>
-    public override void Initialize() => _buffer.SetLength(0);
+    /// <summary>Zeroes and empties the internal buffer so the instance can be reused for a new computation.</summary>
+    public override void Initialize() => _input.Reset();
 
     /// <inheritdoc/>
     protected override void HashCore(byte[] array, int ibStart, int cbSize)
-        => _buffer.Write(array, ibStart, cbSize);
+        => _input.Append(array.AsSpan(ibStart, cbSize));
 
     /// <inheritdoc/>
     protected override void HashCore(ReadOnlySpan<byte> source)
-        => _buffer.Write(source);
+        => _input.Append(source);
 
     /// <inheritdoc/>
     protected override byte[] HashFinal()
     {
         var mech = new Mechanism(CKM.CKM_SHA3_512);
-        byte[] data = _buffer.ToArray();
-        _buffer.SetLength(0);
-        return _session.Digest(mech, data);
+        try
+        {
+            return _session.Digest(mech, _input.Written);
+        }
+        finally
+        {
+            _input.Reset();
+        }
     }
 
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _buffer.Dispose();
+        if (disposing) _input.Dispose();
         base.Dispose(disposing);
     }
 }
