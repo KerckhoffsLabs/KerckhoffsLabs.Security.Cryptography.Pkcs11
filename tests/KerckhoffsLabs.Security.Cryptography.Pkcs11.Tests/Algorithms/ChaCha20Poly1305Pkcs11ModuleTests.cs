@@ -143,12 +143,18 @@ public sealed class ChaCha20Poly1305Pkcs11ModuleTests
     }
 
     /// <summary>
-    /// The same module with the v3.0 message API, which makes the library use it: each message's output is
-    /// its input, <see cref="SinglePartModule.Delta"/> bytes longer or shorter. Implementing a v3.0 function
-    /// makes the fake hand out a v3.x interface table.
+    /// The same module with the v3.0 message API: each message's output is its input,
+    /// <see cref="SinglePartModule.Delta"/> bytes longer or shorter. Implementing a v3.0 function makes the fake
+    /// hand out a v3.x interface table. The adapter tries the v2.40 single-part path first (CP-028), so this
+    /// module refuses it, as one that implements ChaCha20-Poly1305 only through the message API would, and the
+    /// adapter takes the message API.
     /// </summary>
     private sealed class MessageModule : SinglePartModule
     {
+        protected override CKR C_EncryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key) => CKR.CKR_MECHANISM_INVALID;
+
+        protected override CKR C_DecryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key) => CKR.CKR_MECHANISM_INVALID;
+
         protected override CKR C_MessageEncryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key) => CKR.CKR_OK;
 
         protected override CKR C_MessageEncryptFinal(NativeCULong session) => CKR.CKR_OK;
