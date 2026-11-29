@@ -103,33 +103,31 @@ public sealed class AesGcmPkcs11 : IDisposable
         if (ciphertext.Length != plaintext.Length)
             throw new ArgumentException("ciphertext length must equal plaintext length.", nameof(ciphertext));
 
-        if (_key.SupportsMessageApi)
-        {
-            try
-            {
-                // PKCS#11 v3.0 message-mode path — tag is returned via params, not appended.
-                var msgParams = CkmGcmMessageParams.ForEncrypt(nonce, tag.Length);
-                var mech = new Mechanism(CKM.CKM_AES_GCM);
-                byte[] ct = _key.MessageEncrypt(mech, msgParams, associatedData, plaintext);
-                if (ct.Length != plaintext.Length)
-                    throw new InvalidOperationException(
-                        $"AES-GCM message encrypt returned {ct.Length} bytes; expected {plaintext.Length}.");
-                ct.CopyTo(ciphertext);
-                msgParams.CopyTagTo(tag);
-                return;
-            }
-            catch (Pkcs11Exception ex) when (Pkcs11MessageApiFallback.IsUnsupported(ex))
-            {
-                // Some modules export the v3.0 message-API entry points but do not implement AES-GCM
-                // through them (e.g. opencryptoki). C_MessageEncryptInit is the first call, so nothing
-                // was written yet — fall through to the v2.40 single-part path.
-            }
-        }
-
-        // v2.40 fallback: ciphertext || tag concatenated.
+        // The v2.40 single-part path first (CP-028): C_EncryptInit and one call, two round trips where
+        // the v3.0 message API takes three, written straight into the caller's spans (#199). PKCS#11
+        // expects ciphertext || tag concatenated.
         var legacyMech = new Mechanism(CKM.CKM_AES_GCM,
             new CkmAesGcmParams(nonce, associatedData, tagBits: tag.Length * 8));
-        AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "AES-GCM encrypt");
+        try
+        {
+            AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "AES-GCM encrypt");
+            return;
+        }
+        catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
+        {
+            // A module that implements AES-GCM only through the v3.0 message API refuses the classic
+            // mechanism at C_EncryptInit, before anything was written: take the message API instead.
+        }
+
+        // PKCS#11 v3.0 message-mode path — tag is returned via params, not appended.
+        var msgParams = CkmGcmMessageParams.ForEncrypt(nonce, tag.Length);
+        var mech = new Mechanism(CKM.CKM_AES_GCM);
+        byte[] ct = _key.MessageEncrypt(mech, msgParams, associatedData, plaintext);
+        if (ct.Length != plaintext.Length)
+            throw new InvalidOperationException(
+                $"AES-GCM message encrypt returned {ct.Length} bytes; expected {plaintext.Length}.");
+        ct.CopyTo(ciphertext);
+        msgParams.CopyTagTo(tag);
     }
 
     /// <inheritdoc cref="Decrypt(ReadOnlySpan{byte}, ReadOnlySpan{byte}, ReadOnlySpan{byte}, Span{byte}, ReadOnlySpan{byte})"/>
@@ -164,37 +162,35 @@ public sealed class AesGcmPkcs11 : IDisposable
         if (plaintext.Length != ciphertext.Length)
             throw new ArgumentException("plaintext length must equal ciphertext length.", nameof(plaintext));
 
-        if (_key.SupportsMessageApi)
-        {
-            try
-            {
-                var msgParams = CkmGcmMessageParams.ForDecrypt(nonce, tag);
-                var mech = new Mechanism(CKM.CKM_AES_GCM);
-                byte[] pt = AeadDecryption.MessageDecrypt(_key, mech, msgParams, associatedData, ciphertext, plaintext);
-                try
-                {
-                    if (pt.Length != plaintext.Length)
-                        throw new InvalidOperationException(
-                            $"AES-GCM message decrypt returned {pt.Length} bytes; expected {plaintext.Length}.");
-                    pt.CopyTo(plaintext);
-                }
-                finally
-                {
-                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(pt);
-                }
-                return;
-            }
-            catch (Pkcs11Exception ex) when (Pkcs11MessageApiFallback.IsUnsupported(ex))
-            {
-                // Module advertises but does not implement AES-GCM via the message API (e.g.
-                // opencryptoki). C_MessageDecryptInit is the first call — fall through to v2.40. A
-                // genuine tag failure surfaces a different return code and still propagates.
-            }
-        }
-
-        // v2.40 fallback: PKCS#11 expects ciphertext || tag concatenated.
+        // The v2.40 single-part path first (CP-028): C_DecryptInit and one call, two round trips where
+        // the v3.0 message API takes three, written straight into the caller's spans (#199). PKCS#11
+        // expects ciphertext || tag concatenated.
         var legacyMech = new Mechanism(CKM.CKM_AES_GCM,
             new CkmAesGcmParams(nonce, associatedData, tagBits: tag.Length * 8));
-        AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "AES-GCM decrypt");
+        try
+        {
+            AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "AES-GCM decrypt");
+            return;
+        }
+        catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
+        {
+            // A module that implements AES-GCM only through the v3.0 message API refuses the classic
+            // mechanism at C_DecryptInit, before anything was written: take the message API instead.
+        }
+
+        var msgParams = CkmGcmMessageParams.ForDecrypt(nonce, tag);
+        var mech = new Mechanism(CKM.CKM_AES_GCM);
+        byte[] pt = AeadDecryption.MessageDecrypt(_key, mech, msgParams, associatedData, ciphertext, plaintext);
+        try
+        {
+            if (pt.Length != plaintext.Length)
+                throw new InvalidOperationException(
+                    $"AES-GCM message decrypt returned {pt.Length} bytes; expected {plaintext.Length}.");
+            pt.CopyTo(plaintext);
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(pt);
+        }
     }
 }

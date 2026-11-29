@@ -18,6 +18,9 @@ internal class IdentityAeadModule : FakeModule
 
     public int TagLength { get; init; } = 16;
 
+    /// <summary>What <c>C_Decrypt</c> answers instead of decrypting, such as a failed tag check; <see langword="null"/> to decrypt.</summary>
+    public CKR? DecryptFailsWith { get; init; }
+
     protected override bool ReleasedByFinalize => true;
 
     /// <summary>A key handle 1 of <paramref name="keyType"/> over this module, for an adapter to wrap.</summary>
@@ -41,7 +44,16 @@ internal class IdentityAeadModule : FakeModule
     protected override CKR C_DecryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key) => CKR.CKR_OK;
 
     protected override CKR C_Decrypt(NativeCULong session, ReadOnlySpan<byte> encryptedData, NativeBuffer<byte> data, ref NativeCULong dataLen)
-        => Transform(encryptedData, encryptedData.Length - TagLength + Delta, data, ref dataLen);
+    {
+        if (DecryptFailsWith is CKR failure)
+        {
+            // What a module may have written before it checked the tag.
+            if (!data.IsNull)
+                data.Span.Fill(0x5A);
+            return failure;
+        }
+        return Transform(encryptedData, encryptedData.Length - TagLength + Delta, data, ref dataLen);
+    }
 
     // Writes the first produced bytes of input (zeros past its end), after answering a length query or a
     // buffer too small for them.
@@ -60,12 +72,24 @@ internal class IdentityAeadModule : FakeModule
 }
 
 /// <summary>
-/// <see cref="IdentityAeadModule"/> with the v3.0 message API, which makes the library use it: each message's
-/// output is its input, <see cref="IdentityAeadModule.Delta"/> bytes longer or shorter. Implementing a v3.0
-/// function makes the fake hand out a v3.x interface table.
+/// <see cref="IdentityAeadModule"/> with the v3.0 message API: each message's output is its input,
+/// <see cref="IdentityAeadModule.Delta"/> bytes longer or shorter. Implementing a v3.0 function makes the fake
+/// hand out a v3.x interface table. The AEAD adapters try the v2.40 single-part path first (CP-028), so by
+/// default this module refuses it (<c>CKR_MECHANISM_INVALID</c> at <c>C_EncryptInit</c>/<c>C_DecryptInit</c>),
+/// as one that implements AEAD only through the message API would, and the adapters take the message API;
+/// <see cref="ImplementsClassic"/> makes it offer both.
 /// </summary>
 internal sealed class IdentityAeadMessageModule : IdentityAeadModule
 {
+    /// <summary>Whether the v2.40 single-part path works too, rather than being refused.</summary>
+    public bool ImplementsClassic { get; init; }
+
+    protected override CKR C_EncryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key)
+        => ImplementsClassic ? CKR.CKR_OK : CKR.CKR_MECHANISM_INVALID;
+
+    protected override CKR C_DecryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key)
+        => ImplementsClassic ? CKR.CKR_OK : CKR.CKR_MECHANISM_INVALID;
+
     protected override CKR C_MessageEncryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key) => CKR.CKR_OK;
 
     protected override CKR C_MessageEncryptFinal(NativeCULong session) => CKR.CKR_OK;
