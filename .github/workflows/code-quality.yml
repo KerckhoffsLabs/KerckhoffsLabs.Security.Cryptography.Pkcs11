@@ -131,6 +131,9 @@ jobs:
       # weaker option next to the recommended one so the page can explain the difference. Its
       # findings and its coverage say nothing about the library's quality.
       #
+      # benchmarks/ is the measurement harness (CP-036): BenchmarkDotNet classes, a raw-PKCS#11 baseline written
+      # with unsafe function pointers on purpose, the no-op C module and its scripts. None of it ships.
+      #
       # tests/ is excluded under both keys because the scanner sorts it two ways: the Tests project
       # is detected as a test project, so its files are test sources filtered by
       # sonar.test.exclusions, while AotSmoke is an ordinary executable whose files are main
@@ -158,7 +161,7 @@ jobs:
           /d:sonar.sourceEncoding="UTF-8"
           /d:sonar.cs.opencover.reportsPaths="coverage/**/coverage.opencover.*.xml"
           /d:sonar.coverage.exclusions="**/*.SecurityAnalyzers/**/*.cs,**/*.SourceGenerators/**/*.cs"
-          /d:sonar.exclusions="vendor/**,docs/**,tests/**,build/**,samples/**"
+          /d:sonar.exclusions="vendor/**,docs/**,tests/**,build/**,samples/**,benchmarks/**"
           /d:sonar.test.exclusions="tests/**"
           /d:sonar.issue.ignore.multicriteria="actionslock"
           /d:sonar.issue.ignore.multicriteria.actionslock.ruleKey="githubactions:S7637"

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- No lock file, as tests/AotSmoke: publish-coldstart.sh publishes this with PublishAot, which makes the SDK add
+         the AOT compiler package for the machine doing the restore, so a lock file written on one platform would fail
+         locked restores on another. This probe ships nothing; the library it references is locked. -->
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\KerckhoffsLabs.Security.Cryptography.Pkcs11\KerckhoffsLabs.Security.Cryptography.Pkcs11.csproj" />
+  </ItemGroup>
+</Project>

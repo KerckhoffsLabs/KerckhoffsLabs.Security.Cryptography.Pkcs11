@@ -503,6 +503,43 @@ jobs:
           fi
           "$AOTSMOKE_BIN" static
 
+  # The benchmark suite (CP-036): builds it and runs every no-op benchmark once (--smoke Noop_), so a library
+  # change that breaks the suite or one of its no-op setups fails here instead of on the next measurement run.
+  # It measures nothing. The no-op module is plain C (cc), so no submodule is needed; SoftHsm_* and ColdStart need
+  # a token and published probes, and are run by hand (benchmarks/run-benchmarks.sh).
+  benchmarks-smoke:
+    name: Benchmarks smoke (no-op module)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SkipNativeBuilds: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json # exact SDK: the lock files record its ILLink and ILCompiler packages (see the library's .csproj)
+
+      # The benchmark projects are outside the solution, so they are restored, locked, on their own.
+      - name: Restore (locked)
+        run: |
+          dotnet restore benchmarks/KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks --locked-mode
+          dotnet restore benchmarks/ApiMetrics --locked-mode
+
+      - name: Build the no-op module
+        run: benchmarks/noop-module/build.sh
+
+      - name: Build ApiMetrics and the cold-start probes
+        run: |
+          dotnet build benchmarks/ApiMetrics -c Release --no-restore
+          dotnet build benchmarks/ColdStart/ColdStart.App -c Release
+          dotnet build benchmarks/ColdStart/ColdStart.Empty -c Release
+
+      - name: Smoke every no-op benchmark
+        run: benchmarks/run-benchmarks.sh --smoke Noop_
+
   # Real pre-v3.0 backends: modules that predate the v3.0 C_GetInterface API, so they exercise the
   # wrapper's v2.40 negotiation, single-part fallback and v2.40 struct layouts against genuine old
   # modules — the authentic counterpart of the synthetic gate-240 shim on the build-and-test legs.

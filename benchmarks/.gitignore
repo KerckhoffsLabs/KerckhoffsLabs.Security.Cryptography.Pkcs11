@@ -1,0 +1,4 @@
+# Build outputs of the measurement harness, never committed.
+BenchmarkDotNet.Artifacts*/
+ColdStart/out*/
+noop-module/libnoop_pkcs11.so
