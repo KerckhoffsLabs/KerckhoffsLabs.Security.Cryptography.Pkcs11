@@ -10,7 +10,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 /// process, so a caller that could change one would weaken the policy everywhere.
 /// </summary>
 /// <remarks>
-/// It replaces <c>FrozenDictionary</c> (CP-029): freezing analyses the keys to pick a faster lookup, which pays only for
+/// It replaces <c>FrozenDictionary</c>: freezing analyses the keys to pick a faster lookup, which pays only for
 /// tables read far more than they are built, and the built-in policies build theirs at library load. A plain dictionary
 /// is built in one pass and its lookups are as fast for these small tables. The members are sealed, not virtual, so a
 /// lookup is a direct call into the dictionary.
@@ -64,7 +64,7 @@ internal sealed class ReadOnlyTable<TKey, TValue> : IReadOnlyDictionary<TKey, TV
 
 /// <summary>
 /// A set filled once and never changed: a private <see cref="HashSet{T}"/> copied in at construction, read through
-/// members that cannot change it. As <see cref="ReadOnlyTable{TKey, TValue}"/>, it replaces <c>FrozenSet</c> (CP-029).
+/// members that cannot change it. As <see cref="ReadOnlyTable{TKey, TValue}"/>, it replaces <c>FrozenSet</c>.
 /// </summary>
 /// <typeparam name="T">The element type.</typeparam>
 [CollectionBuilder(typeof(ReadOnlyHashSet), nameof(ReadOnlyHashSet.Create))]

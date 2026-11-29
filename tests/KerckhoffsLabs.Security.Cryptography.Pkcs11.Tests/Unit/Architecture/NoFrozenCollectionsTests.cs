@@ -3,7 +3,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Architecture;
 /// <summary>
 /// The library builds its tables once, at load or first use, so it keeps them in plain dictionaries and sets behind
 /// <c>Common/ReadOnlyTable.cs</c> rather than in <c>System.Collections.Frozen</c>, whose freezing costs more than it
-/// saves on tables that size (CP-029). A <c>Frozen</c> collection in the library's source fails here; comments are not
+/// saves on tables that size. A <c>Frozen</c> collection in the library's source fails here; comments are not
 /// code and are skipped.
 /// </summary>
 public sealed class NoFrozenCollectionsTests
@@ -25,7 +25,7 @@ public sealed class NoFrozenCollectionsTests
             .Select(l => $"{Path.GetRelativePath(LibraryRoot, l.path)}:{l.number}: {l.line.Trim()}")];
 
         Assert.True(violations.Length == 0,
-            "Frozen collections in the library; build a ReadOnlyTable or ReadOnlyHashSet instead (CP-029):\n" +
+            "Frozen collections in the library; build a ReadOnlyTable or ReadOnlyHashSet instead:\n" +
             string.Join("\n", violations));
     }
 }

@@ -5,7 +5,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Policy;
 
 /// <summary>
 /// A built-in policy's tables are shared by every library in the process, so nothing a caller can reach may change
-/// them: a change would weaken the policy everywhere at once. Since CP-029 they are plain dictionaries behind
+/// them: a change would weaken the policy everywhere at once. They are plain dictionaries behind
 /// <see cref="ReadOnlyTable{TKey, TValue}"/>, not frozen ones, so the copy on each side of a builder is what keeps them
 /// apart, and that is what these pin.
 /// </summary>
