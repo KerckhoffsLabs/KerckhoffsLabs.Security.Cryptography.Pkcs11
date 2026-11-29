@@ -49,11 +49,12 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     // list already tells the truth.
 
     /// <inheritdoc/>
-    // Since v1.5.5 (latchset/kryoptic d01ea71) Kryoptic reports a failed AES-CCM or AES-GCM tag check as
-    // CKR_AEAD_DECRYPT_FAILED; AES-CCM answered CKR_DEVICE_ERROR before. ChaCha20-Poly1305 reports another
-    // tag-failure code, which is left unpinned.
+    // The AEAD adapters decrypt through the v2.40 single-part C_Decrypt first (CP-028). There Kryoptic reports a
+    // failed AES-CCM or AES-GCM tag check as CKR_ENCRYPTED_DATA_INVALID; through the v3.0 C_DecryptMessage it
+    // reports CKR_AEAD_DECRYPT_FAILED (since v1.5.5, latchset/kryoptic d01ea71; AES-CCM answered CKR_DEVICE_ERROR
+    // there before). Both are tag-failure codes. ChaCha20-Poly1305 reports another one, which is left unpinned.
     public CKR? AeadAuthFailureCode(CKM mechanism) =>
-        mechanism is CKM.CKM_AES_CCM or CKM.CKM_AES_GCM ? CKR.CKR_AEAD_DECRYPT_FAILED : null;
+        mechanism is CKM.CKM_AES_CCM or CKM.CKM_AES_GCM ? CKR.CKR_ENCRYPTED_DATA_INVALID : null;
 
     /// <summary>True if the token supports <see cref="CKM.CKM_CHACHA20_POLY1305"/>. Added upstream
     /// alongside <c>CKM_CHACHA20</c> — before that, Kryoptic had no ChaCha20 support of any kind and
