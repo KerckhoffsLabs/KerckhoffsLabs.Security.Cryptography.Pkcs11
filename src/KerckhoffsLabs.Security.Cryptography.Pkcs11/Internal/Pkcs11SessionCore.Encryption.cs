@@ -311,11 +311,21 @@ internal sealed partial class Pkcs11SessionCore
         // The input length as the output size: plaintext is never longer than its ciphertext for the
         // mechanisms in use, it avoids a null-length probe (which makes AEAD tokens such as SoftHSM run
         // the whole tag check and answer with an opaque error), and it is what modules that size the
-        // output from the input ask for.
-        byte[] decryptedData = new byte[encryptedData.Length];
-        RunSinglePart(mechanism, keyHandle, encryptedData, decryptedData,
-            new SinglePartOptions(Encrypt: false, GrowIfNeeded: true, checkInput, context), out int written, out byte[]? grown);
-        return grown ?? ReportedLength.Trim(decryptedData, (NativeCULong)(ulong)written, OpDecrypt);
+        // output from the input ask for. That buffer comes from ScratchBuffer (pooled up to its cap, and
+        // zeroed whole on return, on every path, since it holds plaintext), so the plaintext, copied out
+        // at its length, is the one array allocated.
+        int length = encryptedData.Length;
+        byte[] scratch = ScratchBuffer.Rent(length);
+        try
+        {
+            RunSinglePart(mechanism, keyHandle, encryptedData, scratch.AsSpan(0, length),
+                new SinglePartOptions(Encrypt: false, GrowIfNeeded: true, checkInput, context), out int written, out byte[]? grown);
+            return grown ?? scratch.AsSpan(0, written).ToArray();
+        }
+        finally
+        {
+            ScratchBuffer.Return(scratch);
+        }
     }
 
     /// <summary>
