@@ -41,7 +41,7 @@ public sealed class KeyOperationCallCountTests
         ("AES-GCM decrypt", "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×1", "C_Decrypt×1, C_DecryptInit×1"),
         ("HMAC-SHA256 sign", "C_GetAttributeValue×1, C_Sign×1, C_SignInit×1", "C_Sign×1, C_SignInit×1"),
         ("HMAC-SHA256 verify", "C_GetAttributeValue×1, C_Verify×1, C_VerifyInit×1", "C_Verify×1, C_VerifyInit×1"),
-        // C_Sign×2: a length query, then the signature (CP-023 would learn the length once per key).
+        // C_Sign×2: a length query, then the signature (learning the length once per key would save the query).
         ("ECDSA P-256 sign", "C_GetAttributeValue×2, C_Sign×2, C_SignInit×1", "C_Sign×2, C_SignInit×1"),
         ("ECDSA P-256 verify", "C_GetAttributeValue×2, C_Verify×1, C_VerifyInit×1", "C_Verify×1, C_VerifyInit×1"),
         ("RSA-2048 PSS sign", "C_GetAttributeValue×2, C_Sign×2, C_SignInit×1", "C_Sign×2, C_SignInit×1"),

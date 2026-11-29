@@ -10,7 +10,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
 
 /// <summary>
-/// BL-116. PKCS#11 v3.2 §4.4 lets a module hand a destroyed object's handle to a new object, so once a wrapper's
+/// PKCS#11 v3.2 §4.4 lets a module hand a destroyed object's handle to a new object, so once a wrapper's
 /// own <c>Destroy</c> has succeeded it must not send that handle again: a second <c>Destroy</c> would remove an
 /// object the caller never chose, and a <c>Sign</c> would use one. Each case asserts the refusal is made before
 /// the token is reached, which is what makes the guard independent of whether a given module recycles handles.

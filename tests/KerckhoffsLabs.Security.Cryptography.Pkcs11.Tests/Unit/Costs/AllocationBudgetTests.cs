@@ -22,7 +22,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Costs;
 /// </para>
 /// <para>
 /// A budget fails when a change allocates more; a change that allocates less should lower it in the same change.
-/// The leases (CP-012), the token gate and the key-strength request (#388's read) are where the next reductions are
+/// The leases, the token gate and the key-strength request (#388's read) are where the next reductions are
 /// expected.
 /// </para>
 /// </remarks>

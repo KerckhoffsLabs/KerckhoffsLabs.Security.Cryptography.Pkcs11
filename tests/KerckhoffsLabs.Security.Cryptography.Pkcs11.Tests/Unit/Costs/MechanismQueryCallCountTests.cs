@@ -9,7 +9,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Costs;
 /// The native calls asking a key what its token supports costs (<see cref="Pkcs11Key.SupportsMechanism(CKM)"/>, which
 /// the AES, DSA and ECDSA adapters ask before choosing a path). The session reads its slot's mechanism list once (a
 /// count, then the list) and keeps it; the slot is the one it was opened on, so no <c>C_GetSessionInfo</c> asks for it
-/// (CP-026: it was 3 calls). Flags for a mechanism are read once more, with <c>C_GetMechanismInfo</c>, and kept too.
+/// (it was 3 calls). Flags for a mechanism are read once more, with <c>C_GetMechanismInfo</c>, and kept too.
 /// </summary>
 [Collection(FakeModuleCollection.Name)]
 public sealed class MechanismQueryCallCountTests

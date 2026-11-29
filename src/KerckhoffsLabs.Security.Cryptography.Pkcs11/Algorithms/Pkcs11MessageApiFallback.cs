@@ -5,7 +5,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 
 /// <summary>
 /// Shared exception filter for the AEAD wrappers' fallback from the v2.40 single-part path, which they
-/// try first (CP-028: two round trips where the v3.0 message API takes three), to the v3.0 message API.
+/// try first (two round trips where the v3.0 message API takes three), to the v3.0 message API.
 /// A module that implements a mechanism only through the message API refuses its classic form at
 /// <c>C_EncryptInit</c>/<c>C_DecryptInit</c> with <see cref="CKR.CKR_MECHANISM_INVALID"/> or
 /// <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/>, before anything was written, so falling through to the

@@ -106,7 +106,7 @@ public sealed class OperationCostGuardTests
 
     // The module is still handed a buffer of the ciphertext's length, so a token that needs at least that much
     // (SoftHSM for AEAD) answers in one call, but up to the pool cap it comes from ScratchBuffer, zeroed on return:
-    // the plaintext, at its length, is the one buffer allocated (CP-003; it was two).
+    // the plaintext, at its length, is the one buffer allocated (it was two).
     [Fact]
     public void Decrypt_UnderThePoolCap_AllocatesOnlyThePlaintext()
         => AssertAllocationSlope(maxBuffersPerInput: 1, (session, data) =>
@@ -114,7 +114,7 @@ public sealed class OperationCostGuardTests
             smallInput: 256 << 10, largeInput: 512 << 10);
 
     // Above the cap (ScratchBuffer.MaxPooledLength) the module's buffer is allocated for the call and dropped, so
-    // the pool never keeps an array that large: two buffers, as before CP-003.
+    // the pool never keeps an array that large: two buffers, as before the buffer was pooled.
     [Fact]
     public void Decrypt_AboveThePoolCap_AllocatesTheModuleBufferToo()
         => AssertAllocationSlope(maxBuffersPerInput: 2, (session, data) =>

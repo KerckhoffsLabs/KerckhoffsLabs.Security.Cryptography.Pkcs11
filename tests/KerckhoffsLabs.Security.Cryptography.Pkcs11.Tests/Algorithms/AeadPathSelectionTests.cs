@@ -9,7 +9,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
 
 /// <summary>
-/// Which path the AEAD adapters take on a PKCS#11 v3 module (CP-028). The v2.40 single-part path,
+/// Which path the AEAD adapters take on a PKCS#11 v3 module. The v2.40 single-part path,
 /// <c>C_EncryptInit</c> and <c>C_Encrypt</c>, is two round trips; the v3.0 message API,
 /// <c>C_MessageEncryptInit</c>, <c>C_EncryptMessage</c> and <c>C_MessageEncryptFinal</c>, is three. The
 /// adapters try the classic path first, and take the message API only when the module refuses the classic

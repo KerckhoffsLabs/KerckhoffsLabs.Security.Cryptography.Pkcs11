@@ -124,7 +124,7 @@ public sealed class LookupCallCountTests : IDisposable
             NativeCalls.Of(_token, () => _session.FindKeys(filter).Dispose()));
     }
 
-    // The cost is linear in the keys found: 3 + 2N, with no search per key (CP-008 resolves companions lazily).
+    // The cost is linear in the keys found: 3 + 2N, with no search per key (a key's companion is resolved only when used).
     [Theory]
     [InlineData(1)]
     [InlineData(4)]

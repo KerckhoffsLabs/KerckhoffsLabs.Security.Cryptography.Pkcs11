@@ -4,7 +4,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Policy;
 
 // Every library resolves CryptoPolicy.Recommended at load, which runs CryptoPolicy's type initializer.
-// NistApproved and Cnsa20 are built on their own first read instead (CP-031), so an application that
+// NistApproved and Cnsa20 are built on their own first read instead, so an application that
 // never names them neither builds their tables nor, under Native AOT, links their definitions.
 public sealed class BuiltInPolicyInitializationTests
 {

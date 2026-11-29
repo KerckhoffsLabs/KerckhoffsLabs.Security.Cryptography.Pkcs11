@@ -74,7 +74,7 @@ internal class IdentityAeadModule : FakeModule
 /// <summary>
 /// <see cref="IdentityAeadModule"/> with the v3.0 message API: each message's output is its input,
 /// <see cref="IdentityAeadModule.Delta"/> bytes longer or shorter. Implementing a v3.0 function makes the fake
-/// hand out a v3.x interface table. The AEAD adapters try the v2.40 single-part path first (CP-028), so by
+/// hand out a v3.x interface table. The AEAD adapters try the v2.40 single-part path first, so by
 /// default this module refuses it (<c>CKR_MECHANISM_INVALID</c> at <c>C_EncryptInit</c>/<c>C_DecryptInit</c>),
 /// as one that implements AEAD only through the message API would, and the adapters take the message API;
 /// <see cref="ImplementsClassic"/> makes it offer both.
