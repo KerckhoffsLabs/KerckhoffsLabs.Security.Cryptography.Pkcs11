@@ -115,4 +115,80 @@ public sealed class TokenInfoTests
         Assert.Equal("", info.UtcTimeString);
         Assert.Null(info.UtcTime);
     }
+
+    [Fact]
+    public void UtcTime_ReadsTheReservedDigitsAsHundredths()
+    {
+        var native = Sample();
+        NativeTestStructs.FillPadded(native.UtcTime, "2024011510304537");
+        var info = new TokenInfo((NativeCULong)0UL, native);
+
+        Assert.Equal(new DateTime(2024, 1, 15, 10, 30, 45, 370, DateTimeKind.Utc), info.UtcTime);
+    }
+
+    [Theory]
+    [InlineData("th-TH")]  // Buddhist calendar: a culture-sensitive parse would read 2024 as 1481
+    [InlineData("fa-IR")]  // Persian calendar
+    [InlineData("tr-TR")]
+    public void UtcTime_ParsesTheSameUnderAnyCurrentCulture(string cultureName)
+    {
+        // UtcTime is parsed when read, so the reader's culture is the one in effect: the parse must not depend on it.
+        var info = new TokenInfo((NativeCULong)0UL, Sample());
+        var saved = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(cultureName);
+            Assert.Equal(new DateTime(2024, 1, 15, 10, 30, 45, DateTimeKind.Utc), info.UtcTime);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = saved;
+        }
+    }
+
+    [Fact]
+    public void UtcTime_ValidButNotUtcPadded_IsNull()
+    {
+        var native = Sample();
+        NativeTestStructs.FillPadded(native.UtcTime, "20240115103045"); // 14 digits, no reserved pair
+        var info = new TokenInfo((NativeCULong)0UL, native);
+
+        Assert.Equal("20240115103045", info.UtcTimeString);
+        Assert.Null(info.UtcTime);
+    }
+
+    [Fact]
+    public void Equality_ReadingUtcTimeLeavesTwoInfosFromOneStructEqual()
+    {
+        var native = Sample();
+        var read = new TokenInfo((NativeCULong)7UL, native);
+        var unread = new TokenInfo((NativeCULong)7UL, native);
+        var hashBefore = read.GetHashCode();
+
+        Assert.NotNull(read.UtcTime);
+
+        Assert.Equal(unread, read);
+        Assert.True(read == unread);
+        Assert.Equal(hashBefore, read.GetHashCode());
+        Assert.Equal(unread.GetHashCode(), read.GetHashCode());
+    }
+
+    [Fact]
+    public void Equality_ADifferentClockStillMakesTheInfosDiffer()
+    {
+        var native = Sample();
+        var first = new TokenInfo((NativeCULong)7UL, native);
+        NativeTestStructs.FillPadded(native.UtcTime, "2024011510304600");
+        var second = new TokenInfo((NativeCULong)7UL, native);
+
+        Assert.NotEqual(first, second);
+    }
+
+    [Fact]
+    public void ToString_StillShowsTheParsedUtcTime()
+    {
+        var info = new TokenInfo((NativeCULong)0UL, Sample());
+
+        Assert.Contains("UtcTime = " + info.UtcTime, info.ToString(), StringComparison.Ordinal);
+    }
 }

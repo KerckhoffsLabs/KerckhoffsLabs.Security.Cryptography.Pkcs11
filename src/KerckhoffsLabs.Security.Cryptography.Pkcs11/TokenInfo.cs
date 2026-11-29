@@ -68,7 +68,9 @@ public sealed record TokenInfo
     public string UtcTimeString { get; }
 
     /// <summary><see cref="UtcTimeString"/> converted to <see cref="DateTime"/>, or <see langword="null"/> if conversion failed.</summary>
-    public DateTime? UtcTime { get; }
+    /// <remarks>Converted on each read, not when the token information is read: most callers never look at the
+    /// clock, and a property without a backing field leaves the record's equality to <see cref="UtcTimeString"/>.</remarks>
+    public DateTime? UtcTime => ParseUtcTime(UtcTimeString);
 
     // The identifying fields as the module reported them, padding removed (PaddedField.Raw): what the library compares,
     // since two fields that are not UTF-8 can decode to the same text.
@@ -102,14 +104,17 @@ public sealed record TokenInfo
         HardwareVersion = ck_token_info.HardwareVersion.ToVersion();
         FirmwareVersion = ck_token_info.FirmwareVersion.ToVersion();
         UtcTimeString = Encoding.UTF8.GetString(ck_token_info.UtcTime).TrimEnd(' ', '\0');
+    }
 
-        UtcTime = DateTime.TryParseExact(
-            UtcTimeString,
+    // CK_TOKEN_INFO.utcTime is "YYYYMMDDhhmmssxx" in UTC, xx being two reserved '0' characters (read as hundredths); a token
+    // without a clock leaves it blank, which fails the parse and gives null.
+    private static DateTime? ParseUtcTime(string utcTimeString)
+        => DateTime.TryParseExact(
+            utcTimeString,
             "yyyyMMddHHmmssff",
             System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
             out var parsedUtcTime)
                 ? parsedUtcTime
                 : null;
-    }
 }
