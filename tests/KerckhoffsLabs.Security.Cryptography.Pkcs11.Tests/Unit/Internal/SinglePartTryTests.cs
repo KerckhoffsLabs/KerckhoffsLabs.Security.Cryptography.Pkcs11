@@ -63,7 +63,7 @@ public sealed class SinglePartTryTests
     {
         using var module = new CipherModule { WantsInputSizedOutput = true };
         using var slot0 = module.CreateSession();
-        using var slot1 = new Pkcs11SessionCore(module.LowLevel, slotId: (NativeCULong)1UL, (ulong)module.OpenSessionCore());
+        using var slot1 = module.CreateSession(slotId: 1);
         byte[] destination = new byte[Plaintext.Length];
         slot0.TryDecrypt(Gcm(), new ObjectHandle(1), Ciphertext, destination, out _);
         int calls = module.CallCount("C_Decrypt");

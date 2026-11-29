@@ -107,6 +107,7 @@ public sealed class PrivateHandleAfterLogoutTests : IDisposable
         var sign = Assert.Throws<Pkcs11LoginEndedException>(() => pair.Sign(Pss, "data"u8));
         Assert.Contains("login", sign.Message, StringComparison.Ordinal);
         Assert.Throws<Pkcs11LoginEndedException>(() => pair.Decrypt(Oaep, new byte[256]));
+        Assert.Throws<Pkcs11LoginEndedException>(() => pair.TryDecrypt(Oaep, new byte[256], new byte[256], out _));
         Assert.Throws<Pkcs11LoginEndedException>(() => pair.GetAttributeValue(KeyHandlePart.Private, CKA.CKA_LABEL));
         Assert.Equal(signInits, _module.CallCount("C_SignInit"));
         Assert.Equal(decryptInits, _module.CallCount("C_DecryptInit"));
@@ -129,8 +130,10 @@ public sealed class PrivateHandleAfterLogoutTests : IDisposable
 
         Assert.Throws<Pkcs11LoginEndedException>(() => pair.Verify(Pss, "data"u8, new byte[256]));
         Assert.Throws<Pkcs11LoginEndedException>(() => pair.Encrypt(Oaep, [1, 2, 3]));
+        Assert.Throws<Pkcs11LoginEndedException>(() => pair.TryEncrypt(Oaep, [1, 2, 3], new byte[256], out _));
         Assert.Throws<Pkcs11LoginEndedException>(() => pair.Sign(Pss, "data"u8));
         Assert.Throws<Pkcs11LoginEndedException>(() => pair.Decrypt(Oaep, new byte[256]));
+        Assert.Throws<Pkcs11LoginEndedException>(() => pair.TryDecrypt(Oaep, new byte[256], new byte[256], out _));
         Assert.Equal(0, _module.CallCount("C_VerifyInit"));
         Assert.Equal(0, _module.CallCount("C_EncryptInit"));
         Assert.Equal(0, _module.CallCount("C_SignInit"));

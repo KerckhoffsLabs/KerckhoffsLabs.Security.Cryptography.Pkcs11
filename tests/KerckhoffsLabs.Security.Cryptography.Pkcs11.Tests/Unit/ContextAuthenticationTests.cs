@@ -122,6 +122,71 @@ public sealed class ContextAuthenticationTests : IDisposable
         AssertContextLoginBetween(_module.CallLog, "C_DecryptInit", "C_Decrypt");
     }
 
+    [Fact]
+    public void TryDecrypt_AlwaysAuthenticateKey_SendsContextLoginBetweenInitAndDecrypt()
+    {
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        login.ContextAuthentication = RightPin();
+        using Pkcs11Session session = login.OpenSession();
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateRsa);
+        _module.ClearCallLog();
+
+        byte[] ciphertext = new byte[256];
+        ciphertext[^1] = 7;
+        byte[] destination = new byte[256];
+        Assert.True(key.TryDecrypt(Oaep(), ciphertext, destination, out int written));
+
+        Assert.Equal(ciphertext, destination.AsSpan(0, written).ToArray());
+        AssertContextLoginBetween(_module.CallLog, "C_DecryptInit", "C_Decrypt");
+    }
+
+    // A module that ends the operation on CKR_BUFFER_TOO_SMALL (NSS softoken does) has the decrypt started again: the
+    // new C_DecryptInit needs its own context login, or the module refuses the C_Decrypt that follows.
+    [Fact]
+    public void TryDecrypt_ModuleEndsTheOperationOnBufferTooSmall_AuthenticatesAgainAfterTheRestart()
+    {
+        _module.EndsDecryptOnBufferTooSmall = true;
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        login.ContextAuthentication = RightPin();
+        using Pkcs11Session session = login.OpenSession();
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateRsa);
+        _module.ClearCallLog();
+
+        byte[] ciphertext = new byte[256];
+        ciphertext[^1] = 7;
+        byte[] destination = new byte[255];
+        Assert.False(key.TryDecrypt(Oaep(), ciphertext, destination, out int written));
+
+        Assert.Equal(0, written);
+        Assert.All(destination, b => Assert.Equal(0, b));
+        Assert.Equal(
+            ["C_DecryptInit", LoginTokenModule.ContextLogin, "C_Decrypt", "C_Decrypt",
+             "C_DecryptInit", LoginTokenModule.ContextLogin, "C_Decrypt", "C_Decrypt"],
+            _module.CallLog);
+        Assert.Equal([_module.ExpectedPin, _module.ExpectedPin], _module.ContextPins);
+    }
+
+    // A null mechanism or an overlapping destination is the caller's mistake: refused before the PIN callback.
+    [Fact]
+    public void TryDecrypt_CallerMistakes_RefusedBeforeThePinCallback()
+    {
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        using Pkcs11Session session = login.OpenSession();
+        int asked = 0;
+        session.ContextAuthentication = ContextAuthentication.FromPinSource(_ =>
+        {
+            asked++;
+            return new SecurePin(_module.ExpectedPin);
+        });
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateRsa);
+        byte[] buffer = new byte[512];
+
+        Assert.Throws<ArgumentNullException>(() => key.TryDecrypt(null!, buffer.AsSpan(0, 256), buffer.AsSpan(256), out _));
+        Assert.Throws<ArgumentException>(() => key.TryDecrypt(Oaep(), buffer.AsSpan(0, 256), buffer.AsSpan(128, 256), out _));
+
+        Assert.Equal(0, asked);
+    }
+
     // A PIN the token refused is not sent again: each wrong context PIN costs one of the user PIN's retries, and
     // repeating it on every operation would lock the PIN application-wide. A new source bringing the same PIN is refused
     // too; a different PIN is sent.
