@@ -187,6 +187,21 @@ public sealed class LogTests
         Assert.Equal("PKCS#11 library lib.so refused CKF_OS_LOCKING_OK; retrying without OS locking, and serializing every call into it", e.Message);
     }
 
+    [Fact]
+    public void InitializedElsewhere_IsWarning()
+    {
+        var log = new CapturingLogger();
+        Log.InitializedElsewhere(log, "lib.so");
+        var e = Only(log);
+        Assert.Equal(LogLevel.Warning, e.Level);
+        Assert.Equal(nameof(Log.InitializedElsewhere), e.EventId.Name);
+        Assert.Equal(
+            "PKCS#11 library lib.so was already initialized by another component in this process, in a threading mode this "
+            + "library cannot know, so every call into it is serialized. To have it called concurrently, initialize it "
+            + "through this library before any other component does, or leave its initialization to this library alone",
+            e.Message);
+    }
+
     [Theory]
     [InlineData(CKU.CKU_SO, "security officer")]
     [InlineData(CKU.CKU_USER, "normal user")]
