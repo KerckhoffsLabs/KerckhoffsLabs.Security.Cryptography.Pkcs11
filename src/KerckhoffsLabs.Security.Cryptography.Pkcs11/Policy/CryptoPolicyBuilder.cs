@@ -329,7 +329,6 @@ public sealed class CryptoPolicyBuilder
         AllowedCurves = _curves.ToFrozenDictionary(StringComparer.Ordinal),
         AllowedKdfs = _kdfs.ToFrozenDictionary(),
         AllowedKeyAgreementKeyTypes = _keyAgreementKeyTypes.ToFrozenDictionary(),
-        AllowedKdfPrfs = PolicyCatalogue.AllowedKdfPrfsFrom(_mechanisms.Values.Concat(_vendorMechanisms.Values)),
         RsaKeyGeneration = _rsaKeyGeneration,
         KeyTemplate = _keyTemplate,
         KeyMaterialExport = _keyMaterialExport,

@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
-using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 
@@ -42,15 +41,6 @@ internal sealed class PolicyCatalogue
 
     /// <summary>Allowed key types for a <see cref="KeyAgreementKeyRequest"/>, mapped to a rationale.</summary>
     public required FrozenDictionary<CKK, string> AllowedKeyAgreementKeyTypes { get; init; }
-
-    /// <summary>
-    /// Allowed PRFs for each KDF family (PBKDF2, SP 800-108, HKDF), keyed by a documentation label for
-    /// that family, mapped to the allowed PRF values' own <c>ToString()</c> (matching the keys of
-    /// <see cref="DocumentedRefusedPrfs"/>). Documentation only: the PRF parameter
-    /// checks on <see cref="MechanismRule.ParameterCheck"/> decide the verdict themselves; this table
-    /// only lets the generated catalogue documentation render each policy's allowed PRFs per KDF family.
-    /// </summary>
-    public required FrozenDictionary<string, FrozenSet<string>> AllowedKdfPrfs { get; init; }
 
     /// <summary>The rule applied to RSA key-pair generation once its mechanism is allowed.</summary>
     public required RsaKeyGenerationRule RsaKeyGeneration { get; init; }
@@ -104,19 +94,6 @@ internal sealed class PolicyCatalogue
     /// catalogue documentation render each policy's PRF deny list.
     /// </summary>
     public required FrozenDictionary<string, DocumentedRefusal> DocumentedRefusedPrfs { get; init; }
-
-    /// <summary>
-    /// The value for <see cref="AllowedKdfPrfs"/>: the allowed PRFs of every KDF PRF check among
-    /// <paramref name="rules"/>, grouped by KDF family, so the documentation can never drift from the sets
-    /// the checks enforce.
-    /// </summary>
-    internal static FrozenDictionary<string, FrozenSet<string>> AllowedKdfPrfsFrom(IEnumerable<MechanismRule> rules) =>
-        rules.Select(r => r.ParameterCheck).OfType<KdfPrfCheck>()
-             .GroupBy(c => c.Family.DocumentationLabel, StringComparer.Ordinal)
-             .ToFrozenDictionary(
-                 g => g.Key,
-                 g => g.SelectMany(c => c.AllowedPrfs).ToFrozenSet(StringComparer.Ordinal),
-                 StringComparer.Ordinal);
 }
 
 /// <summary>The built-in a catalogue documents, selecting the docs generator's policy-specific sections.</summary>

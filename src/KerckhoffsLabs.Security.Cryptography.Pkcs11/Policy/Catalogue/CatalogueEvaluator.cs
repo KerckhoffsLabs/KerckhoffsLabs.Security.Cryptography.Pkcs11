@@ -204,8 +204,8 @@ internal static class CatalogueEvaluator
 
     /// <summary>
     /// Renders a <see cref="CryptoOperations"/> set as its member names, in <see cref="CryptoOperation"/>
-    /// declaration order. Internal (not private): also used by <c>PolicyCatalogueMarkdown</c> so the
-    /// generated catalogue documentation formats operations identically to denial wording.
+    /// declaration order. Internal (not private): also used by the test project's <c>PolicyCatalogueMarkdown</c>,
+    /// so the generated catalogue documentation formats operations identically to denial wording.
     /// </summary>
     internal static string FormatOperations(CryptoOperations operations)
         => string.Join(", ", Enum.GetValues<CryptoOperation>().Where(op => operations.Contains(op)));
