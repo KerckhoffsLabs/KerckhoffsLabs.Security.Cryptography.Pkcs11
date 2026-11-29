@@ -37,10 +37,7 @@ internal sealed partial class Pkcs11SessionCore
         rv = _pkcs11Library.C_DigestKey(_sessionId, (NativeCULong)(keyHandle.ObjectId));
         ThrowIfError(rv, OpDigestKey);
 
-        byte[] digest = CallWithLengthProbe(
-            (Span<byte> buffer, bool lengthOnly, out NativeCULong length) => _pkcs11Library.C_DigestFinal(_sessionId, buffer, lengthOnly, out length),
-            OpDigestFinal,
-            KnownOutputLength.Of(mechanism.Type));
+        byte[] digest = CallWithLengthProbe(this, [], [], DigestFinalCall, OpDigestFinal, KnownOutputLength.Of(mechanism.Type));
         operation.Completed();
 
         mechanism.AbsorbOutput(mechParams);
@@ -73,11 +70,12 @@ internal sealed partial class Pkcs11SessionCore
         CKR rv = _pkcs11Library.C_DigestInit(_sessionId, in ckMechanism);
         operation.Begin(CKF.CKF_DIGEST, rv, OpDigestInit);
 
-        byte[] digest = CallWithLengthProbe(data,
-            (ReadOnlySpan<byte> input, Span<byte> buf, bool lengthOnly, out NativeCULong len) => _pkcs11Library.C_Digest(_sessionId, input, buf, lengthOnly, out len),
+        var state = (Core: this, Mechanism: ckMechanism);
+        byte[] digest = CallWithLengthProbe(in state, data, [],
+            static (in s, input, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_Digest(s.Core._sessionId, input, buf, lengthOnly, out len),
             OpDigest,
             KnownOutputLength.Of(mechanism.Type),
-            () => _pkcs11Library.C_DigestInit(_sessionId, in ckMechanism));
+            static (in s) => s.Core._pkcs11Library.C_DigestInit(s.Core._sessionId, in s.Mechanism));
         operation.Completed();
 
         // Absorbed before returning, so the scope that owns the parameter block is still alive.
@@ -157,10 +155,7 @@ internal sealed partial class Pkcs11SessionCore
             ThrowIfError(rv, OpDigestUpdate);
         }
 
-        byte[] digest = CallWithLengthProbe(
-            (Span<byte> buffer, bool lengthOnly, out NativeCULong length) => _pkcs11Library.C_DigestFinal(_sessionId, buffer, lengthOnly, out length),
-            OpDigestFinal,
-            KnownOutputLength.Of(mechanism.Type));
+        byte[] digest = CallWithLengthProbe(this, [], [], DigestFinalCall, OpDigestFinal, KnownOutputLength.Of(mechanism.Type));
         operation.Completed();
 
         mechanism.AbsorbOutput(mechParams);

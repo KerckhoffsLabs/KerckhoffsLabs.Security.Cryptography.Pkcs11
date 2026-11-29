@@ -307,9 +307,10 @@ internal sealed partial class Pkcs11SessionCore
         {
             Pkcs11ParameterBlock messageBlock = messageParams.BuildMarshalable(scope);
 
-            byte[] ct = CallWithLengthProbe(associatedData, plaintext,
-                (ReadOnlySpan<byte> ad, ReadOnlySpan<byte> pt, Span<byte> buf, bool lengthOnly, out NativeCULong len)
-                    => _pkcs11Library.C_EncryptMessage(_sessionId, messageBlock.Pointer, (NativeCULong)messageBlock.Length, ad, pt, buf, lengthOnly, out len),
+            var state = (Core: this, Message: messageBlock);
+            byte[] ct = CallWithLengthProbe(in state, associatedData, plaintext,
+                static (in s, ad, pt, buf, lengthOnly, out len)
+                    => s.Core._pkcs11Library.C_EncryptMessage(s.Core._sessionId, s.Message.Pointer, (NativeCULong)s.Message.Length, ad, pt, buf, lengthOnly, out len),
                 OpEncryptMessage,
                 KeepsTagInTheParameter(mechanism.Type) ? plaintext.Length : null);
 
@@ -557,9 +558,10 @@ internal sealed partial class Pkcs11SessionCore
 
             Pkcs11ParameterBlock messageBlock = messageParams.BuildMarshalable(scope);
 
-            byte[] pt = CallWithLengthProbe(associatedData, ciphertext,
-                (ReadOnlySpan<byte> ad, ReadOnlySpan<byte> ct, Span<byte> buf, bool lengthOnly, out NativeCULong len)
-                    => _pkcs11Library.C_DecryptMessage(_sessionId, messageBlock.Pointer, (NativeCULong)messageBlock.Length, ad, ct, buf, lengthOnly, out len),
+            var state = (Core: this, Message: messageBlock);
+            byte[] pt = CallWithLengthProbe(in state, associatedData, ciphertext,
+                static (in s, ad, ct, buf, lengthOnly, out len)
+                    => s.Core._pkcs11Library.C_DecryptMessage(s.Core._sessionId, s.Message.Pointer, (NativeCULong)s.Message.Length, ad, ct, buf, lengthOnly, out len),
                 OpDecryptMessage,
                 KeepsTagInTheParameter(mechanism.Type) ? ciphertext.Length : null);
 

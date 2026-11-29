@@ -207,8 +207,8 @@ internal sealed partial class Pkcs11SessionCore
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "GetOperationState");
 
-        return CallWithLengthProbe(
-            (Span<byte> buffer, bool lengthOnly, out NativeCULong len) => _pkcs11Library.C_GetOperationState(_sessionId, buffer, lengthOnly, out len),
+        return CallWithLengthProbe(this, [], [],
+            static (in core, _, _, buffer, lengthOnly, out len) => core._pkcs11Library.C_GetOperationState(core._sessionId, buffer, lengthOnly, out len),
             OpGetOperationState);
     }
 

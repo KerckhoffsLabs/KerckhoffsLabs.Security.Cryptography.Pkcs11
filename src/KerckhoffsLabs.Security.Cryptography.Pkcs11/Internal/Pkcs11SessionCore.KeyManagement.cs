@@ -165,8 +165,9 @@ internal sealed partial class Pkcs11SessionCore
             ? TryWrapKeyKwp(in ckMechanism, wrappingKeyHandle, keyHandle)
             : null;
 
-        wrappedKey ??= CallWithLengthProbe(
-            (Span<byte> buf, bool lengthOnly, out NativeCULong len) => _pkcs11Library.C_WrapKey(_sessionId, in ckMechanism, (NativeCULong)(wrappingKeyHandle.ObjectId), (NativeCULong)(keyHandle.ObjectId), buf, lengthOnly, out len),
+        var state = (Core: this, Mechanism: ckMechanism, WrappingKey: (NativeCULong)wrappingKeyHandle.ObjectId, Key: (NativeCULong)keyHandle.ObjectId);
+        wrappedKey ??= CallWithLengthProbe(in state, [], [],
+            static (in s, _, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_WrapKey(s.Core._sessionId, in s.Mechanism, s.WrappingKey, s.Key, buf, lengthOnly, out len),
             OpWrapKey);
 
         // Absorbed before returning, so the scope that owns the parameter block is still alive.

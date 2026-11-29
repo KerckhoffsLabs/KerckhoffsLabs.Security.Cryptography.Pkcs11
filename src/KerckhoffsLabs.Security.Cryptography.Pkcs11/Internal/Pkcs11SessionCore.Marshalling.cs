@@ -98,21 +98,24 @@ internal sealed partial class Pkcs11SessionCore
     private delegate CKR LengthProbedCall(Span<byte> buffer, bool lengthOnly, out NativeCULong length);
 
     /// <summary>
-    /// A <see cref="LengthProbedCall"/> that also takes the operation's input. The input is passed in
-    /// rather than captured, because a lambda cannot capture a span, and copying it into an array to
-    /// capture would leave a plaintext copy on the heap.
+    /// One call into the module for <see cref="CallWithLengthProbe"/>: what the call needs besides its
+    /// inputs and buffer (the core, the mechanism, the key) comes in <paramref name="state"/>, so the
+    /// call can be a static lambda and a probe allocates no closure or delegate. The inputs are passed
+    /// in rather than captured, because a lambda cannot capture a span, and copying one into an array
+    /// to capture would leave a plaintext copy on the heap.
     /// </summary>
-    private delegate CKR InputLengthProbedCall(ReadOnlySpan<byte> input, Span<byte> buffer, bool lengthOnly, out NativeCULong length);
+    /// <param name="state">The call's state, as the caller passed it to the probe.</param>
+    /// <param name="first">The operation's first input (or its only one, or none).</param>
+    /// <param name="second">Its second input, such as a message's payload after its associated data.</param>
+    /// <param name="buffer">The output buffer; empty with <paramref name="lengthOnly"/>.</param>
+    /// <param name="lengthOnly">Whether the call only asks for the output length.</param>
+    /// <param name="length">The length the module reports.</param>
+    private delegate CKR ProbedCall<TState>(in TState state, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second,
+        Span<byte> buffer, bool lengthOnly, out NativeCULong length);
 
-    /// <summary>
-    /// An <see cref="InputLengthProbedCall"/> with two inputs, such as a message's associated data and
-    /// payload, passed in for the same reason.
-    /// </summary>
-    private delegate CKR TwoInputLengthProbedCall(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second, Span<byte> buffer, bool lengthOnly, out NativeCULong length);
-
-    /// <inheritdoc cref="CallWithLengthProbe(ReadOnlySpan{byte}, InputLengthProbedCall, string, int?, Func{CKR})"/>
-    private byte[] CallWithLengthProbe(LengthProbedCall call, string operation, int? guess = null)
-        => CallWithLengthProbe([], (ReadOnlySpan<byte> _, Span<byte> buffer, bool lengthOnly, out NativeCULong length) => call(buffer, lengthOnly, out length), operation, guess);
+    /// <summary>Starts a probed operation again (see <see cref="CallWithLengthProbe"/>'s <c>restart</c>).</summary>
+    /// <param name="state">The call's state, as the caller passed it to the probe.</param>
+    private delegate CKR ProbeRestart<TState>(in TState state);
 
     /// <summary>
     /// Runs the PKCS#11 two-call pattern: query the output length, allocate, fill,
@@ -125,8 +128,15 @@ internal sealed partial class Pkcs11SessionCore
     /// operation active (PKCS#11 v3.2 §5.2), so it is retried once with the size the module then asks
     /// for. A trimmed buffer, or one the module refused or failed to fill, is zeroized, since for a
     /// decryption it holds plaintext.
+    /// <para>
+    /// The probe is an instance method so that every failure goes through the instance
+    /// <see cref="ThrowIfError"/>, which records a lost session.
+    /// </para>
     /// </remarks>
-    /// <param name="input">The operation's input, passed to every call.</param>
+    /// <typeparam name="TState">What <paramref name="call"/> and <paramref name="restart"/> need, so both can be static lambdas.</typeparam>
+    /// <param name="state">Passed to every call and to the restart.</param>
+    /// <param name="first">The operation's first input, passed to every call.</param>
+    /// <param name="second">Its second input, passed to every call.</param>
     /// <param name="call">One call into the module.</param>
     /// <param name="operation">The function, for errors.</param>
     /// <param name="guess">
@@ -139,20 +149,13 @@ internal sealed partial class Pkcs11SessionCore
     /// v3.2 §5.2 (NSS does): the retry then fails with <c>CKR_OPERATION_NOT_INITIALIZED</c>, and the output
     /// is found with a length query on the restarted operation instead.
     /// </param>
-    private byte[] CallWithLengthProbe(ReadOnlySpan<byte> input, InputLengthProbedCall call, string operation,
-        int? guess = null, Func<CKR>? restart = null)
-        => CallWithLengthProbe(input, [],
-            (ReadOnlySpan<byte> first, ReadOnlySpan<byte> _, Span<byte> buffer, bool lengthOnly, out NativeCULong length) => call(first, buffer, lengthOnly, out length),
-            operation, guess, restart);
-
-    /// <inheritdoc cref="CallWithLengthProbe(ReadOnlySpan{byte}, InputLengthProbedCall, string, int?, Func{CKR})"/>
-    private byte[] CallWithLengthProbe(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second, TwoInputLengthProbedCall call, string operation,
-        int? guess = null, Func<CKR>? restart = null)
+    private byte[] CallWithLengthProbe<TState>(in TState state, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second,
+        ProbedCall<TState> call, string operation, int? guess = null, ProbeRestart<TState>? restart = null)
     {
         if (guess is int guessed)
         {
             byte[] guessBuffer = new byte[guessed];
-            CKR filled = call(first, second, guessBuffer, lengthOnly: false, out NativeCULong written);
+            CKR filled = call(in state, first, second, guessBuffer, lengthOnly: false, out NativeCULong written);
             if (filled != CKR.CKR_BUFFER_TOO_SMALL)
                 return Filled(guessBuffer, filled, written, operation);
             CryptographicOperations.ZeroMemory(guessBuffer);
@@ -163,28 +166,32 @@ internal sealed partial class Pkcs11SessionCore
             if ((ulong)written > (ulong)guessed)
             {
                 byte[] sized = new byte[ReportedLength.ForAllocation(written, operation)];
-                filled = call(first, second, sized, lengthOnly: false, out written);
+                filled = call(in state, first, second, sized, lengthOnly: false, out written);
                 if (filled != CKR.CKR_OPERATION_NOT_INITIALIZED || restart is null)
                     return Filled(sized, filled, written, operation);
                 CryptographicOperations.ZeroMemory(sized);
-                ThrowIfError(restart(), operation);
+                ThrowIfError(restart(in state), operation);
             }
         }
 
-        CKR rv = call(first, second, default, lengthOnly: true, out NativeCULong reported);
+        CKR rv = call(in state, first, second, default, lengthOnly: true, out NativeCULong reported);
         ThrowIfError(rv, operation);
 
         byte[] buffer = new byte[ReportedLength.ForAllocation(reported, operation)];
-        rv = call(first, second, buffer, lengthOnly: false, out reported);
+        rv = call(in state, first, second, buffer, lengthOnly: false, out reported);
         if (rv == CKR.CKR_BUFFER_TOO_SMALL)
         {
             CryptographicOperations.ZeroMemory(buffer);
             buffer = new byte[ReportedLength.ForAllocation(reported, operation)];
-            rv = call(first, second, buffer, lengthOnly: false, out reported);
+            rv = call(in state, first, second, buffer, lengthOnly: false, out reported);
         }
 
         return Filled(buffer, rv, reported, operation);
     }
+
+    /// <summary><c>C_DigestFinal</c> as a <see cref="ProbedCall{TState}"/> on the session itself.</summary>
+    private static readonly ProbedCall<Pkcs11SessionCore> DigestFinalCall =
+        static (in core, _, _, buffer, lengthOnly, out length) => core._pkcs11Library.C_DigestFinal(core._sessionId, buffer, lengthOnly, out length);
 
     /// <summary>
     /// What a fill call wrote into <paramref name="buffer"/> (see <see cref="ReportedLength.Trim"/>), or
@@ -425,9 +432,7 @@ internal sealed partial class Pkcs11SessionCore
             CryptographicOperations.ZeroMemory(lastPart);
         }
 
-        byte[] digest = CallWithLengthProbe(
-            (Span<byte> buffer, bool lengthOnly, out NativeCULong length) => _pkcs11Library.C_DigestFinal(_sessionId, buffer, lengthOnly, out length),
-            OpDigestFinal,
+        byte[] digest = CallWithLengthProbe(this, [], [], DigestFinalCall, OpDigestFinal,
             KnownOutputLength.Of(digestingMechanism.Type));
         operation.Completed();
 
