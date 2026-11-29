@@ -458,7 +458,7 @@ jobs:
           fi
           dotnet publish tests/AotSmoke/AotSmoke.csproj -c Release -r ${{ matrix.rid }} "${static[@]}"
 
-      # CP-038: the Native AOT size, on one fixed leg so it is comparable run to run: linux-x64 with the module
+      # The Native AOT size, on one fixed leg so it is comparable run to run: linux-x64 with the module
       # loaded dynamically (the publish above links the static mock archive in). Gated against
       # benchmarks/budgets.json; the .mstat lists each symbol's size, for diffing a change that moves it.
       - name: AOT size budget (linux-x64, dynamic link)
@@ -467,7 +467,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/aot-size"
           dotnet publish tests/AotSmoke/AotSmoke.csproj -c Release -r linux-x64 -o "$out" -p:IlcGenerateMstatFile=true
-          echo "### Native AOT size (CP-038)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Native AOT size" >> "$GITHUB_STEP_SUMMARY"
           benchmarks/check-budgets.sh aot-smoke-linux-x64-bytes "$(stat -c %s "$out/AotSmoke")"
           mstat="$(find tests/AotSmoke/obj -name AotSmoke.mstat -print -quit)"
           [ -n "$mstat" ] && cp "$mstat" "$RUNNER_TEMP/AotSmoke.mstat"
@@ -563,7 +563,7 @@ jobs:
       - name: Smoke every no-op benchmark
         run: benchmarks/run-benchmarks.sh --smoke Noop_
 
-      # CP-038: the library's size, public surface and cold-start JIT cost, in the job summary. IL bytes and the
+      # The library's size, public surface and cold-start JIT cost, in the job summary. IL bytes and the
       # JIT'd-method count are gated against benchmarks/budgets.json; the rest is reported. The library DLL is the
       # Release build the cold-start probe referenced (deterministic, path-mapped under CI).
       - name: Size, surface and cold-start report
@@ -573,7 +573,7 @@ jobs:
           set -euo pipefail
           lib=src/KerckhoffsLabs.Security.Cryptography.Pkcs11/bin/Release/net10.0/KerckhoffsLabs.Security.Cryptography.Pkcs11.dll
           {
-            echo "### Size, surface and cold start (CP-038)"
+            echo "### Size, surface and cold start"
             echo '```'
             dotnet benchmarks/ApiMetrics/bin/Release/net10.0/ApiMetrics.dll "$lib" "$(dirname "$lib")"
             echo '```'

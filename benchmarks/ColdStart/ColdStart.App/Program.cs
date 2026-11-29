@@ -2,7 +2,7 @@
 // one ECDSA Sign -> dispose everything -> exit. Measured as a whole process by ColdStartBenchmarks.
 //   ColdStart.App <module path>            the measured run
 //   ColdStart.App <module path> --setup    creates the persistent "coldstart" EC key pair on the token
-//   ColdStart.App <module path> --phases   the measured run, printing each phase's JIT cost (CP-038):
+//   ColdStart.App <module path> --phases   the measured run, printing each phase's JIT cost:
 //                                          "<phase> <methods compiled> <JIT ms>", then "total <methods> <ms>"
 // Token label: PKCS11_BENCH_TOKEN (default "bench"); PIN: PKCS11_BENCH_PIN (throwaway token only; the no-op
 // module accepts any).

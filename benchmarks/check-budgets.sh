@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks one measured metric against benchmarks/budgets.json (CP-038) and reports it.
+# Checks one measured metric against benchmarks/budgets.json and reports it.
 #   check-budgets.sh <metric> <value>
 # Fails when <value> is more than maxGrowthPercent over the metric's budget. A null budget is reported only.
 # A value that has fallen more than maxGrowthPercent under its budget passes, with a note to lower the budget

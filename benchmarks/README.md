@@ -51,7 +51,7 @@ are not committed. Run in Release, never under a debugger, on an otherwise idle 
 
 ## Size budgets
 
-CI tracks the library's size and start-up cost on every change (CP-038), in each run's job summary:
+CI tracks the library's size and start-up cost on every change, in each run's job summary:
 
 | Metric | Where | Gated |
 |---|---|---|
