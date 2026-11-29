@@ -66,8 +66,10 @@ public sealed class BufferedHashAdapter_Managed
         byte[] third = RandomNumberGenerator.GetBytes(700);
         byte[] destination = new byte[hash.HashSize / 8];
 
+        using var secondStream = new MemoryStream(second);
+
         Assert.Equal(oracle(first), hash.ComputeHash(first));
-        Assert.Equal(oracle(second), hash.ComputeHash(new MemoryStream(second)));
+        Assert.Equal(oracle(second), hash.ComputeHash(secondStream));
         Assert.True(hash.TryComputeHash(third, destination, out int written));
         Assert.Equal(destination.Length, written);
         Assert.Equal(oracle(third), destination);

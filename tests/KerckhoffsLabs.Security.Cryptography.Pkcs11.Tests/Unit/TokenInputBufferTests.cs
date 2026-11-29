@@ -82,8 +82,9 @@ public sealed class TokenInputBufferTests
         using var buffer = new TokenInputBuffer(pool);
         byte[] expected = Input(3_000);
         buffer.Append([Secret]);
+        using var trickle = new TrickleStream(expected, maxRead: 7);
 
-        buffer.AppendFrom(new TrickleStream(expected, maxRead: 7));
+        buffer.AppendFrom(trickle);
 
         Assert.Equal([Secret, .. expected], buffer.Written.ToArray());
         Assert.True(pool.Rented.Count > 2, $"expected several growths, saw {pool.Rented.Count} rents");
@@ -96,8 +97,9 @@ public sealed class TokenInputBufferTests
         var pool = new RecordingPool();
         using var buffer = new TokenInputBuffer(pool);
         buffer.Append([1, 2, 3]);
+        using var failing = new FailingStream();
 
-        Assert.Throws<IOException>(() => buffer.AppendFrom(new FailingStream()));
+        Assert.Throws<IOException>(() => buffer.AppendFrom(failing));
 
         // What was there before stays; what the failed read wrote past it is zeroed.
         Assert.Equal([1, 2, 3], buffer.Written.ToArray());
