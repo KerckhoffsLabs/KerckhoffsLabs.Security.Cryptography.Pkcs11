@@ -65,6 +65,17 @@ A gated metric fails when it grows more than 2% over its budget in `budgets.json
 summary reports, and says why. A metric that falls more than 2% under its budget passes with a note to lower it.
 `check-budgets.sh <metric> <value>` is the check.
 
+## In CI
+
+`.github/workflows/benchmarks.yml` (CP-037) has two jobs, both with read-only permissions and no secrets:
+
+- **Allocation gate**, on a pull request labelled `perf`, or by hand with a `base` ref. The no-op classes, except
+  the concurrency ones, run with the Dry job on the head and on the base, with `--calls` on each. `compare-runs.py`
+  fails on any increase in a row's allocated bytes, exceptions or native calls per operation. Those are
+  deterministic; time is never gated.
+- **Trend run**, weekly and by hand. The no-op and SoftHSM classes run with the ShortRun job on a throwaway token
+  with a random PIN, and the reports are kept as an artifact for 90 days. Time and concurrency are trend only.
+
 ## Notes
 
 - The raw baselines (`Infrastructure/RawCryptoki.cs`) call the module through unsafe function pointers on purpose:
