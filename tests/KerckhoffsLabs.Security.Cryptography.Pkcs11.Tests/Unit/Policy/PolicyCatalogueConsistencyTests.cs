@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
 #pragma warning disable KLPKCS11007, KLPKCS11008, KLPKCS11009, KLPKCS11010 // weak inputs are the subject under test
 
@@ -55,7 +56,7 @@ public sealed class PolicyCatalogueConsistencyTests
     public void NoKdfPrf_IsBothAllowedAndDocumentedRefused(string name)
     {
         PolicyCatalogue c = CatalogueFor(name);
-        var allowed = c.AllowedKdfPrfs.Values.SelectMany(prfs => prfs).ToHashSet(StringComparer.Ordinal);
+        var allowed = PolicyCatalogueMarkdown.AllowedKdfPrfs(c).Values.SelectMany(prfs => prfs).ToHashSet(StringComparer.Ordinal);
         Assert.NotEmpty(allowed);
         Assert.Empty(allowed.Intersect(c.DocumentedRefusedPrfs.Keys));
     }
@@ -124,7 +125,6 @@ public sealed class PolicyCatalogueConsistencyTests
         AllowedCurves = c.AllowedCurves,
         AllowedKdfs = c.AllowedKdfs,
         AllowedKeyAgreementKeyTypes = c.AllowedKeyAgreementKeyTypes,
-        AllowedKdfPrfs = c.AllowedKdfPrfs,
         RsaKeyGeneration = c.RsaKeyGeneration,
         KeyTemplate = c.KeyTemplate,
         KeyMaterialExport = c.KeyMaterialExport,
@@ -203,7 +203,7 @@ public sealed class PolicyCatalogueConsistencyTests
     };
 
     private static FrozenSet<string> AllowedPrfs(PolicyCatalogue catalogue, string familyPrefix) =>
-        Assert.Single(catalogue.AllowedKdfPrfs, kv => kv.Key.StartsWith(familyPrefix, StringComparison.Ordinal)).Value;
+        Assert.Single(PolicyCatalogueMarkdown.AllowedKdfPrfs(catalogue), kv => kv.Key.StartsWith(familyPrefix, StringComparison.Ordinal)).Value;
 
     private static IEnumerable<(Mechanism Mechanism, CryptoOperation Operation, string Prf, string Family)> KdfRequestsOverEveryPrf()
     {

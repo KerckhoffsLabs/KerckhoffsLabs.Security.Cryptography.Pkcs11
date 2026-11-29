@@ -2,6 +2,8 @@ using System.Collections.Frozen;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
 #pragma warning disable KLPKCS11007, KLPKCS11008, KLPKCS11009, KLPKCS11010 // weak inputs are the subject under test
 
@@ -20,6 +22,9 @@ public sealed class PolicyCatalogueMarkdownTests
     // escaping.
     private const string PipeRationale = "Allowed for A | B usage.\nSecond line.";
 
+    private static readonly KdfPrfWording HkdfWording = new(
+        "requires an allowed HKDF PRF", "HKDF needs parameters.", prf => $"{prf} is not allowed.", (prf, _) => $"{prf} is refused.");
+
     private static PolicyCatalogue BuildCatalogue(PolicyDocumentation documentation = PolicyDocumentation.None) => new()
     {
         Documentation = documentation,
@@ -30,6 +35,10 @@ public sealed class PolicyCatalogueMarkdownTests
             [CKM.CKM_RSA_PKCS_OAEP] = new(CryptoOperations.Encrypt, CryptoOperations.None,
                 MechanismCheck.FromDelegate((_, _) => PolicyDecision.Allow, "requires an allowed hash"), "OAEP key transport."),
             [CKM.CKM_ECDSA] = new(CryptoOperations.Sign | CryptoOperations.Verify, CryptoOperations.None, null, "ECDSA signatures."),
+            // A KDF PRF check, so the allowed-PRF table has a row; its PRFs are out of order on purpose.
+            [CKM.CKM_HKDF_DERIVE] = new(CryptoOperations.Derive, CryptoOperations.None,
+                new KdfPrfCheck(KdfPrfFamily.Hkdf, FrozenSet.ToFrozenSet(["CKM_SHA384", "CKM_SHA256"], StringComparer.Ordinal), HkdfWording),
+                "HKDF."),
         }.ToFrozenDictionary(),
         AllowedVendorMechanisms = new Dictionary<ulong, MechanismRule>
         {
@@ -58,10 +67,6 @@ public sealed class PolicyCatalogueMarkdownTests
         {
             [CKK.CKK_EC] = "ECDH over a prime curve.",
         }.ToFrozenDictionary(),
-        AllowedKdfPrfs = new Dictionary<string, FrozenSet<string>>(StringComparer.Ordinal)
-        {
-            ["HKDF"] = FrozenSet.ToFrozenSet(["CKM_SHA384", "CKM_SHA256"], StringComparer.Ordinal),
-        }.ToFrozenDictionary(StringComparer.Ordinal),
         RsaKeyGeneration = RsaKeyGenerationRule.FromDelegate(_ => PolicyDecision.Allow, "Modulus must be at least 2048 | 4096 bits."),
         KeyTemplate = KeyTemplateRule.FromDelegate(_ => PolicyDecision.Allow, "CKA_SENSITIVE=false is refused."),
         KeyMaterialExport = KeyMaterialExportRule.FromDelegate(_ => PolicyDecision.Allow, "Export is refused."),
@@ -206,7 +211,7 @@ public sealed class PolicyCatalogueMarkdownTests
     public void Render_RendersAllowedKdfPrfsSortedOrdinally()
     {
         string markdown = PolicyCatalogueMarkdown.Render(BuildCatalogue(), "Recommended");
-        Assert.Contains("| HKDF | `CKM_SHA256`, `CKM_SHA384` |", markdown);
+        Assert.Contains("| HKDF (CKM_HKDF_DERIVE / CKM_HKDF_DATA) | `CKM_SHA256`, `CKM_SHA384` |", markdown);
     }
 
     [Fact]
@@ -394,7 +399,6 @@ public sealed class PolicyCatalogueMarkdownTests
             AllowedCurves = catalogue.AllowedCurves,
             AllowedKdfs = catalogue.AllowedKdfs,
             AllowedKeyAgreementKeyTypes = catalogue.AllowedKeyAgreementKeyTypes,
-            AllowedKdfPrfs = catalogue.AllowedKdfPrfs,
             RsaKeyGeneration = catalogue.RsaKeyGeneration,
             KeyTemplate = catalogue.KeyTemplate,
             KeyMaterialExport = catalogue.KeyMaterialExport,

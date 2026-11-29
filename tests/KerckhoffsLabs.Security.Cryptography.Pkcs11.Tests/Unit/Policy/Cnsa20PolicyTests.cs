@@ -5,6 +5,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
 #pragma warning disable KLPKCS11007, KLPKCS11008, KLPKCS11009 // weak inputs are the subject under test
 

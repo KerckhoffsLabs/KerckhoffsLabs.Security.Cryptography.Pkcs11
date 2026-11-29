@@ -16,7 +16,6 @@ public sealed class MechanismChecksTests
         AllowedCurves = FrozenDictionary<string, string>.Empty,
         AllowedKdfs = FrozenDictionary<CKD, string>.Empty,
         AllowedKeyAgreementKeyTypes = FrozenDictionary<CKK, string>.Empty,
-        AllowedKdfPrfs = FrozenDictionary<string, FrozenSet<string>>.Empty,
         RsaKeyGeneration = RsaKeyGenerationRule.Minimum(2048),
         KeyTemplate = KeyTemplateRule.RequireSensitive(),
         KeyMaterialExport = KeyMaterialExportRule.Refuse(),

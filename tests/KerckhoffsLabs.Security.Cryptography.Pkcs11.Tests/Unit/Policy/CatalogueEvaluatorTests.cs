@@ -115,7 +115,6 @@ public sealed class CatalogueEvaluatorTests
                 [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are refused.", "a CKK_EC key"),
             }.ToFrozenDictionary(),
             DocumentedRefusedPrfs = FrozenDictionary<string, DocumentedRefusal>.Empty,
-            AllowedKdfPrfs = FrozenDictionary<string, FrozenSet<string>>.Empty,
         };
 
     private static Dictionary<TKey, MechanismRule> Edited<TKey>(Dictionary<TKey, MechanismRule> rules, Action<Dictionary<TKey, MechanismRule>>? edit)

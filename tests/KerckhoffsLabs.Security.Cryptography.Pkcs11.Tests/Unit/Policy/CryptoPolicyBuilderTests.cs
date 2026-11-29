@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
@@ -6,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
 #pragma warning disable KLPKCS11009 // legacy mechanisms are the subject under test
 
@@ -376,8 +378,10 @@ public sealed class CryptoPolicyBuilderTests
         Assert.Equal(source.AllowedCurves.OrderBy(kv => kv.Key), copy.AllowedCurves.OrderBy(kv => kv.Key));
         Assert.Equal(source.AllowedKdfs.OrderBy(kv => kv.Key), copy.AllowedKdfs.OrderBy(kv => kv.Key));
         Assert.Equal(source.AllowedKeyAgreementKeyTypes.OrderBy(kv => kv.Key), copy.AllowedKeyAgreementKeyTypes.OrderBy(kv => kv.Key));
-        Assert.Equal(source.AllowedKdfPrfs.Keys.Order(), copy.AllowedKdfPrfs.Keys.Order());
-        Assert.All(source.AllowedKdfPrfs, kv => Assert.True(kv.Value.SetEquals(copy.AllowedKdfPrfs[kv.Key])));
+        FrozenDictionary<string, FrozenSet<string>> sourcePrfs = PolicyCatalogueMarkdown.AllowedKdfPrfs(source);
+        FrozenDictionary<string, FrozenSet<string>> copyPrfs = PolicyCatalogueMarkdown.AllowedKdfPrfs(copy);
+        Assert.Equal(sourcePrfs.Keys.Order(), copyPrfs.Keys.Order());
+        Assert.All(sourcePrfs, kv => Assert.True(kv.Value.SetEquals(copyPrfs[kv.Key])));
         Assert.Equal(source.DocumentedRefusedMechanisms.OrderBy(kv => kv.Key), copy.DocumentedRefusedMechanisms.OrderBy(kv => kv.Key));
         Assert.Equal(source.DocumentedRefusedHashes.OrderBy(kv => kv.Key), copy.DocumentedRefusedHashes.OrderBy(kv => kv.Key));
         Assert.Equal(source.DocumentedRefusedCurves.OrderBy(kv => kv.Key), copy.DocumentedRefusedCurves.OrderBy(kv => kv.Key));

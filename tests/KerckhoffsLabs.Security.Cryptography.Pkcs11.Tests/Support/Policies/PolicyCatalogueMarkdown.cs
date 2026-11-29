@@ -3,8 +3,10 @@ using System.Globalization;
 using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Rules;
 
-namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
+namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
 /// <summary>
 /// Renders a <see cref="PolicyCatalogue"/> to the Markdown catalogue documentation:
@@ -346,13 +348,27 @@ internal static class PolicyCatalogueMarkdown
         Line();
         Line("| KDF family | Allowed PRFs |");
         Line(TwoColumnSeparator);
-        foreach ((string family, FrozenSet<string> prfs) in catalogue.AllowedKdfPrfs.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        foreach ((string family, FrozenSet<string> prfs) in AllowedKdfPrfs(catalogue).OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             string prfList = string.Join(", ", prfs.Order(StringComparer.Ordinal).Select(p => $"`{Escape(p)}`"));
             Line($"| {Escape(family)} | {prfList} |");
         }
         Line();
     }
+
+    /// <summary>
+    /// The allowed PRFs of every KDF PRF check among <paramref name="catalogue"/>'s standard and vendor
+    /// mechanisms, keyed by the KDF family's documentation label: read from the checks that enforce them, so
+    /// the page can never drift from what a verdict uses.
+    /// </summary>
+    internal static FrozenDictionary<string, FrozenSet<string>> AllowedKdfPrfs(PolicyCatalogue catalogue) =>
+        catalogue.AllowedMechanisms.Values.Concat(catalogue.AllowedVendorMechanisms.Values)
+            .Select(rule => rule.ParameterCheck).OfType<KdfPrfCheck>()
+            .GroupBy(check => check.Family.DocumentationLabel, StringComparer.Ordinal)
+            .ToFrozenDictionary(
+                g => g.Key,
+                g => g.SelectMany(check => check.AllowedPrfs).ToFrozenSet(StringComparer.Ordinal),
+                StringComparer.Ordinal);
 
     // === Rules ===
 
