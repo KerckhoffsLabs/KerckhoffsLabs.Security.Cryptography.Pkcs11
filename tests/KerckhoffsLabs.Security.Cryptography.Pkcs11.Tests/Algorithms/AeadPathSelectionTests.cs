@@ -127,15 +127,8 @@ public sealed class AeadPathSelectionTests
         CKK keyType = adapter == "ChaCha20-Poly1305" ? CKK.CKK_CHACHA20 : CKK.CKK_AES;
         module.WithKey(keyType, key =>
         {
-            Aead aead = Aead.For(adapter, key);
-            try
-            {
-                calls = NativeCalls.Of(module, () => body(aead, key));
-            }
-            finally
-            {
-                aead.Dispose();
-            }
+            using Aead aead = Aead.For(adapter, key);
+            calls = NativeCalls.Of(module, () => body(aead, key));
         });
         return calls;
     }
