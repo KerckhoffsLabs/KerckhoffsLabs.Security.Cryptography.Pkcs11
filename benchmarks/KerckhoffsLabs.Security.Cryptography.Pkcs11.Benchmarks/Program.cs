@@ -66,15 +66,16 @@ public static class Program
                         Console.WriteLine($"| {label}.{m.Name} | {total / (double)K:0.##} | {string.Join(", ", parts)} |");
                     }
                 }
-                catch (Exception ex)
+                catch (TargetInvocationException ex)
                 {
+                    // Every setup and benchmark runs through reflection, which wraps what it throws.
                     failures++;
-                    Console.WriteLine($"  FAIL {label}: {(ex as TargetInvocationException)?.InnerException ?? ex}");
+                    Console.WriteLine($"  FAIL {label}: {ex.InnerException ?? ex}");
                 }
                 finally
                 {
                     try { Invoke<GlobalCleanupAttribute>(instance); }
-                    catch (Exception ex) { Console.WriteLine($"  cleanup FAIL {label}: {ex.InnerException ?? ex}"); failures++; }
+                    catch (TargetInvocationException ex) { Console.WriteLine($"  cleanup FAIL {label}: {ex.InnerException ?? ex}"); failures++; }
                 }
             }
         }

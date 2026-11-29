@@ -51,13 +51,10 @@ foreach (Type t in pub)
         enumMembers += t.GetFields(BindingFlags.Public | BindingFlags.Static).Length;
         continue;
     }
-    foreach (MethodInfo m in t.GetMethods(Declared))
-    {
-        if (m.IsSpecialName && (m.Name.StartsWith("get_") || m.Name.StartsWith("set_") || m.Name.StartsWith("add_") || m.Name.StartsWith("remove_")))
-            continue;
-        if (m.IsSpecialName && m.Name.StartsWith("op_")) { operators++; continue; }
-        methods++;
-    }
+    MethodInfo[] declared = t.GetMethods(Declared).Where(m => !IsAccessor(m)).ToArray();
+    int declaredOperators = declared.Count(IsOperator);
+    operators += declaredOperators;
+    methods += declared.Length - declaredOperators;
     if (!t.IsSealed && !t.IsInterface)
         protectedMethods += t.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
             .Count(m => (m.IsFamily || m.IsFamilyOrAssembly) && !m.IsSpecialName);
@@ -99,3 +96,9 @@ Console.WriteLine("Non-public (non-compiler-generated) types by namespace:");
 foreach (var g in nonPubUser.GroupBy(t => t.Namespace).OrderBy(g => g.Key))
     Console.WriteLine($"  {g.Key}: {g.Count()}");
 return 0;
+
+// Property and event accessors, which the metrics count as their property or event, not as methods.
+static bool IsAccessor(MethodInfo m)
+    => m.IsSpecialName && (m.Name.StartsWith("get_") || m.Name.StartsWith("set_") || m.Name.StartsWith("add_") || m.Name.StartsWith("remove_"));
+
+static bool IsOperator(MethodInfo m) => m.IsSpecialName && m.Name.StartsWith("op_");

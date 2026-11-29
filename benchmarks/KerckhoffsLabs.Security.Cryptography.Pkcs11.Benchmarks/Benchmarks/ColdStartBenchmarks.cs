@@ -45,7 +45,7 @@ public class ColdStartBenchmarks
                      ?? throw new InvalidOperationException("PKCS11_BENCH_COLDSTART_DIR is not set");
         string[] parts = Variant.Split('-');
         bool app = parts[0] == "app";
-        string exe = Path.Combine(dir, $"{parts[0]}-{parts[1]}", app ? "ColdStart.App" : "ColdStart.Empty");
+        string exe = Path.Join(dir, $"{parts[0]}-{parts[1]}", app ? "ColdStart.App" : "ColdStart.Empty");
         _psi = new ProcessStartInfo(exe) { UseShellExecute = false };
         if (app)
             _psi.ArgumentList.Add(BenchEnvironment.ModulePath(parts[2] == "noop" ? Backend.Noop : Backend.SoftHsm));
