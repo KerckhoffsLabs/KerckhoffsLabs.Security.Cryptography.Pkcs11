@@ -195,14 +195,10 @@ internal sealed partial class Pkcs11SessionCore
         // actually returns an array attribute with members.
         List<NestedMember>? nestedMembers = null;
 
-        // First call: determine the size of each attribute value.
-        ReadAttributeValues(objectHandle, template);
-        AllocateValueBuffers(template, allocatedAt, allocatedLen, allocatedBlocks);
-
         try
         {
-            // Second call: read the values themselves.
-            ReadAttributeValues(objectHandle, template);
+            // First call: the size of each attribute value. Second call: the values themselves.
+            ReadLengthsThenValues(objectHandle, attributes, template, allocatedAt, allocatedLen, allocatedBlocks);
             RestoreAndGuard(template, allocatedAt, allocatedLen);
 
             // Third call, needed only if some attribute is an array attribute whose children still
@@ -270,6 +266,45 @@ internal sealed partial class Pkcs11SessionCore
         CKR rv = _pkcs11Library.C_GetAttributeValue(_sessionId, (NativeCULong)(objectHandle.ObjectId), template);
         if (IsGetAttributeValueFatal(rv))
             ThrowIfError(rv, OpGetAttributeValue);
+    }
+
+    /// <summary>The tries <see cref="ReadLengthsThenValues"/> makes before it reports a value that keeps growing.</summary>
+    private const int AttributeReadAttempts = 3;
+
+    /// <summary>
+    /// The lengths call, a buffer for each reported length, and the values call. The object can change between the
+    /// two calls: another session sets a longer value, or the object is destroyed and its handle handed to a new one
+    /// (PKCS#11 v3.2 §4.4), as a closing session's session objects are. The values call then answers
+    /// <c>CKR_BUFFER_TOO_SMALL</c>, and the read starts again from the lengths: <see cref="AttributeReadAttempts"/>
+    /// tries in all, after which that answer is reported as any other fatal one.
+    /// </summary>
+    /// <remarks>
+    /// The buffers of a short try are freed, zeroized, before the next: the module may have written part of a value
+    /// into them. A failure on any try leaves the buffers allocated so far in <paramref name="allocatedBlocks"/> for the
+    /// caller to free.
+    /// </remarks>
+    private void ReadLengthsThenValues(ObjectHandle objectHandle, ReadOnlySpan<CKA> attributes, Span<CK_ATTRIBUTE> template,
+        Span<IntPtr> allocatedAt, Span<NativeCULong> allocatedLen, List<IntPtr> allocatedBlocks)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            ReadAttributeValues(objectHandle, template);
+            AllocateValueBuffers(template, allocatedAt, allocatedLen, allocatedBlocks);
+
+            CKR rv = _pkcs11Library.C_GetAttributeValue(_sessionId, (NativeCULong)(objectHandle.ObjectId), template);
+            if (rv != CKR.CKR_BUFFER_TOO_SMALL || attempt == AttributeReadAttempts)
+            {
+                if (IsGetAttributeValueFatal(rv))
+                    ThrowIfError(rv, OpGetAttributeValue);
+                return;
+            }
+
+            FreeAllocatedBlocks(allocatedBlocks);
+            allocatedBlocks.Clear();
+            allocatedAt.Clear();
+            allocatedLen.Clear();
+            BuildTypeOnlyTemplate(attributes, template);
+        }
     }
 
     /// <summary>
