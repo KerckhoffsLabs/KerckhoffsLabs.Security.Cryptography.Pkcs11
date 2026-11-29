@@ -179,6 +179,13 @@ internal sealed class LoginTokenModule : FakeModule
     /// </summary>
     public bool AnswersLengthQueryUnauthenticated { get; set; }
 
+    /// <summary>
+    /// Whether <c>C_Decrypt</c> ends the operation when it answers <c>CKR_BUFFER_TOO_SMALL</c>, as NSS softoken's
+    /// classic <c>C_Decrypt</c> does against PKCS#11 v3.2 §5.2: the next call answers
+    /// <c>CKR_OPERATION_NOT_INITIALIZED</c>, and the caller has to start the operation again.
+    /// </summary>
+    public bool EndsDecryptOnBufferTooSmall { get; set; }
+
     /// <summary>Whether the token reports <c>CKF_WRITE_PROTECTED</c> and refuses read/write sessions.</summary>
     public bool WriteProtected { get; set; }
 
@@ -689,8 +696,9 @@ internal sealed class LoginTokenModule : FakeModule
             if (rv != CKR.CKR_OK)
                 return rv;
             rv = Copy(session, encryptedData, data, ref dataLen);
-            // A length query or CKR_BUFFER_TOO_SMALL leaves the operation active; anything else ends it (5.2).
-            if (!(rv == CKR.CKR_BUFFER_TOO_SMALL || (rv == CKR.CKR_OK && data.IsNull)))
+            // A length query or CKR_BUFFER_TOO_SMALL leaves the operation active; anything else ends it (5.2), and so
+            // does CKR_BUFFER_TOO_SMALL on a module that ends it there (EndsDecryptOnBufferTooSmall).
+            if (!((rv == CKR.CKR_BUFFER_TOO_SMALL && !EndsDecryptOnBufferTooSmall) || (rv == CKR.CKR_OK && data.IsNull)))
                 EndOperationsLocked((ulong)session, CKF.CKF_DECRYPT);
             return rv;
         }

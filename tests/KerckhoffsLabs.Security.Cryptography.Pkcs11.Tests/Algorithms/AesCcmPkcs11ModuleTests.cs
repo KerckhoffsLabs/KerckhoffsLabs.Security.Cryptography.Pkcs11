@@ -8,7 +8,9 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
 /// <see cref="AesCcmPkcs11"/> against a module whose output is not the length AES-CCM gives: through the
 /// PKCS#11 v3.0 message API (output as long as the input) and through v2.40 single-part
 /// <c>C_Encrypt</c>/<c>C_Decrypt</c> (the tag appended to, or taken off, the ciphertext). The adapter refuses
-/// the output rather than copy part of it, or past it, into the caller's buffers, which keep what they held.
+/// the output rather than copy part of it, or past it, into the caller's buffers, which keep what they held. The
+/// single-part decrypt writes the plaintext straight into the caller's buffer, so there a refusal clears it, as the
+/// BCL's own AEAD decrypt does on failure.
 /// Each module is an identity cipher, so at the right length the call succeeds and only the length is under test.
 /// </summary>
 [Collection(FakeModuleCollection.Name)]
@@ -40,12 +42,12 @@ public sealed class AesCcmPkcs11ModuleTests
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void SinglePart_Decrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertDecryptRefused(new IdentityAeadModule { Delta = delta }, "AES-CCM decrypt returned");
+        AssertDecryptRefused(new IdentityAeadModule { Delta = delta }, "AES-CCM decrypt returned", cleared: true);
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void MessageApi_Decrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertDecryptRefused(new IdentityAeadMessageModule { Delta = delta }, "AES-CCM message decrypt returned");
+        AssertDecryptRefused(new IdentityAeadMessageModule { Delta = delta }, "AES-CCM message decrypt returned", cleared: false);
 
     private static void AssertRoundTrips(IdentityAeadModule module)
     {
@@ -82,7 +84,8 @@ public sealed class AesCcmPkcs11ModuleTests
         }
     }
 
-    private static void AssertDecryptRefused(IdentityAeadModule module, string message)
+    // The plaintext buffer after the refusal: cleared, or untouched.
+    private static void AssertDecryptRefused(IdentityAeadModule module, string message, bool cleared)
     {
         using (module)
         {
@@ -92,7 +95,7 @@ public sealed class AesCcmPkcs11ModuleTests
                 var ex = Assert.Throws<InvalidOperationException>(() =>
                     aesCcm.Decrypt(Nonce, Payload, new byte[TagSize], plaintext));
                 Assert.StartsWith(message, ex.Message, StringComparison.Ordinal);
-                Assert.Equal(Filled(Payload.Length), plaintext);
+                Assert.Equal(cleared ? new byte[Payload.Length] : Filled(Payload.Length), plaintext);
             });
         }
     }

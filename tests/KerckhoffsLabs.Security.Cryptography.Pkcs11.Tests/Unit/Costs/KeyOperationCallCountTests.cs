@@ -49,6 +49,12 @@ public sealed class KeyOperationCallCountTests
         // C_Encrypt×2: a length query, then the ciphertext.
         ("RSA-2048 OAEP encrypt", "C_Encrypt×2, C_EncryptInit×1, C_GetAttributeValue×2", "C_Encrypt×2, C_EncryptInit×1"),
         ("RSA-2048 OAEP decrypt", "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×2", "C_Decrypt×1, C_DecryptInit×1"),
+        // Into the caller's span: the same key-strength read as the array-returning calls (#388).
+        ("AES-GCM try-encrypt", "C_Encrypt×1, C_EncryptInit×1, C_GetAttributeValue×1", "C_Encrypt×1, C_EncryptInit×1"),
+        ("AES-GCM try-decrypt", "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×1", "C_Decrypt×1, C_DecryptInit×1"),
+        // A destination of the modulus's length holds the ciphertext, so there is no length query.
+        ("RSA-2048 OAEP try-encrypt", "C_Encrypt×1, C_EncryptInit×1, C_GetAttributeValue×2", "C_Encrypt×1, C_EncryptInit×1"),
+        ("RSA-2048 OAEP try-decrypt", "C_Decrypt×1, C_DecryptInit×1, C_GetAttributeValue×2", "C_Decrypt×1, C_DecryptInit×1"),
     ];
 
     public static TheoryData<string, bool, string> SteadyStatePaths
@@ -141,8 +147,9 @@ public sealed class KeyOperationCallCountTests
 
     private static Action OperationFor(string path, Pkcs11Key key)
     {
-        byte[] gcmCiphertext = path == "AES-GCM decrypt" ? key.Encrypt(Gcm(), Data) : [];
-        byte[] oaepCiphertext = path == "RSA-2048 OAEP decrypt" ? key.Encrypt(Oaep(), Data) : [];
+        byte[] gcmCiphertext = path is "AES-GCM decrypt" or "AES-GCM try-decrypt" ? key.Encrypt(Gcm(), Data) : [];
+        byte[] oaepCiphertext = path is "RSA-2048 OAEP decrypt" or "RSA-2048 OAEP try-decrypt" ? key.Encrypt(Oaep(), Data) : [];
+        byte[] destination = new byte[256];
         byte[] tag = path == "HMAC-SHA256 verify" ? key.Sign(new Mechanism(CKM.CKM_SHA256_HMAC), Data) : [];
         byte[] ecdsa = path == "ECDSA P-256 verify" ? key.Sign(new Mechanism(CKM.CKM_ECDSA_SHA256), Data) : [];
         byte[] pss = path == "RSA-2048 PSS verify" ? key.Sign(Pss(), Data) : [];
@@ -158,6 +165,10 @@ public sealed class KeyOperationCallCountTests
             "RSA-2048 PSS verify" => () => Assert.True(key.Verify(Pss(), Data, pss)),
             "RSA-2048 OAEP encrypt" => () => key.Encrypt(Oaep(), Data),
             "RSA-2048 OAEP decrypt" => () => key.Decrypt(Oaep(), oaepCiphertext),
+            "AES-GCM try-encrypt" => () => Assert.True(key.TryEncrypt(Gcm(), Data, destination.AsSpan(0, Data.Length + 16), out _)),
+            "AES-GCM try-decrypt" => () => Assert.True(key.TryDecrypt(Gcm(), gcmCiphertext, destination.AsSpan(0, Data.Length), out _)),
+            "RSA-2048 OAEP try-encrypt" => () => Assert.True(key.TryEncrypt(Oaep(), Data, destination, out _)),
+            "RSA-2048 OAEP try-decrypt" => () => Assert.True(key.TryDecrypt(Oaep(), oaepCiphertext, destination, out _)),
             _ => throw new ArgumentOutOfRangeException(nameof(path), path, null),
         };
     }
