@@ -36,21 +36,6 @@ internal sealed partial class Pkcs11SessionCore
     }
 
     /// <summary>
-    /// Encrypts <paramref name="data"/> into <paramref name="destination"/>. Returns <see langword="false"/>
-    /// only when the ciphertext is longer than <paramref name="destination"/>; <paramref name="written"/>
-    /// is then its length, the operation has still been completed, and <paramref name="destination"/>
-    /// is cleared.
-    /// </summary>
-    /// <param name="mechanism">The encryption mechanism to use.</param>
-    /// <param name="keyHandle">Handle of the key to encrypt with.</param>
-    /// <param name="data">Plaintext to encrypt.</param>
-    /// <param name="destination">Where the ciphertext goes.</param>
-    /// <param name="written">The ciphertext's length, whether or not it fit.</param>
-    internal bool TryEncrypt(Mechanism mechanism, ObjectHandle keyHandle, ReadOnlySpan<byte> data, Span<byte> destination, out int written)
-        => RunSinglePart(mechanism, keyHandle, data, destination, new SinglePartOptions(Encrypt: true, GrowIfNeeded: false),
-            out written, out _);
-
-    /// <summary>
     /// Encrypts single-part data
     /// </summary>
     /// <param name="mechanism">Encryption mechanism</param>
@@ -146,6 +131,21 @@ internal sealed partial class Pkcs11SessionCore
     /// instead.
     /// </summary>
     public bool SupportsMessageApi => _pkcs11Library.IsMessageApiSupported;
+
+    /// <summary>
+    /// Encrypts <paramref name="data"/> into <paramref name="destination"/>. Returns <see langword="false"/>
+    /// only when the ciphertext is longer than <paramref name="destination"/>; <paramref name="written"/>
+    /// is then its length, the operation has still been completed, and <paramref name="destination"/>
+    /// is cleared.
+    /// </summary>
+    /// <param name="mechanism">The encryption mechanism to use.</param>
+    /// <param name="keyHandle">Handle of the key to encrypt with.</param>
+    /// <param name="data">Plaintext to encrypt.</param>
+    /// <param name="destination">Where the ciphertext goes.</param>
+    /// <param name="written">The ciphertext's length, whether or not it fit.</param>
+    internal bool TryEncrypt(Mechanism mechanism, ObjectHandle keyHandle, ReadOnlySpan<byte> data, Span<byte> destination, out int written)
+        => RunSinglePart(mechanism, keyHandle, data, destination, new SinglePartOptions(Encrypt: true, GrowIfNeeded: false),
+            out written, out _);
 
     /// <summary>
     /// Whether <c>CK_GCM_PARAMS</c> sent to this session's module carries the IV length in
@@ -316,6 +316,99 @@ internal sealed partial class Pkcs11SessionCore
         RunSinglePart(mechanism, keyHandle, encryptedData, decryptedData,
             new SinglePartOptions(Encrypt: false, GrowIfNeeded: true, checkInput, context), out int written, out byte[]? grown);
         return grown ?? ReportedLength.Trim(decryptedData, (NativeCULong)(ulong)written, OpDecrypt);
+    }
+
+    /// <summary>
+    /// Decrypts single-part data
+    /// </summary>
+    /// <param name="mechanism">Decryption mechanism</param>
+    /// <param name="keyHandle">Handle of the decryption key</param>
+    /// <param name="encryptedData">Data to be decrypted</param>
+    /// <returns>Decrypted data</returns>
+    public byte[] Decrypt(Mechanism mechanism, ObjectHandle keyHandle, byte[] encryptedData)
+    {
+        ArgumentNullException.ThrowIfNull(encryptedData);
+        return Decrypt(mechanism, keyHandle, encryptedData.AsSpan());
+    }
+
+    /// <summary>
+    /// Decrypts multi-part data
+    /// </summary>
+    /// <param name="mechanism">Decryption mechanism</param>
+    /// <param name="keyHandle">Handle of the decryption key</param>
+    /// <param name="inputStream">Input stream from which encrypted data should be read</param>
+    /// <param name="outputStream">Output stream where decrypted data should be written</param>
+    public void Decrypt(Mechanism mechanism, ObjectHandle keyHandle, Stream inputStream, Stream outputStream)
+    {
+        using var _ = AcquireExclusive();
+
+        ArgumentNullException.ThrowIfNull(mechanism);
+
+        Enforce(mechanism, CryptoOperation.Decrypt);
+        // The key is judged once, by the overload this delegates to.
+
+        Log.SessionTrace(_logger, (ulong)_sessionId, "Decrypt2");
+
+        ArgumentNullException.ThrowIfNull(inputStream);
+
+        ArgumentNullException.ThrowIfNull(outputStream);
+
+        Decrypt(mechanism, keyHandle, inputStream, outputStream, 4096);
+    }
+
+    /// <summary>
+    /// Decrypts multi-part data
+    /// </summary>
+    /// <param name="mechanism">Decryption mechanism</param>
+    /// <param name="keyHandle">Handle of the decryption key</param>
+    /// <param name="inputStream">Input stream from which encrypted data should be read</param>
+    /// <param name="outputStream">Output stream where decrypted data should be written</param>
+    /// <param name="bufferLength">Size of read buffer in bytes</param>
+    public void Decrypt(Mechanism mechanism, ObjectHandle keyHandle, Stream inputStream, Stream outputStream, int bufferLength)
+    {
+        using var _ = AcquireExclusive();
+
+        ArgumentNullException.ThrowIfNull(mechanism);
+
+        Enforce(mechanism, CryptoOperation.Decrypt);
+        EnforceKeyStrength(keyHandle, KeyStrengthSource.ExistingKey, CryptoOperation.Decrypt);
+
+        Log.SessionTrace(_logger, (ulong)_sessionId, "Decrypt3");
+
+        ArgumentNullException.ThrowIfNull(inputStream);
+
+        ArgumentNullException.ThrowIfNull(outputStream);
+
+        if (bufferLength < 1)
+            throw new ArgumentException(ValueMustBePositive, nameof(bufferLength));
+
+        using var scope = new SessionParameterScope(this);
+        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
+
+        using var operation = BeginOperation("Decrypt");
+        CKR rv = _pkcs11Library.C_DecryptInit(_sessionId, in ckMechanism, (NativeCULong)(keyHandle.ObjectId));
+        operation.Begin(CKF.CKF_DECRYPT, rv, OpDecryptInit);
+
+        bool nothingHeldBack = PumpStreamThrough(inputStream, outputStream, bufferLength,
+            (ReadOnlySpan<byte> input, Span<byte> output, out NativeCULong outputLen)
+                => _pkcs11Library.C_DecryptUpdate(_sessionId, input, output, lengthOnly: false, out outputLen),
+            OpDecryptUpdate) && !FinalCarriesATag(mechanism.Type);
+
+        byte[] lastPart = CallFinal(
+            (Span<byte> buffer, bool lengthOnly, out NativeCULong length) => _pkcs11Library.C_DecryptFinal(_sessionId, buffer, lengthOnly, out length),
+            OpDecryptFinal, bufferLength, nothingHeldBack);
+        try
+        {
+            operation.Completed();
+
+            mechanism.AbsorbOutput(mechParams);
+
+            outputStream.Write(lastPart, 0, lastPart.Length);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(lastPart);
+        }
     }
 
     /// <inheritdoc cref="TryDecrypt(Mechanism, ObjectHandle, ReadOnlySpan{byte}, Span{byte}, InputCheck?, ContextLogin?, out int)"/>
@@ -629,99 +722,6 @@ internal sealed partial class Pkcs11SessionCore
         => call.Encrypt
             ? _pkcs11Library.C_Encrypt(_sessionId, call.Input, output, lengthOnly, out length)
             : _pkcs11Library.C_Decrypt(_sessionId, call.Input, output, lengthOnly, out length);
-
-    /// <summary>
-    /// Decrypts single-part data
-    /// </summary>
-    /// <param name="mechanism">Decryption mechanism</param>
-    /// <param name="keyHandle">Handle of the decryption key</param>
-    /// <param name="encryptedData">Data to be decrypted</param>
-    /// <returns>Decrypted data</returns>
-    public byte[] Decrypt(Mechanism mechanism, ObjectHandle keyHandle, byte[] encryptedData)
-    {
-        ArgumentNullException.ThrowIfNull(encryptedData);
-        return Decrypt(mechanism, keyHandle, encryptedData.AsSpan());
-    }
-
-    /// <summary>
-    /// Decrypts multi-part data
-    /// </summary>
-    /// <param name="mechanism">Decryption mechanism</param>
-    /// <param name="keyHandle">Handle of the decryption key</param>
-    /// <param name="inputStream">Input stream from which encrypted data should be read</param>
-    /// <param name="outputStream">Output stream where decrypted data should be written</param>
-    public void Decrypt(Mechanism mechanism, ObjectHandle keyHandle, Stream inputStream, Stream outputStream)
-    {
-        using var _ = AcquireExclusive();
-
-        ArgumentNullException.ThrowIfNull(mechanism);
-
-        Enforce(mechanism, CryptoOperation.Decrypt);
-        // The key is judged once, by the overload this delegates to.
-
-        Log.SessionTrace(_logger, (ulong)_sessionId, "Decrypt2");
-
-        ArgumentNullException.ThrowIfNull(inputStream);
-
-        ArgumentNullException.ThrowIfNull(outputStream);
-
-        Decrypt(mechanism, keyHandle, inputStream, outputStream, 4096);
-    }
-
-    /// <summary>
-    /// Decrypts multi-part data
-    /// </summary>
-    /// <param name="mechanism">Decryption mechanism</param>
-    /// <param name="keyHandle">Handle of the decryption key</param>
-    /// <param name="inputStream">Input stream from which encrypted data should be read</param>
-    /// <param name="outputStream">Output stream where decrypted data should be written</param>
-    /// <param name="bufferLength">Size of read buffer in bytes</param>
-    public void Decrypt(Mechanism mechanism, ObjectHandle keyHandle, Stream inputStream, Stream outputStream, int bufferLength)
-    {
-        using var _ = AcquireExclusive();
-
-        ArgumentNullException.ThrowIfNull(mechanism);
-
-        Enforce(mechanism, CryptoOperation.Decrypt);
-        EnforceKeyStrength(keyHandle, KeyStrengthSource.ExistingKey, CryptoOperation.Decrypt);
-
-        Log.SessionTrace(_logger, (ulong)_sessionId, "Decrypt3");
-
-        ArgumentNullException.ThrowIfNull(inputStream);
-
-        ArgumentNullException.ThrowIfNull(outputStream);
-
-        if (bufferLength < 1)
-            throw new ArgumentException(ValueMustBePositive, nameof(bufferLength));
-
-        using var scope = new SessionParameterScope(this);
-        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
-
-        using var operation = BeginOperation("Decrypt");
-        CKR rv = _pkcs11Library.C_DecryptInit(_sessionId, in ckMechanism, (NativeCULong)(keyHandle.ObjectId));
-        operation.Begin(CKF.CKF_DECRYPT, rv, OpDecryptInit);
-
-        bool nothingHeldBack = PumpStreamThrough(inputStream, outputStream, bufferLength,
-            (ReadOnlySpan<byte> input, Span<byte> output, out NativeCULong outputLen)
-                => _pkcs11Library.C_DecryptUpdate(_sessionId, input, output, lengthOnly: false, out outputLen),
-            OpDecryptUpdate) && !FinalCarriesATag(mechanism.Type);
-
-        byte[] lastPart = CallFinal(
-            (Span<byte> buffer, bool lengthOnly, out NativeCULong length) => _pkcs11Library.C_DecryptFinal(_sessionId, buffer, lengthOnly, out length),
-            OpDecryptFinal, bufferLength, nothingHeldBack);
-        try
-        {
-            operation.Completed();
-
-            mechanism.AbsorbOutput(mechParams);
-
-            outputStream.Write(lastPart, 0, lastPart.Length);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(lastPart);
-        }
-    }
 
     /// <summary>
     /// One-shot AEAD decrypt via the PKCS#11 v3.0 message-based API
