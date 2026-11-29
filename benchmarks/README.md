@@ -49,6 +49,22 @@ are not committed. Run in Release, never under a debugger, on an otherwise idle 
   device works, and `PKCS11_BENCH_NOOP_SERIALIZE=1` makes those waits one at a time, as a module with a single channel
   to its device. Together they model an HSM's latency and concurrency; keep n small (10 to 50) for a MediumRun.
 
+## Size budgets
+
+CI tracks the library's size and start-up cost on every change, in each run's job summary:
+
+| Metric | Where | Gated |
+|---|---|---|
+| `library-il-bytes`: the library DLL, Release | Benchmarks smoke job | yes |
+| `coldstart-jit-methods`: methods JIT-compiled by one cold start against the no-op module (`ColdStart.App --phases`, per phase) | Benchmarks smoke job | yes |
+| `aot-smoke-linux-x64-bytes`: `tests/AotSmoke` published with Native AOT, linux-x64, module loaded dynamically; its `.mstat` symbol map is uploaded | AOT smoke job | yes |
+| Public-API counts (`ApiMetrics`), JIT milliseconds | Benchmarks smoke job | no: runner noise, and the PublicAPI analyzer owns surface growth |
+
+A gated metric fails when it grows more than 2% over its budget in `budgets.json`. The budgets are CI's numbers
+(ubuntu-latest, the pinned SDK): a local build differs, so a change that moves one updates it from the value its CI
+summary reports, and says why. A metric that falls more than 2% under its budget passes with a note to lower it.
+`check-budgets.sh <metric> <value>` is the check.
+
 ## Notes
 
 - The raw baselines (`Infrastructure/RawCryptoki.cs`) call the module through unsafe function pointers on purpose:

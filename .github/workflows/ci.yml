@@ -458,6 +458,29 @@ jobs:
           fi
           dotnet publish tests/AotSmoke/AotSmoke.csproj -c Release -r ${{ matrix.rid }} "${static[@]}"
 
+      # The Native AOT size, on one fixed leg so it is comparable run to run: linux-x64 with the module
+      # loaded dynamically (the publish above links the static mock archive in). Gated against
+      # benchmarks/budgets.json; the .mstat lists each symbol's size, for diffing a change that moves it.
+      - name: AOT size budget (linux-x64, dynamic link)
+        if: matrix.rid == 'linux-x64'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/aot-size"
+          dotnet publish tests/AotSmoke/AotSmoke.csproj -c Release -r linux-x64 -o "$out" -p:IlcGenerateMstatFile=true
+          echo "### Native AOT size" >> "$GITHUB_STEP_SUMMARY"
+          benchmarks/check-budgets.sh aot-smoke-linux-x64-bytes "$(stat -c %s "$out/AotSmoke")"
+          mstat="$(find tests/AotSmoke/obj -name AotSmoke.mstat -print -quit)"
+          [ -n "$mstat" ] && cp "$mstat" "$RUNNER_TEMP/AotSmoke.mstat"
+
+      - name: Upload the AOT size map (.mstat)
+        if: matrix.rid == 'linux-x64'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: aot-smoke-linux-x64-mstat
+          path: ${{ runner.temp }}/AotSmoke.mstat
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Run AOT smoke against pkcs11-mock
         run: |
           set -euxo pipefail
@@ -539,6 +562,34 @@ jobs:
 
       - name: Smoke every no-op benchmark
         run: benchmarks/run-benchmarks.sh --smoke Noop_
+
+      # The library's size, public surface and cold-start JIT cost, in the job summary. IL bytes and the
+      # JIT'd-method count are gated against benchmarks/budgets.json; the rest is reported. The library DLL is the
+      # Release build the cold-start probe referenced (deterministic, path-mapped under CI).
+      - name: Size, surface and cold-start report
+        env:
+          PKCS11_BENCH_PIN: noop-any-pin
+        run: |
+          set -euo pipefail
+          lib=src/KerckhoffsLabs.Security.Cryptography.Pkcs11/bin/Release/net10.0/KerckhoffsLabs.Security.Cryptography.Pkcs11.dll
+          {
+            echo "### Size, surface and cold start"
+            echo '```'
+            dotnet benchmarks/ApiMetrics/bin/Release/net10.0/ApiMetrics.dll "$lib" "$(dirname "$lib")"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          benchmarks/check-budgets.sh library-il-bytes "$(stat -c %s "$lib")"
+
+          # One cold-start run of the JIT probe against the no-op module: methods compiled and JIT time per phase.
+          # The method count is stable run to run; the milliseconds are runner noise, reported only.
+          phases="$(benchmarks/ColdStart/ColdStart.App/bin/Release/net10.0/linux-x64/ColdStart.App benchmarks/noop-module/libnoop_pkcs11.so --phases)"
+          {
+            echo
+            echo "| Phase | Methods JIT-compiled | JIT ms |"
+            echo "|---|---:|---:|"
+            echo "$phases" | awk '{ printf "| %s | %s | %s |\n", $1, $2, $3 }'
+          } >> "$GITHUB_STEP_SUMMARY"
+          benchmarks/check-budgets.sh coldstart-jit-methods "$(echo "$phases" | awk '$1 == "total" { print $2 }')"
 
   # Real pre-v3.0 backends: modules that predate the v3.0 C_GetInterface API, so they exercise the
   # wrapper's v2.40 negotiation, single-part fallback and v2.40 struct layouts against genuine old
