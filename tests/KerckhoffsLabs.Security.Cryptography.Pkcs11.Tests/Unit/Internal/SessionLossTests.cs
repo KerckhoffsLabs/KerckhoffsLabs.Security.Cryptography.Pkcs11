@@ -153,7 +153,7 @@ public sealed class SessionLossTests
         Assert.Equal([Number], token.Closed);
     }
 
-    // The session or its token is lost between C_SignInit and C_Sign (BL-052). The caller sees the module's code;
+    // The session or its token is lost between C_SignInit and C_Sign. The caller sees the module's code;
     // the abandoned operation's cleanup sends no C_SessionCancel to a session that is gone; the session lock is
     // released, so the next call gets the loss rather than a concurrent-use error; and teardown sends no logout,
     // closing only a session the module did not say it had closed, and only once.

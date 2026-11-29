@@ -49,7 +49,7 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     // list already tells the truth.
 
     /// <inheritdoc/>
-    // The AEAD adapters decrypt through the v2.40 single-part C_Decrypt first (CP-028). There Kryoptic reports a
+    // The AEAD adapters decrypt through the v2.40 single-part C_Decrypt first. There Kryoptic reports a
     // failed AES-CCM or AES-GCM tag check as CKR_ENCRYPTED_DATA_INVALID; through the v3.0 C_DecryptMessage it
     // reports CKR_AEAD_DECRYPT_FAILED (since v1.5.5, latchset/kryoptic d01ea71; AES-CCM answered CKR_DEVICE_ERROR
     // there before). Both are tag-failure codes. ChaCha20-Poly1305 reports another one, which is left unpinned.

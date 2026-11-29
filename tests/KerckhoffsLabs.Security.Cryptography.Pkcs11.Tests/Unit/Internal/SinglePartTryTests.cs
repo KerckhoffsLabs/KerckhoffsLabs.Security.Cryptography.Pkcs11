@@ -248,7 +248,7 @@ public sealed class SinglePartTryTests
     /// An identity AEAD: the ciphertext is the plaintext followed by a 16-byte tag. It tracks whether an
     /// operation is active as a module does, and can misbehave the ways real modules do.
     /// </summary>
-    // The array-returning Decrypt hands the module a pooled buffer of the ciphertext's length (CP-003). That buffer
+    // The array-returning Decrypt hands the module a pooled buffer of the ciphertext's length. That buffer
     // holds plaintext, so it goes back to the pool zeroed whether the decrypt succeeds or fails. The shared pool hands
     // a thread back the array it last returned of that size: a dirty one is planted, the decrypt takes it, and the
     // next rent must get the same array, all zero. A decrypt that kept the buffer, or returned it unzeroed, fails.

@@ -103,7 +103,7 @@ public sealed class AesGcmPkcs11 : IDisposable
         if (ciphertext.Length != plaintext.Length)
             throw new ArgumentException("ciphertext length must equal plaintext length.", nameof(ciphertext));
 
-        // The v2.40 single-part path first (CP-028): C_EncryptInit and one call, two round trips where
+        // The v2.40 single-part path first: C_EncryptInit and one call, two round trips where
         // the v3.0 message API takes three, written straight into the caller's spans (#199). PKCS#11
         // expects ciphertext || tag concatenated.
         var legacyMech = new Mechanism(CKM.CKM_AES_GCM,
@@ -162,7 +162,7 @@ public sealed class AesGcmPkcs11 : IDisposable
         if (plaintext.Length != ciphertext.Length)
             throw new ArgumentException("plaintext length must equal ciphertext length.", nameof(plaintext));
 
-        // The v2.40 single-part path first (CP-028): C_DecryptInit and one call, two round trips where
+        // The v2.40 single-part path first: C_DecryptInit and one call, two round trips where
         // the v3.0 message API takes three, written straight into the caller's spans (#199). PKCS#11
         // expects ciphertext || tag concatenated.
         var legacyMech = new Mechanism(CKM.CKM_AES_GCM,
