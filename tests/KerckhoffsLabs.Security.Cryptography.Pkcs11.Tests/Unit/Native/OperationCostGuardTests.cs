@@ -104,13 +104,22 @@ public sealed class OperationCostGuardTests
         => AssertAllocationSlope(maxBuffersPerInput: 1, (session, data) =>
             session.Encrypt(Gcm(), new ObjectHandle(1), data));
 
-    // Two: the module is handed a buffer of the ciphertext's length, so a token that needs at least that much
-    // (SoftHSM for AEAD) answers in one call; then the plaintext, shorter by the tag, is copied out at its length
-    // (ReportedLength.Trim). CP-003 takes the first from a zeroed pool and brings this to 1.
+    // The module is still handed a buffer of the ciphertext's length, so a token that needs at least that much
+    // (SoftHSM for AEAD) answers in one call, but up to the pool cap it comes from ScratchBuffer, zeroed on return:
+    // the plaintext, at its length, is the one buffer allocated (CP-003; it was two).
     [Fact]
-    public void Decrypt_AllocatesTwoInputSizedBuffers()
+    public void Decrypt_UnderThePoolCap_AllocatesOnlyThePlaintext()
+        => AssertAllocationSlope(maxBuffersPerInput: 1, (session, data) =>
+            session.Decrypt(Gcm(), new ObjectHandle(1), data, checkInput: null),
+            smallInput: 256 << 10, largeInput: 512 << 10);
+
+    // Above the cap (ScratchBuffer.MaxPooledLength) the module's buffer is allocated for the call and dropped, so
+    // the pool never keeps an array that large: two buffers, as before CP-003.
+    [Fact]
+    public void Decrypt_AboveThePoolCap_AllocatesTheModuleBufferToo()
         => AssertAllocationSlope(maxBuffersPerInput: 2, (session, data) =>
-            session.Decrypt(Gcm(), new ObjectHandle(1), data, checkInput: null));
+            session.Decrypt(Gcm(), new ObjectHandle(1), data, checkInput: null),
+            smallInput: LargeInput, largeInput: 3 << 20);
 
     // One call for the lengths and one for the values: a value that fits its buffer needs no third.
     [Fact]
@@ -159,22 +168,23 @@ public sealed class OperationCostGuardTests
 
     private delegate void Operation(Pkcs11SessionCore session, ReadOnlySpan<byte> data);
 
-    private static void AssertAllocationSlope(int maxBuffersPerInput, Operation operation)
+    private static void AssertAllocationSlope(int maxBuffersPerInput, Operation operation,
+        int smallInput = SmallInput, int largeInput = LargeInput)
     {
         using var module = new EchoModule();
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
         using var session = new Pkcs11SessionCore(lowLevel, slotId: default, (ulong)module.OpenSessionCore(), policy: TestPolicies.RecommendedWithoutKeyInspection);
-        byte[] small = new byte[SmallInput];
-        byte[] large = new byte[LargeInput];
+        byte[] small = new byte[smallInput];
+        byte[] large = new byte[largeInput];
 
         long smallBytes = Allocated(() => operation(session, small));
         long largeBytes = Allocated(() => operation(session, large));
-        double buffersPerInput = (double)(largeBytes - smallBytes) / (LargeInput - SmallInput);
+        double buffersPerInput = (double)(largeBytes - smallBytes) / (largeInput - smallInput);
 
         // Half a buffer of slack: an extra copy adds a whole one, while the per-call overhead that does
         // not quite cancel out between the two runs (seen at 0.03 on win-x86) stays far below it.
         Assert.True(buffersPerInput < maxBuffersPerInput + 0.5,
-            $"{buffersPerInput:F2} input-sized buffers per operation (allocated {smallBytes} B for 1 MiB, {largeBytes} B for 2 MiB); expected at most {maxBuffersPerInput}.");
+            $"{buffersPerInput:F2} input-sized buffers per operation (allocated {smallBytes} B for {smallInput} B, {largeBytes} B for {largeInput} B); expected at most {maxBuffersPerInput}.");
     }
 
     // Bytes the current thread allocates for one call, after a warm-up call has paid the one-time

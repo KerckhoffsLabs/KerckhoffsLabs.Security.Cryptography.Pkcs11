@@ -1,3 +1,4 @@
+using System.Buffers;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
@@ -247,6 +248,39 @@ public sealed class SinglePartTryTests
     /// An identity AEAD: the ciphertext is the plaintext followed by a 16-byte tag. It tracks whether an
     /// operation is active as a module does, and can misbehave the ways real modules do.
     /// </summary>
+    // The array-returning Decrypt hands the module a pooled buffer of the ciphertext's length (CP-003). That buffer
+    // holds plaintext, so it goes back to the pool zeroed whether the decrypt succeeds or fails. The shared pool hands
+    // a thread back the array it last returned of that size: a dirty one is planted, the decrypt takes it, and the
+    // next rent must get the same array, all zero. A decrypt that kept the buffer, or returned it unzeroed, fails.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArrayDecrypt_GivesItsPooledBufferBackZeroed(bool fails)
+    {
+        using var module = new CipherModule { FailsAfterWriting = fails };
+        using var session = module.CreateSession();
+        byte[] ciphertext = [.. Enumerable.Repeat((byte)0x5A, 1000 - TagLength), .. new byte[TagLength]];
+        byte[] planted = ArrayPool<byte>.Shared.Rent(ciphertext.Length);
+        planted.AsSpan().Fill(0xAA);
+        ArrayPool<byte>.Shared.Return(planted);
+
+        if (fails)
+            Assert.ThrowsAny<Pkcs11Exception>(() => session.Decrypt(Gcm(), new ObjectHandle(1), ciphertext, checkInput: null));
+        else
+            Assert.Equal(ciphertext.AsSpan(0, ciphertext.Length - TagLength).ToArray(), session.Decrypt(Gcm(), new ObjectHandle(1), ciphertext, checkInput: null));
+
+        byte[] next = ArrayPool<byte>.Shared.Rent(ciphertext.Length);
+        try
+        {
+            Assert.Same(planted, next);
+            Assert.All(next, b => Assert.Equal(0, b));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(next);
+        }
+    }
+
     private sealed class CipherModule : SessionTestModule
     {
         /// <summary>Refuse an output shorter than the ciphertext, asking for the ciphertext's length (SoftHSM 2.7).</summary>
