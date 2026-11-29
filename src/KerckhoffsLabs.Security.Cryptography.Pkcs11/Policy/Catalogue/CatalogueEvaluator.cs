@@ -75,22 +75,23 @@ internal static class CatalogueEvaluator
 
     private static PolicyDecision EvaluateMechanism(PolicyCatalogue c, string name, Mechanism mechanism, CryptoOperation operation)
     {
+        // The mechanism is named only in a denial: an allowed request (every policy-checked operation's usual
+        // case) pays no Enum.IsDefined, name lookup or string.
         CKM type = mechanism.Type;
-        string item = MechanismNames.Describe(type);
 
         if (c.AllowedMechanisms.TryGetValue(type, out MechanismRule? rule))
             return Covers(rule, operation)
                 ? rule.ParameterCheck?.Evaluate(mechanism, operation, c) ?? PolicyDecision.Allow
-                : DenyOperationNotPermitted(item, name, rule.Operations | rule.LegacyOperations, rule.Rationale, operation);
+                : DenyOperationNotPermitted(MechanismNames.Describe(type), name, rule.Operations | rule.LegacyOperations, rule.Rationale, operation);
 
         if (c.AllowedVendorMechanisms.TryGetValue((ulong)type, out MechanismRule? vendorRule))
             return Covers(vendorRule, operation)
                 ? vendorRule.ParameterCheck?.Evaluate(mechanism, operation, c) ?? PolicyDecision.Allow
-                : DenyOperationNotPermitted(item, name, vendorRule.Operations | vendorRule.LegacyOperations, vendorRule.Rationale, operation);
+                : DenyOperationNotPermitted(MechanismNames.Describe(type), name, vendorRule.Operations | vendorRule.LegacyOperations, vendorRule.Rationale, operation);
 
         return c.DocumentedRefusedMechanisms.TryGetValue(type, out DocumentedRefusal? refusal)
-            ? DenyDocumented(item, refusal)
-            : DenyUnlisted(item, new PolicyIdentity(name, c.BuiltInReference), c.UnlistedMechanismHint);
+            ? DenyDocumented(MechanismNames.Describe(type), refusal)
+            : DenyUnlisted(MechanismNames.Describe(type), new PolicyIdentity(name, c.BuiltInReference), c.UnlistedMechanismHint);
     }
 
     private static bool Covers(MechanismRule rule, CryptoOperation operation)

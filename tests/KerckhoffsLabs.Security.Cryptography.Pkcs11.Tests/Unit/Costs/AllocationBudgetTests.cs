@@ -40,13 +40,13 @@ public sealed class AllocationBudgetTests
         // The key-strength read under Recommended costs 392 B on either key: its attribute template and result, the
         // KeyStrengthRequest (built once; it was 528 B with two `with` copies of it), and a third lease with its
         // token-gate record.
-        { "HMAC-SHA256 sign", true, 872 },         // 792 B
-        { "HMAC-SHA256 sign", false, 440 },        // 400 B
-        { "AES-GCM encrypt 32 B", true, 1008 },    // 912 B
-        { "AES-GCM encrypt 32 B", false, 576 },    // 520 B
+        { "HMAC-SHA256 sign", true, 848 },         // 768 B
+        { "HMAC-SHA256 sign", false, 416 },        // 376 B
+        { "AES-GCM encrypt 32 B", true, 984 },     // 888 B
+        { "AES-GCM encrypt 32 B", false, 552 },    // 496 B
         // Keyless: the policy reads no key, so both cost the same.
-        { "SHA-256 digest", true, 312 },           // 280 B
-        { "SHA-256 digest", false, 312 },          // 280 B
+        { "SHA-256 digest", true, 288 },           // 256 B
+        { "SHA-256 digest", false, 288 },          // 256 B
         { "GenerateRandom(span) 32 B", true, 104 }, // 88 B
     };
 
