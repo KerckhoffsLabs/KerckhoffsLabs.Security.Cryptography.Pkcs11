@@ -5,7 +5,7 @@
 #   PKCS11_BENCH_SOFTHSM_MODULE  path to libsofthsm2.so; needed for SoftHsm_* only
 #   PKCS11_BENCH_PIN             user PIN of that throwaway token (never a real token's PIN). The no-op
 #                                module accepts any PIN, so a run without SoftHSM may leave it unset.
-#   PKCS11_BENCH_NOOP_LATENCY_US, PKCS11_BENCH_NOOP_SERIALIZE   the no-op module's slow-module mode (CP-034)
+#   PKCS11_BENCH_NOOP_LATENCY_US, PKCS11_BENCH_NOOP_SERIALIZE   the no-op module's slow-module mode
 # Everything after the script name is passed to BenchmarkDotNet (or "--smoke [filter]", "--calls [filter]").
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

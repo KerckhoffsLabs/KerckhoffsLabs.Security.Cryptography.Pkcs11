@@ -8,7 +8,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Benchmarks;
 /// <summary>
 /// The dominant server pattern: open a private EC key by label, sign once, dispose the key.
 /// The private key carries a CKA_ID and has a public companion with the same id (labelled differently). Since #410
-/// the lookup is one search, its candidate read in one call, and the companion is resolved only when used (CP-008),
+/// the lookup is one search, its candidate read in one call, and the companion is resolved only when used,
 /// so signing never searches it. On the no-op module, under the default policy: 11 native calls (the search's 3,
 /// 5 C_GetAttributeValue counting the key-strength read and the first use's CKA_ALWAYS_AUTHENTICATE, C_SignInit
 /// and C_Sign ×2); run <c>--calls Noop_OpenKey</c>. Raw: C_FindObjectsInit/FindObjects/Final by label, then

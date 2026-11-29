@@ -7,7 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Benchmarks;
 
 /// <summary>
-/// <see cref="Pkcs11Key.TryEncrypt"/> / <see cref="Pkcs11Key.TryDecrypt"/> (CP-002, #199) into destinations
+/// <see cref="Pkcs11Key.TryEncrypt"/> / <see cref="Pkcs11Key.TryDecrypt"/> (#199) into destinations
 /// allocated once in setup. Same payloads as <see cref="AesGcmBenchmarks"/>; compare with its Wrapper_* and
 /// Algorithm_* rows.
 /// </summary>
@@ -35,7 +35,7 @@ public abstract class AesGcmTryBenchmarks
         _aad = Pinned.Bytes(16, 0x22);
         _plaintext = Pinned.Bytes(Size, 0x33);
         _ctDest = new byte[Size + 16];
-        _ptDest = new byte[Size + 16];   // ciphertext-sized: valid on modules that want output >= input (CP-004 question)
+        _ptDest = new byte[Size + 16];   // ciphertext-sized: valid on modules that want output >= input
         _ciphertext = _aes.Encrypt(NewGcm(), _plaintext);
         if (Wrapper_TryEncrypt() != Size + 16 || Wrapper_TryDecrypt() != Size)
             throw new InvalidOperationException("Try* sanity check failed");

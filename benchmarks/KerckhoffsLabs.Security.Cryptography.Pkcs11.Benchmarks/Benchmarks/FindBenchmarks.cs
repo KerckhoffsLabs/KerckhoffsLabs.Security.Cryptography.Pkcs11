@@ -16,7 +16,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Benchmarks;
 /// </list>
 /// The filter template is built once (reused), as a caller searching repeatedly would.
 /// <item>Wrapper_FindKeys_PrivateFilter: N private EC keys with a CKA_ID (and N public companions), resolved only
-/// when used (CP-008): no companion search here. Each wrapper row is 3 + 2N native calls on the no-op module.</item>
+/// when used: no companion search here. Each wrapper row is 3 + 2N native calls on the no-op module.</item>
 /// SoftHSM: N session AES keys created in setup with a raw C_GenerateKey, plus N EC key pairs sharing a CKA_ID.
 /// </summary>
 [MemoryDiagnoser]
@@ -138,7 +138,7 @@ public abstract unsafe class FindBenchmarks
         return found.Count;
     }
 
-    /// <summary>N private EC keys with CKA_ID; their public companions are resolved only when used (CP-008).</summary>
+    /// <summary>N private EC keys with CKA_ID; their public companions are resolved only when used.</summary>
     [Benchmark]
     public int Wrapper_FindKeys_PrivateFilter()
     {

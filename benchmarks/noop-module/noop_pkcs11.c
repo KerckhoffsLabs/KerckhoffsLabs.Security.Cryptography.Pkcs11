@@ -31,7 +31,7 @@
  * default so the timing benchmarks pay nothing); noop_get_count(slot) / noop_reset_counts().
  * noop_set_label_len(n) makes CKA_LABEL n bytes long (to exercise short-buffer fallbacks).
  *
- * Slow-module mode (CP-034), off by default: noop_set_latency_us(n) makes every function wait n
+ * Slow-module mode, off by default: noop_set_latency_us(n) makes every function wait n
  * microseconds (nanosleep, so the CPU is free, as while a device works), and noop_set_serialize(1)
  * makes those waits one at a time across threads, as a module that serializes internally (one
  * channel to the device) does. Together they model an HSM's per-call latency and its concurrency.
@@ -114,7 +114,7 @@ void noop_counting(int on) { g_counting = on; }
 void noop_reset_counts(void) { for (int i = 0; i < 68; i++) __atomic_store_n(&g_counts[i], 0, __ATOMIC_RELAXED); }
 unsigned long noop_get_count(int slot) { return slot >= 0 && slot < 68 ? __atomic_load_n(&g_counts[slot], __ATOMIC_RELAXED) : 0; }
 
-/* ---- slow-module mode (CP-034): per-call latency, optionally serialized ---- */
+/* ---- slow-module mode: per-call latency, optionally serialized ---- */
 static volatile CK_ULONG g_latency_us = 0;
 static volatile int g_serialize = 0;
 static pthread_mutex_t g_device = PTHREAD_MUTEX_INITIALIZER;

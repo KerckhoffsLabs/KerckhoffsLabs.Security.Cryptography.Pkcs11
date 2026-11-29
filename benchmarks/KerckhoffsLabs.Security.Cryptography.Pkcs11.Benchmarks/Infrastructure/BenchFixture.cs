@@ -19,7 +19,7 @@ public enum Backend
 /// PKCS11_BENCH_NOOP_MODULE, PKCS11_BENCH_SOFTHSM_MODULE, PKCS11_BENCH_TOKEN (default "bench"),
 /// PKCS11_BENCH_PIN (the user PIN of the throwaway benchmark token, never a real one; the no-op module
 /// accepts any), and SOFTHSM2_CONF for SoftHSMv2. Run benchmarks/run-benchmarks.sh, which sets them.
-/// The no-op module's slow-module mode (CP-034) comes from PKCS11_BENCH_NOOP_LATENCY_US and
+/// The no-op module's slow-module mode comes from PKCS11_BENCH_NOOP_LATENCY_US and
 /// PKCS11_BENCH_NOOP_SERIALIZE (1 = one call at a time across threads).
 /// </summary>
 public static class BenchEnvironment
@@ -52,7 +52,7 @@ public static class BenchEnvironment
 /// The library runs under its default policy, <see cref="CryptoPolicy.Recommended"/>, which reads a key's
 /// type and size before every keyed operation (+1 C_GetAttributeValue for an AES or HMAC key, +2 for an EC
 /// or RSA key). With <c>inspectKeys: false</c> it runs under <see cref="WithoutKeyInspection"/> instead, to
-/// isolate that read (open decision 9 of the performance review).
+/// isolate that read.
 /// </remarks>
 public sealed unsafe class BenchFixture : IDisposable
 {

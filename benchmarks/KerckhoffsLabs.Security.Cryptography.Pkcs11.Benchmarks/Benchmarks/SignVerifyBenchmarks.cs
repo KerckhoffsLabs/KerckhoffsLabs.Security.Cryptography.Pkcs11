@@ -25,7 +25,7 @@ public abstract unsafe class SignVerifyBenchmarks
 {
     protected abstract Backend Backend { get; }
 
-    /// <summary>Whether the default policy reads the key before every use (open decision 9: false isolates that read).</summary>
+    /// <summary>Whether the default policy reads the key before every use (false isolates that read).</summary>
     protected virtual bool InspectKeys => true;
 
     private BenchFixture _f = null!;

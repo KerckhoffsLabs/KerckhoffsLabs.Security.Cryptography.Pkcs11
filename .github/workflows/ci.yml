@@ -503,7 +503,7 @@ jobs:
           fi
           "$AOTSMOKE_BIN" static
 
-  # The benchmark suite (CP-036): builds it and runs every no-op benchmark once (--smoke Noop_), so a library
+  # The benchmark suite: builds it and runs every no-op benchmark once (--smoke Noop_), so a library
   # change that breaks the suite or one of its no-op setups fails here instead of on the next measurement run.
   # It measures nothing. The no-op module is plain C (cc), so no submodule is needed; SoftHsm_* and ColdStart need
   # a token and published probes, and are run by hand (benchmarks/run-benchmarks.sh).

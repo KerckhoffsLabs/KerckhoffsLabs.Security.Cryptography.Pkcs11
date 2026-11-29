@@ -1,6 +1,6 @@
 # Benchmarks
 
-The library's measurement harness (CP-036 in the performance review). It ships nothing, and it is not part of the
+The library's measurement harness. It ships nothing, and it is not part of the
 solution: build and run it with the scripts here.
 
 | Path | What it is |
@@ -41,7 +41,7 @@ are not committed. Run in Release, never under a debugger, on an otherwise idle 
   every keyed operation: +1 `C_GetAttributeValue` for an AES or HMAC key, +2 for an EC or RSA key. The no-op module
   answers an EC key's `CKA_EC_PARAMS` with the P-256 OID, so those rows are judged as real keys would be. The
   `*NoKeyInspection` classes run the same rows without that read, to isolate it.
-- **Concurrency** (`ConcurrencyBenchmarks`, CP-034). N threads, each with its own session and keys, 8,192 operations
+- **Concurrency** (`ConcurrencyBenchmarks`). N threads, each with its own session and keys, 8,192 operations
   each per invocation; Mean is one thread's time per operation, so throughput is Threads / Mean. Report Random32 apart
   from the keyed rows, which carry the policy's key read. 16 threads is oversubscribed on most machines.
   `Noop_ConcurrencySerialized` loads the module with `UseOsLocking = false`, so the library serializes every call.

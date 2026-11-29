@@ -16,7 +16,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Benchmarks;
 /// <item>Wrapper_Encrypt_ReusedMechanism: the same Mechanism object every call (isolates the per-call
 /// mechanism construction; IV reuse is acceptable only because this is a benchmark).</item>
 /// <item>Algorithm_AesGcm_*: the BCL-shaped <see cref="AesGcmPkcs11"/> span API (C_Encrypt with CK_GCM_PARAMS
-/// into the caller's spans, and the v3 message API only on a module that refuses that; CP-028).</item>
+/// into the caller's spans, and the v3 message API only on a module that refuses that).</item>
 /// <item>Raw_*: C_EncryptInit/C_DecryptInit with a CK_GCM_PARAMS built once + one C_Encrypt/C_Decrypt into
 /// pinned buffers.</item>
 /// </list>
@@ -30,7 +30,7 @@ public abstract unsafe class AesGcmBenchmarks
 {
     protected abstract Backend Backend { get; }
 
-    /// <summary>Whether the default policy reads the key before every use (open decision 9: false isolates that read).</summary>
+    /// <summary>Whether the default policy reads the key before every use (false isolates that read).</summary>
     protected virtual bool InspectKeys => true;
 
     [Params(32, 1024, 65536, 1048576)]

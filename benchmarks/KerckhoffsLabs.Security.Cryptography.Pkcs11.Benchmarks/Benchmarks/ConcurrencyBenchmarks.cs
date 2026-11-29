@@ -22,7 +22,7 @@ public enum ConcurrentOp
 }
 
 /// <summary>
-/// Scaling of the wrapper with threads (CP-034). Each of N dedicated threads owns its session and its keys and
+/// Scaling of the wrapper with threads. Each of N dedicated threads owns its session and its keys and
 /// performs <see cref="OpsPerThread"/> operations per invocation; threads are released through a Barrier, whose
 /// cost is amortized over 8192 operations. Mean = wall time per operation of ONE thread, so aggregate
 /// throughput = Threads / Mean, and perfect scaling keeps Mean flat as Threads grows. Threads 16 is

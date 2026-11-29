@@ -131,7 +131,7 @@ jobs:
       # weaker option next to the recommended one so the page can explain the difference. Its
       # findings and its coverage say nothing about the library's quality.
       #
-      # benchmarks/ is the measurement harness (CP-036): BenchmarkDotNet classes, a raw-PKCS#11 baseline written
+      # benchmarks/ is the measurement harness: BenchmarkDotNet classes, a raw-PKCS#11 baseline written
       # with unsafe function pointers on purpose, the no-op C module and its scripts. None of it ships.
       #
       # tests/ is excluded under both keys because the scanner sorts it two ways: the Tests project
