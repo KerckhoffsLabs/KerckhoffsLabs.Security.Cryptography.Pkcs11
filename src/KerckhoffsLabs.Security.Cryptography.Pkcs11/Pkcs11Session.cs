@@ -1634,26 +1634,31 @@ public sealed partial class Pkcs11Session : IDisposable
                     $"A {family.Name} has {fixedAttribute.Type} = 0x{family.FixedValue:X}; the filter asks for 0x{given.GetValueAsUlong():X}.", nameof(filter));
         }
 
-        List<ObjectCandidate> matches = [];
-        if (readCandidates && classes.Length > 1)
-        {
-            foreach (ObjectHandle handle in _core.FindAllObjects([.. criteria]))
-            {
-                if (ReadCandidate(handle, knownClass: null) is { } candidate && Array.IndexOf(classes, candidate.Class) >= 0)
-                    matches.Add(candidate);
-            }
-            return matches;
-        }
+        return readCandidates && classes.Length > 1
+            ? SearchWithoutClass(criteria, classes)
+            : SearchEachClass(criteria, classes, readCandidates);
+    }
 
+    // One search without a class; each match's class comes with its candidate read, and a match outside
+    // classes (another family's object, or one whose class could not be read) is dropped.
+    private List<ObjectCandidate> SearchWithoutClass(List<ObjectAttribute> criteria, CKO[] classes) =>
+    [
+        .. _core.FindAllObjects([.. criteria])
+            .Select(handle => ReadCandidate(handle, knownClass: null))
+            .OfType<ObjectCandidate>()
+            .Where(candidate => Array.IndexOf(classes, candidate.Class) >= 0),
+    ];
+
+    // One search per class, which keeps other families out; the candidates are read only when asked.
+    private List<ObjectCandidate> SearchEachClass(List<ObjectAttribute> criteria, CKO[] classes, bool readCandidates)
+    {
+        List<ObjectCandidate> matches = [];
         foreach (CKO objectClass in classes)
         {
             using var classAttribute = new ObjectAttribute(CKA.CKA_CLASS, objectClass);
-            foreach (ObjectHandle handle in _core.FindAllObjects([.. criteria, classAttribute]))
-            {
-                matches.Add(readCandidates
-                    ? ReadCandidate(handle, objectClass)!
-                    : new ObjectCandidate(handle, objectClass, KeyType: null, Id: [], Label: null, Private: null));
-            }
+            matches.AddRange(_core.FindAllObjects([.. criteria, classAttribute]).Select(handle => readCandidates
+                ? ReadCandidate(handle, objectClass)!
+                : new ObjectCandidate(handle, objectClass, KeyType: null, Id: [], Label: null, Private: null)));
         }
         return matches;
     }
