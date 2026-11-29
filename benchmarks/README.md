@@ -67,7 +67,7 @@ summary reports, and says why. A metric that falls more than 2% under its budget
 
 ## In CI
 
-`.github/workflows/benchmarks.yml` (CP-037) has two jobs, both with read-only permissions and no secrets:
+`.github/workflows/benchmarks.yml` has two jobs, both with read-only permissions and no secrets:
 
 - **Allocation gate**, on a pull request labelled `perf`, or by hand with a `base` ref. The no-op classes, except
   the concurrency ones, run with the Dry job on the head and on the base, with `--calls` on each. `compare-runs.py`

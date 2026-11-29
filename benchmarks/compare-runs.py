@@ -1,4 +1,4 @@
-"""Compares two benchmark runs on their deterministic metrics (CP-037), and fails on a regression.
+"""Compares two benchmark runs on their deterministic metrics, and fails on a regression.
 
     python3 -I compare-runs.py <base dir> <head dir>
 
@@ -77,7 +77,7 @@ def main():
     only_head = sorted(head.keys() - base.keys())
     only_base = sorted(base.keys() - head.keys())
 
-    out = ["### Benchmark comparison (CP-037): allocations, exceptions, native calls", ""]
+    out = ["### Benchmark comparison: allocations, exceptions, native calls", ""]
     out.append(f"{len(head.keys() & base.keys())} rows compared, {len(head_calls.keys() & base_calls.keys())} call counts compared.")
     header = ["", "| Row | Metric | Base | Head |", "|---|---|---:|---:|"]
     if failures:

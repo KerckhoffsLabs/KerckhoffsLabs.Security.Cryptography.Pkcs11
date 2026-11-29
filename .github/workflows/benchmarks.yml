@@ -1,6 +1,6 @@
 name: Benchmarks
 
-# CP-037: benchmark runs with stored results and a gate on deterministic metrics only.
+# Benchmark runs with stored results and a gate on deterministic metrics only.
 #
 # - allocations: on a pull request labelled "perf" (or by hand), the no-op benchmarks run on the head and on the
 #   base, and benchmarks/compare-runs.py fails on any increase in allocated bytes or exceptions per operation, or
