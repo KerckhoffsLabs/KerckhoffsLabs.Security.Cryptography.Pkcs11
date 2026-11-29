@@ -1,0 +1,158 @@
+name: Benchmarks
+
+# Benchmark runs with stored results and a gate on deterministic metrics only.
+#
+# - allocations: on a pull request labelled "perf" (or by hand), the no-op benchmarks run on the head and on the
+#   base, and benchmarks/compare-runs.py fails on any increase in allocated bytes or exceptions per operation, or
+#   in a row's native calls. These are deterministic, so BenchmarkDotNet's Dry job is enough. Time is never gated.
+# - trend: weekly (Monday 03:00 UTC, clear of Scorecard's Monday 01:30) and by hand, the no-op and SoftHSM classes
+#   run with the ShortRun job, and the reports are kept as an artifact. Time and the concurrency classes are trend
+#   only.
+#
+# Least privilege: the jobs build and run a native module from the checked-out tree, so the workflow reads the
+# repository and nothing else. No secrets, no pull_request_target (a fork's pull request runs with the read-only
+# token), and the SoftHSM token is a throwaway with a random PIN masked in the log.
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  pull_request:
+    branches: [main]
+    types: [labeled, synchronize, reopened]
+    paths:
+      - 'src/KerckhoffsLabs.Security.Cryptography.Pkcs11/**'
+      - 'benchmarks/**'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Ref to compare the allocations against (the allocations job runs when this is set)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SkipNativeBuilds: true
+  # No MSBuild node or compiler server left running beside a measurement.
+  MSBUILDDISABLENODEREUSE: 1
+  UseSharedCompilation: false
+
+jobs:
+  allocations:
+    name: Allocation gate (no-op module)
+    if: >-
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'perf')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.base != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json # exact SDK: the lock files record its ILLink and ILCompiler packages (see the library's .csproj)
+
+      - name: Base checkout
+        id: base
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base }}
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_REF"
+          if [ -f "$RUNNER_TEMP/base/benchmarks/run-benchmarks.sh" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Allocation gate::The base has no benchmarks/ yet; the head is measured but not compared."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The gate's classes: every no-op class except the concurrency ones, which are trend only. --calls runs every
+      # no-op benchmark a few times with the module's call counters on.
+      - name: Measure the head
+        run: |
+          set -euo pipefail
+          benchmarks/run-benchmarks.sh --filter '*Noop_SignVerify*' '*Noop_Digest*' '*Noop_AesGcm*' '*Noop_Random*' \
+            '*Noop_Attributes*' '*Noop_Find*' '*Noop_ObjectLifecycle*' '*Noop_KeyPair*' '*Noop_Session*' '*Noop_OpenKey*' \
+            --job Dry --exporters json --artifacts "$RUNNER_TEMP/head"
+          benchmarks/run-benchmarks.sh --calls Noop_ > "$RUNNER_TEMP/head/calls.txt"
+
+      - name: Measure the base
+        if: steps.base.outputs.present == 'true'
+        working-directory: ${{ runner.temp }}/base
+        run: |
+          set -euo pipefail
+          benchmarks/run-benchmarks.sh --filter '*Noop_SignVerify*' '*Noop_Digest*' '*Noop_AesGcm*' '*Noop_Random*' \
+            '*Noop_Attributes*' '*Noop_Find*' '*Noop_ObjectLifecycle*' '*Noop_KeyPair*' '*Noop_Session*' '*Noop_OpenKey*' \
+            --job Dry --exporters json --artifacts "$RUNNER_TEMP/base-run"
+          benchmarks/run-benchmarks.sh --calls Noop_ > "$RUNNER_TEMP/base-run/calls.txt"
+
+      - name: Compare
+        if: steps.base.outputs.present == 'true'
+        run: python3 -I benchmarks/compare-runs.py "$RUNNER_TEMP/base-run" "$RUNNER_TEMP/head"
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: benchmarks-allocations-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/head/results/
+            ${{ runner.temp }}/head/calls.txt
+            ${{ runner.temp }}/base-run/results/
+            ${{ runner.temp }}/base-run/calls.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  trend:
+    name: Trend run (no-op and SoftHSM)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json # exact SDK: the lock files record its ILLink and ILCompiler packages (see the library's .csproj)
+
+      - name: Install SoftHSM
+        run: sudo apt-get update && sudo apt-get install -y softhsm2
+
+      # A throwaway token with a per-run random PIN: no PIN is written down anywhere.
+      - name: Measure
+        env:
+          PKCS11_BENCH_SOFTHSM_MODULE: /usr/lib/softhsm/libsofthsm2.so
+        run: |
+          set -euo pipefail
+          pin="$(openssl rand -hex 16)"
+          echo "::add-mask::$pin"
+          so_pin="$(openssl rand -hex 16)"
+          echo "::add-mask::$so_pin"
+          export PKCS11_BENCH_PIN="$pin" PKCS11_BENCH_SO_PIN="$so_pin" PKCS11_BENCH_SOFTHSM_DIR="$RUNNER_TEMP/softhsm"
+          benchmarks/setup-softhsm.sh "$PKCS11_BENCH_SOFTHSM_DIR"
+          benchmarks/run-benchmarks.sh --filter '*Noop_*' '*SoftHsm_*' --job short --exporters json github \
+            --artifacts "$RUNNER_TEMP/trend"
+          for report in "$RUNNER_TEMP"/trend/results/*-report-github.md; do
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: benchmarks-trend-${{ github.run_id }}
+          path: ${{ runner.temp }}/trend/results/
+          if-no-files-found: warn
+          retention-days: 90
