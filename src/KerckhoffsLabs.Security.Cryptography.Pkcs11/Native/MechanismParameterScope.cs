@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 
 /// <summary>
@@ -8,14 +10,41 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 /// The lifetime is the call, not the parameter object. That is what lets <c>Ckm*Params</c> hold
 /// managed data only — nothing survives the operation, so nothing needs an owner, a disposal order,
 /// or a rule against sharing one instance across two mechanisms.
-/// Allocation goes through <see cref="UnmanagedMemory"/>, so every block is tracked by the leak
-/// harness and zeroized as it is freed.
+/// The bytes come from one <see cref="ChunkSize"/>-byte <see cref="UnmanagedMemory"/> block per call, carved
+/// by bump allocation, so a GCM call with AAD makes one tracked allocation rather than three. A request
+/// larger than a chunk gets a block of its own, and a request that does not fit in what is left of the
+/// chunk starts another. Every block is tracked by the leak harness and zeroized whole as it is freed:
+/// padding and the unused tail included, since parameters such as PBKDF2 passwords and HKDF salts carry
+/// secrets. A carved pointer belongs to the scope and is never freed on its own;
+/// <see cref="UnmanagedMemory.Free"/> refuses one, as it refuses any address it did not hand out.
 /// Key-valued parameters need the session performing the call; a call made on one uses the
 /// <c>SessionParameterScope</c> above this layer, which adds that.
 /// </remarks>
 internal class MechanismParameterScope : IDisposable
 {
-    private readonly List<IntPtr> _owned = [];
+    /// <summary>The bytes one chunk holds: enough for the parameters of every common mechanism.</summary>
+    internal const int ChunkSize = 256;
+
+    /// <summary>
+    /// Every byte carved from a chunk is aligned to this: CK_ULONG and pointer alignment, which every
+    /// <c>CK_*</c> parameter struct needs on LP64 and LLP64.
+    /// </summary>
+    internal const int Alignment = 8;
+
+    /// <summary>
+    /// Where each live carve starts and how many bytes it was asked for, or <see langword="null"/>, which
+    /// is the default: the library never records them. The tests turn it on, by reflection, so that their
+    /// bounds checks see each carve as a block of its own: without it, a pointer that overran its carve
+    /// into the next one would still lie inside the chunk, and pass.
+    /// </summary>
+    // Written only by the tests' reflection, so the compiler sees it never assigned and never changed.
+#pragma warning disable CS0649, IDE0044
+    private static ConcurrentDictionary<IntPtr, int>? s_carves;
+#pragma warning restore CS0649, IDE0044
+
+    private IntPtr _chunk;
+    private int _used;
+    private List<IntPtr>? _more;
     private bool _disposed;
 
     /// <summary>Throws if this scope has been disposed.</summary>
@@ -23,14 +52,31 @@ internal class MechanismParameterScope : IDisposable
     internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
     /// <summary>Allocates <paramref name="size"/> zeroed bytes owned by this scope.</summary>
+    /// <remarks>The pointer belongs to the scope: never free it on its own.</remarks>
     public IntPtr Allocate(int size)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (size <= 0) return IntPtr.Zero;
+        if (size > ChunkSize) return Keep(UnmanagedMemory.Allocate(size));
 
-        IntPtr p = UnmanagedMemory.Allocate(size);
-        _owned.Add(p);
+        int aligned = (size + Alignment - 1) & ~(Alignment - 1);
+        if (_chunk == IntPtr.Zero || _used + aligned > ChunkSize)
+        {
+            if (_chunk != IntPtr.Zero) Keep(_chunk);
+            _chunk = UnmanagedMemory.Allocate(ChunkSize);
+            _used = 0;
+        }
+
+        IntPtr p = _chunk + _used;
+        _used += aligned;
+        s_carves?.TryAdd(p, size);
         return p;
+    }
+
+    private IntPtr Keep(IntPtr block)
+    {
+        (_more ??= []).Add(block);
+        return block;
     }
 
     /// <summary>Copies <paramref name="bytes"/> into a new block owned by this scope.</summary>
@@ -74,7 +120,7 @@ internal class MechanismParameterScope : IDisposable
         return p;
     }
 
-    /// <summary>Releases every block, newest first. <see cref="UnmanagedMemory.Free"/> zeroizes as it goes.</summary>
+    /// <summary>Releases every block, newest first. <see cref="UnmanagedMemory.Free"/> zeroizes each one whole.</summary>
     public void Dispose()
     {
         Dispose(disposing: true);
@@ -86,12 +132,29 @@ internal class MechanismParameterScope : IDisposable
     protected virtual void Dispose(bool disposing)
     {
         if (_disposed) return;
-        for (int i = _owned.Count - 1; i >= 0; i--)
-        {
-            IntPtr p = _owned[i];
-            UnmanagedMemory.Free(ref p);
-        }
-        _owned.Clear();
         _disposed = true;
+        Release(ref _chunk);
+        if (_more is null) return;
+        for (int i = _more.Count - 1; i >= 0; i--)
+        {
+            IntPtr block = _more[i];
+            Release(ref block);
+        }
+        _more = null;
+    }
+
+    private static void Release(ref IntPtr block)
+    {
+        if (block == IntPtr.Zero) return;
+        if (s_carves is { } carves)
+        {
+            nuint start = (nuint)block;
+            foreach (IntPtr carve in carves.Keys)
+            {
+                if ((nuint)carve >= start && (nuint)carve - start < ChunkSize)
+                    carves.TryRemove(carve, out _);
+            }
+        }
+        UnmanagedMemory.Free(ref block);
     }
 }

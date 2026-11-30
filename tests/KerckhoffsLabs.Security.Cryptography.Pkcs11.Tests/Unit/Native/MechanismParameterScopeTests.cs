@@ -122,4 +122,142 @@ public sealed class MechanismParameterScopeTests
         Assert.Throws<ObjectDisposedException>(scope.ThrowIfDisposed);
         Assert.Equal(before, UnmanagedMemory.OutstandingAllocationCount);
     }
+
+    // -----------------------------------------------------------------------
+    // The chunk: one tracked block per call, carved by bump allocation
+    // -----------------------------------------------------------------------
+
+    // A GCM call with AAD writes its parameter struct, IV and AAD: three requests, one tracked block.
+    [Fact]
+    public void SmallRequests_ShareOneTrackedBlock()
+    {
+        int before = UnmanagedMemory.OutstandingAllocationCount;
+        int allocatedBefore = UnmanagedMemory.ThreadAllocationCount;
+
+        using (var scope = new MechanismParameterScope())
+        {
+            IntPtr parameters = scope.WriteStruct(new CK_VERSION { Major = 3, Minor = 2 });
+            IntPtr iv = scope.Write(new byte[12]);
+            IntPtr aad = scope.Write(new byte[13]);
+
+            Assert.Equal(allocatedBefore + 1, UnmanagedMemory.ThreadAllocationCount);
+            Assert.Equal(before + 1, UnmanagedMemory.OutstandingAllocationCount);
+            Assert.True(LiveAllocations.TryFindAllocation(parameters, out IntPtr chunk, out _));
+            Assert.All([iv, aad], p => Assert.True(LiveAllocations.TryFindAllocation(p, out IntPtr start, out _) && start == chunk));
+        }
+
+        Assert.Equal(before, UnmanagedMemory.OutstandingAllocationCount);
+    }
+
+    // Every CK_* parameter struct needs CK_ULONG and pointer alignment; the pointers it holds lie after it.
+    [Fact]
+    public void Carves_AreAligned_AndDoNotOverlap()
+    {
+        using var scope = new MechanismParameterScope();
+        int[] sizes = [1, 13, 8, 3, 24, 7];
+
+        IntPtr[] carves = [.. sizes.Select(scope.Allocate)];
+
+        Assert.All(carves, p => Assert.Equal(0, (long)p % MechanismParameterScope.Alignment));
+        for (int i = 1; i < carves.Length; i++)
+            Assert.True((long)carves[i] >= (long)carves[i - 1] + sizes[i - 1], $"carve {i} overlaps the one before it");
+    }
+
+    [Fact]
+    public void Carves_AreZeroed()
+    {
+        using var scope = new MechanismParameterScope();
+        scope.Write([0xFF, 0xFF, 0xFF]);
+
+        IntPtr p = scope.Allocate(MechanismParameterScope.ChunkSize - MechanismParameterScope.Alignment);
+
+        Assert.All(UnmanagedMemory.Read(p, MechanismParameterScope.ChunkSize - MechanismParameterScope.Alignment), b => Assert.Equal(0, b));
+    }
+
+    // A request larger than a chunk gets a block of exactly its size, and the chunk carries on.
+    [Fact]
+    public void LargeRequest_GetsABlockOfItsOwn()
+    {
+        int before = UnmanagedMemory.OutstandingAllocationCount;
+        int size = MechanismParameterScope.ChunkSize + 1;
+
+        using (var scope = new MechanismParameterScope())
+        {
+            IntPtr small = scope.Allocate(16);
+            IntPtr large = scope.Allocate(size);
+            IntPtr after = scope.Allocate(16);
+
+            Assert.True(LiveAllocations.TryFindAllocation(large, out IntPtr start, out int length));
+            Assert.Equal((large, size), (start, length));
+            Assert.Equal(small + 16, after);
+            Assert.Equal(before + 2, UnmanagedMemory.OutstandingAllocationCount);
+        }
+
+        Assert.Equal(before, UnmanagedMemory.OutstandingAllocationCount);
+    }
+
+    // What does not fit in the rest of the chunk starts another; both are released.
+    [Fact]
+    public void FullChunk_StartsAnother()
+    {
+        int before = UnmanagedMemory.OutstandingAllocationCount;
+
+        using (var scope = new MechanismParameterScope())
+        {
+            IntPtr first = scope.Allocate(MechanismParameterScope.ChunkSize - MechanismParameterScope.Alignment);
+            IntPtr second = scope.Allocate(MechanismParameterScope.Alignment + 1);
+
+            Assert.True(LiveAllocations.TryFindAllocation(first, out IntPtr firstChunk, out _));
+            Assert.True(LiveAllocations.TryFindAllocation(second, out IntPtr secondChunk, out _));
+            Assert.NotEqual(firstChunk, secondChunk);
+            Assert.Equal(before + 2, UnmanagedMemory.OutstandingAllocationCount);
+        }
+
+        Assert.Equal(before, UnmanagedMemory.OutstandingAllocationCount);
+    }
+
+    // UnmanagedMemory.Free zeroizes a block by its tracked size, so the chunk being tracked as a whole
+    // chunk is what zeroizes the padding between carves and the unused tail, not just the bytes written.
+    [Fact]
+    public void Chunk_IsTrackedWhole_SoItIsZeroizedWhole()
+    {
+        using var scope = new MechanismParameterScope();
+
+        IntPtr p = scope.Write([1, 2, 3]);
+
+        Assert.True(LiveAllocations.TryFindAllocation(p, out IntPtr chunk, out int size));
+        Assert.Equal((p, MechanismParameterScope.ChunkSize), (chunk, size));
+    }
+
+    // A carved pointer belongs to the scope: freeing it on its own is refused, and frees nothing.
+    [Fact]
+    public void CarvedPointer_FreedOnItsOwn_IsRefused()
+    {
+        using var scope = new MechanismParameterScope();
+        scope.Write([1]);
+        IntPtr carved = scope.Write([2]);
+
+        Assert.Throws<InvalidOperationException>(() => UnmanagedMemory.Free(ref carved));
+        Assert.Equal(2, UnmanagedMemory.Read(carved, 1)[0]);
+    }
+
+    // The bounds checks see each carve as a block of its stated size, so an overrun into the next carve,
+    // inside the same chunk, is still caught; and a carve is forgotten when its scope is disposed.
+    [Fact]
+    public void Carves_AreSeenByTheBoundsChecks_AsBlocksOfTheirOwn()
+    {
+        IntPtr iv;
+        using (var scope = new MechanismParameterScope())
+        {
+            iv = scope.Write(new byte[13]);
+            IntPtr aad = scope.Write(new byte[5]);
+
+            Assert.True(LiveAllocations.TryFind(iv, out IntPtr start, out int size));
+            Assert.Equal((iv, 13), (start, size));
+            Assert.True(LiveAllocations.TryFind(aad, out start, out size));
+            Assert.Equal((aad, 5), (start, size));
+        }
+
+        Assert.False(LiveAllocations.TryFind(iv, out IntPtr freed, out _) && freed == iv);
+    }
 }
