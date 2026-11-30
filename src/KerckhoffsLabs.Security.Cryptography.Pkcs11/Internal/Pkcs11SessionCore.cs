@@ -259,10 +259,10 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         private readonly ulong _number;
         private readonly int _depth;
         private readonly int _thread;
-        private readonly LeaseKind _kind;
+        private readonly LeaseParts _kind;
 
         internal ExclusiveLease(LockState state, Pkcs11SessionHandle? handle, TokenLoginRecord.OperationTicket operation,
-            ulong number, int depth, LeaseKind kind)
+            ulong number, int depth, LeaseParts kind)
         {
             _state = state;
             _handle = handle;
@@ -289,7 +289,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             }
 
             state.HeldLeases = _depth - 1;
-            Undo(state, _kind | LeaseKind.LockTaken, _handle, in _operation);
+            Undo(state, _kind | LeaseParts.LockTaken, _handle, in _operation);
         }
 
         // Not the innermost lease this thread holds: a copy given back already does nothing; a lease given back on
@@ -305,7 +305,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
 
     /// <summary>What a lease took, beyond the lock's state itself: what its release undoes.</summary>
     [Flags]
-    internal enum LeaseKind : byte
+    internal enum LeaseParts : byte
     {
         None = 0,
 
@@ -327,9 +327,9 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     // before it threw: giving the gate back may send a deferred logout, and a logger that throws there must not leave the
     // lock held or the handle referenced. The gate's ticket is released explicitly, at its place in that order: a using
     // could only give it back last.
-    private static void Undo(LockState state, LeaseKind kind, Pkcs11SessionHandle? handle, in TokenLoginRecord.OperationTicket operation)
+    private static void Undo(LockState state, LeaseParts kind, Pkcs11SessionHandle? handle, in TokenLoginRecord.OperationTicket operation)
     {
-        bool gateFirst = (kind & LeaseKind.GateFirst) != 0;
+        bool gateFirst = (kind & LeaseParts.GateFirst) != 0;
         try
         {
             if (!gateFirst)
@@ -345,16 +345,16 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             {
                 try
                 {
-                    if ((kind & LeaseKind.LockTaken) != 0)
+                    if ((kind & LeaseParts.LockTaken) != 0)
                     {
-                        if ((kind & LeaseKind.ClearsApplicationMark) != 0)
+                        if ((kind & LeaseParts.ClearsApplicationMark) != 0)
                             Volatile.Write(ref state.ApplicationHolder, 0);
                         state.Lock.Exit();
                     }
                 }
                 finally
                 {
-                    if ((kind & LeaseKind.CountsRecordSend) != 0)
+                    if ((kind & LeaseParts.CountsRecordSend) != 0)
                         Interlocked.Decrement(ref state.RecordSends);
                     if (gateFirst)
                         operation.Release();
@@ -367,22 +367,22 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// A lease being taken: what it holds so far, undone as one if a later step throws. Becomes the
     /// <see cref="ExclusiveLease"/> once every step is done (<see cref="Enter"/>).
     /// </summary>
-    private struct PendingLease(LockState state, LeaseKind kind)
+    private struct PendingLease(LockState state, LeaseParts kind)
     {
         public readonly LockState State = state;
-        public LeaseKind Kind = kind;
+        public LeaseParts Kind = kind;
         public Pkcs11SessionHandle? Handle;
         public TokenLoginRecord.OperationTicket Operation;
         public bool HoldsGate;
 
         /// <summary>Records that the caller already holds the lock (a successful <see cref="Lock.TryEnter()"/>).</summary>
-        public void LockTaken() => Kind |= LeaseKind.LockTaken;
+        public void LockTaken() => Kind |= LeaseParts.LockTaken;
 
         /// <summary>Waits for the lock.</summary>
         public void TakeLock()
         {
             State.Lock.Enter();
-            Kind |= LeaseKind.LockTaken;
+            Kind |= LeaseParts.LockTaken;
         }
 
         /// <summary>
@@ -392,7 +392,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         public void MarkApplicationHolder()
         {
             Volatile.Write(ref State.ApplicationHolder, Environment.CurrentManagedThreadId);
-            Kind |= LeaseKind.ClearsApplicationMark;
+            Kind |= LeaseParts.ClearsApplicationMark;
         }
 
         /// <summary>Takes a reference on <paramref name="handle"/>; throws <see cref="ObjectDisposedException"/> if it is already closed.</summary>
@@ -423,7 +423,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
                 Array.Resize(ref State.HeldLease, State.HeldLease.Length * 2);
             State.HeldLease[depth - 1] = number;
             State.HeldLeases = depth;
-            return new ExclusiveLease(State, Handle, Operation, number, depth, Kind & ~LeaseKind.LockTaken);
+            return new ExclusiveLease(State, Handle, Operation, number, depth, Kind & ~LeaseParts.LockTaken);
         }
     }
 
@@ -461,12 +461,12 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             if (!_busyLock.TryEnter())
                 throw ConcurrentAccess(caller);
 
-            var lease = new PendingLease(_lockState, LeaseKind.None);
+            var lease = new PendingLease(_lockState, LeaseParts.None);
             lease.LockTaken();
             return Enter(ref lease, caller);
         }
 
-        var anchorLease = new PendingLease(_lockState, LeaseKind.GateFirst);
+        var anchorLease = new PendingLease(_lockState, LeaseParts.GateFirst);
         try
         {
             anchorLease.EnterOperation(_record);
@@ -512,7 +512,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             return AcquireExclusive(caller);
 
         Interlocked.Increment(ref _recordSends);
-        var lease = new PendingLease(_lockState, LeaseKind.GateFirst | LeaseKind.CountsRecordSend);
+        var lease = new PendingLease(_lockState, LeaseParts.GateFirst | LeaseParts.CountsRecordSend);
         try
         {
             lease.EnterOperation(_record);
@@ -534,7 +534,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// </summary>
     internal bool TryAcquireForRecord(out ExclusiveLease lease, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
-        var pending = new PendingLease(_lockState, _isAnchorSide ? LeaseKind.GateFirst : LeaseKind.None);
+        var pending = new PendingLease(_lockState, _isAnchorSide ? LeaseParts.GateFirst : LeaseParts.None);
         try
         {
             if (_isAnchorSide)
