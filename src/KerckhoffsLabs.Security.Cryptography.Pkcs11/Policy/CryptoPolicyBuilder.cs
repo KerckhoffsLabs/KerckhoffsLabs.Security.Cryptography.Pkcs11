@@ -320,7 +320,7 @@ public sealed class CryptoPolicyBuilder
         BuiltInReference = _builtInReference,
         Documentation = _documentation,
         RefusalSource = _refusalSource,
-        RemovedMechanisms = _removedMechanisms.Count == 0 ? ReadOnlyHashSet<CKM>.Empty : ReadOnlyHashSet.Of(_removedMechanisms),
+        RemovedMechanisms = _removedMechanisms.Count == 0 ? [] : ReadOnlyHashSet.Of(_removedMechanisms),
     });
 
     private static string ValidateName(string name)

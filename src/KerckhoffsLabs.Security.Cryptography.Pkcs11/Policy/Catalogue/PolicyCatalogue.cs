@@ -80,7 +80,7 @@ internal sealed class PolicyCatalogue
     /// Mechanisms <c>CryptoPolicyBuilder.RemoveMechanism</c> removed from the allow-list, denied as removed
     /// ("This policy removed it from its allow-list.") unless <see cref="RefusalSource"/> documents them.
     /// </summary>
-    public ReadOnlyHashSet<CKM> RemovedMechanisms { get; init; } = ReadOnlyHashSet<CKM>.Empty;
+    public ReadOnlyHashSet<CKM> RemovedMechanisms { get; init; } = [];
 
     private PolicyRefusals? _refusals;
 
