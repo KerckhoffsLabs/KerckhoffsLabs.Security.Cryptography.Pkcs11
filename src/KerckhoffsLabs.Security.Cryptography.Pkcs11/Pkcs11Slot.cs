@@ -5,7 +5,6 @@ using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11;
 
@@ -38,7 +37,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
     /// <see cref="Pkcs11Library"/>), or <see langword="null"/> when the library was given none and
     /// nothing logs. Handed down to every <c>Pkcs11SessionCore</c> this slot opens.
     /// </summary>
-    private readonly ILoggerFactory? _loggerFactory;
+    private readonly Pkcs11Loggers _loggers;
 
     /// <summary>
     /// The library this slot was listed by: what its sessions and logins come through.
@@ -65,23 +64,32 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
     /// </summary>
     /// <param name="library">The library the slot is listed by.</param>
     /// <param name="slotId">PKCS#11 handle of slot</param>
-    /// <param name="loggerFactory">
-    /// Logger factory inherited from the owning <see cref="Pkcs11Library"/>; <see langword="null"/>
-    /// for no logging.
+    /// <param name="loggers">
+    /// The category loggers of the owning <see cref="Pkcs11Library"/>, or <see cref="Pkcs11Loggers.None"/> for no logging.
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="library"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="library"/> or <paramref name="loggers"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException"><paramref name="library"/> is disposed.</exception>
-    internal Pkcs11Slot(Pkcs11Library library, ulong slotId, ILoggerFactory? loggerFactory = null)
+    internal Pkcs11Slot(Pkcs11Library library, ulong slotId, Pkcs11Loggers loggers)
     {
         ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(loggers);
 
-        _loggerFactory = loggerFactory;
-        _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<Pkcs11Slot>();
+        _loggers = loggers;
+        _logger = loggers.Slot;
         Log.SlotTrace(_logger, slotId, "ctor");
 
         _library = library;
         _pkcs11Library = library.LowLevelLibrary ?? throw new ObjectDisposedException(nameof(Pkcs11Library));
         _slotId = (NativeCULong)(slotId);
+    }
+
+    /// <summary>A slot whose loggers come from <paramref name="loggerFactory"/>: for tests, which have no library options.</summary>
+    /// <param name="library">The library the slot is listed by.</param>
+    /// <param name="slotId">PKCS#11 handle of slot</param>
+    /// <param name="loggerFactory">The factory, or <see langword="null"/> for no logging.</param>
+    internal Pkcs11Slot(Pkcs11Library library, ulong slotId, ILoggerFactory? loggerFactory = null)
+        : this(library, slotId, Pkcs11Loggers.For(loggerFactory))
+    {
     }
 
     // The token a lookup selected this slot by (GetSlotByUri, GetSlotByTokenSerial, ...), or null: a login checks the
@@ -93,7 +101,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
     /// slot still holds that token (label, serial number, manufacturer, model) before sending the PIN.
     /// </summary>
     internal Pkcs11Slot SelectedBy(TokenInfo token)
-        => new(_library, (ulong)_slotId, _loggerFactory) { _selectedToken = token, _selectedBy = token };
+        => new(_library, (ulong)_slotId, _loggers) { _selectedToken = token, _selectedBy = token };
 
     // The token the lookup found, as it found it: what equality compares (_selectedToken may be read again later).
     private TokenInfo? _selectedBy;
@@ -935,7 +943,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
                 policy.Name);
 
             LowLevelPkcs11Library calls = anchor ? _pkcs11Library.ForSessionOutlivingItsLoad() : _pkcs11Library;
-            return new Pkcs11SessionCore(calls, _slotId, sessionHandle, _loggerFactory, policy);
+            return new Pkcs11SessionCore(calls, _slotId, sessionHandle, _loggers, policy);
         }
         catch
         {

@@ -2,7 +2,6 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 
 using static KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal.Pkcs11Operations;
@@ -813,13 +812,22 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// handle is disposed and the session closed, so it can never be left open with no owner.
     /// </summary>
     internal Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle, ILoggerFactory? loggerFactory = null, ICryptoPolicy? policy = null)
-        : this(pkcs11Library, slotId, sessionHandle, loggerFactory, policy, lockState: null, loan: null)
+        : this(pkcs11Library, slotId, sessionHandle, Pkcs11Loggers.For(loggerFactory), policy, lockState: null, loan: null)
+    {
+    }
+
+    /// <summary>
+    /// Takes ownership of an open session's <paramref name="sessionHandle"/>, logging to the library's
+    /// <paramref name="loggers"/>: if construction throws, the handle is disposed and the session closed.
+    /// </summary>
+    internal Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle, Pkcs11Loggers loggers, ICryptoPolicy? policy)
+        : this(pkcs11Library, slotId, sessionHandle, loggers, policy, lockState: null, loan: null)
     {
     }
 
     // Owns the handle unless loan is set (a borrower), and then shares lockState, the anchor's.
     private Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle,
-        ILoggerFactory? loggerFactory, ICryptoPolicy? policy, LockState? lockState, AnchorLoan? loan)
+        Pkcs11Loggers loggers, ICryptoPolicy? policy, LockState? lockState, AnchorLoan? loan)
     {
         ArgumentNullException.ThrowIfNull(sessionHandle);
         _sessionHandle = sessionHandle;
@@ -839,8 +847,9 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
                 throw new ArgumentException("Invalid handle specified", nameof(sessionHandle));
             ArgumentNullException.ThrowIfNull(pkcs11Library);
 
-            // Both run consumer code (the factory, the logger), which may throw.
-            _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<Pkcs11SessionCore>();
+            // Both may run consumer code (the factory, on the library's first session; the logger), which may throw.
+            ArgumentNullException.ThrowIfNull(loggers);
+            _logger = loggers.Session;
             Log.SessionTrace(_logger, (ulong)sessionHandle.SessionId, "ctor");
 
             _basePolicy = policy ?? CryptoPolicy.Recommended;

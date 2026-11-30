@@ -269,7 +269,7 @@ internal sealed partial class TokenLoginRecord
         Pkcs11SessionCore session;
         try
         {
-            session = new Pkcs11Slot(via, (ulong)_slotId, loggerFactory: null)
+            session = new Pkcs11Slot(via, (ulong)_slotId, Pkcs11Loggers.None)
                 .OpenSessionCore(readWrite: leftBehind == TokenUser.SecurityOfficer, anchor: via.IsDisposingOrDisposed);
         }
         catch (Pkcs11Exception)

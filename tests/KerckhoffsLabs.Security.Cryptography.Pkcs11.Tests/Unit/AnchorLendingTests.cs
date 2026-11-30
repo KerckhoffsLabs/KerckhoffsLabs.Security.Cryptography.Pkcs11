@@ -616,7 +616,7 @@ public sealed class AnchorLendingTests : IDisposable
         using Pkcs11Session lent = login.OpenSession();
         var loan = new AnchorLoan(lent.Core, _library, Record.Generation, lent.Core.SessionId);
 
-        var ex = Assert.Throws<ArgumentException>(() => Pkcs11SessionCore.Borrow(lent.Core, loan, loggerFactory: null, policy: null));
+        var ex = Assert.Throws<ArgumentException>(() => Pkcs11SessionCore.Borrow(lent.Core, loan, Pkcs11Loggers.None, policy: null));
 
         Assert.Equal("anchor", ex.ParamName);
         Assert.Same(lent.Core, Assert.IsType<AnchorLoan>(Record.Loan).Borrower);
@@ -635,7 +635,7 @@ public sealed class AnchorLendingTests : IDisposable
         Assert.False(Record.IsLoggedIn);
         var loan = new AnchorLoan(anchor, _library, generation, sessionId);
 
-        var ex = Assert.Throws<ObjectDisposedException>(() => Pkcs11SessionCore.Borrow(anchor, loan, loggerFactory: null, policy: null));
+        var ex = Assert.Throws<ObjectDisposedException>(() => Pkcs11SessionCore.Borrow(anchor, loan, Pkcs11Loggers.None, policy: null));
 
         Assert.Equal(nameof(Pkcs11Login), ex.ObjectName);
         Assert.Contains("login has ended", ex.Message, StringComparison.Ordinal);

@@ -18,12 +18,12 @@ internal sealed partial class TokenLoginRecord
     /// <param name="owner">The library the session comes through; its disposal reclaims the loan.</param>
     /// <param name="access">The access asked for: a read/write anchor serves either, a read-only one only <see cref="SessionAccess.ReadOnly"/>.</param>
     /// <param name="policy">The borrower's policy; <see langword="null"/> means <see cref="CryptoPolicy.Recommended"/>.</param>
-    /// <param name="loggerFactory">The borrower's logger factory.</param>
+    /// <param name="loggers">The borrower's category loggers, the library's.</param>
     /// <param name="refusal">Why the anchor was not lent, for the <c>CKR_SESSION_COUNT</c> the caller throws.</param>
     /// <exception cref="Pkcs11LoginEndedException"><paramref name="hold"/> is released or its login ended.</exception>
     /// <exception cref="ObjectDisposedException"><paramref name="owner"/> is being disposed.</exception>
     internal Pkcs11SessionCore? TryLend(LoginHold hold, Pkcs11Library owner, SessionAccess access, ICryptoPolicy? policy,
-        ILoggerFactory? loggerFactory, out string? refusal)
+        Pkcs11Loggers loggers, out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(hold);
         ArgumentNullException.ThrowIfNull(owner);
@@ -39,14 +39,14 @@ internal sealed partial class TokenLoginRecord
             generation = _generation;
         }
 
-        // Built outside the lock: it runs the caller's logger factory. Another thread may lend the anchor, or the
+        // Built outside the lock: it may run the caller's logger factory. Another thread may lend the anchor, or the
         // login end, meanwhile; checked again below before the loan is recorded.
         AnchorLoan loan;
         Pkcs11SessionCore borrower;
         try
         {
             loan = new AnchorLoan(anchor, owner, generation, anchor.SessionId);
-            borrower = Pkcs11SessionCore.Borrow(anchor, loan, loggerFactory, policy);
+            borrower = Pkcs11SessionCore.Borrow(anchor, loan, loggers, policy);
         }
         catch (ObjectDisposedException) when (!IsCurrent(generation))
         {

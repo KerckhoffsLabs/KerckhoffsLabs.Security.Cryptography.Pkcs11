@@ -2,6 +2,7 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Infrastructure;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using Microsoft.Extensions.Logging;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Benchmarks;
 
@@ -27,6 +28,9 @@ public abstract unsafe class SessionBenchmarks
 {
     protected abstract Backend Backend { get; }
 
+    /// <summary>The library's logger factory; none by default, so the rows measure the library without logging.</summary>
+    protected virtual ILoggerFactory? LoggerFactory => null;
+
     private BenchFixture _f = null!;
     private SecurePin _pin = null!;
     private byte[] _pinBytes = null!;
@@ -36,7 +40,7 @@ public abstract unsafe class SessionBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _f = BenchFixture.Open(Backend, openSessions: false);
+        _f = BenchFixture.Open(Backend, openSessions: false, loggerFactory: LoggerFactory);
         _pin = new SecurePin(BenchEnvironment.Pin);
         byte[] pin = BenchEnvironment.PinBytes;
         _pinBytes = Pinned.Bytes(pin.Length);
@@ -90,6 +94,19 @@ public abstract unsafe class SessionBenchmarks
 public class Noop_Session : SessionBenchmarks
 {
     protected override Backend Backend => Backend.Noop;
+}
+
+/// <summary>
+/// <see cref="Noop_Session"/> with a real <c>LoggerFactory</c> and no providers: what asking the factory for loggers
+/// costs an open (its lock, a <c>Logger&lt;T&gt;</c> and its category), with nothing written.
+/// </summary>
+public class Noop_SessionWithLoggerFactory : SessionBenchmarks
+{
+    private static readonly ILoggerFactory Factory = Microsoft.Extensions.Logging.LoggerFactory.Create(_ => { });
+
+    protected override Backend Backend => Backend.Noop;
+
+    protected override ILoggerFactory? LoggerFactory => Factory;
 }
 
 [MediumRunJob]

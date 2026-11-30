@@ -1,7 +1,6 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 using static KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal.Pkcs11Operations;
 
@@ -112,10 +111,10 @@ internal sealed partial class TokenLoginRecord
         ArgumentNullException.ThrowIfNull(owner);
         string method = LoginMethodOf(username);
 
-        // Both made before anything changes: they run the caller's logger factory, and a throw then leaves nothing
-        // half done.
-        ILoggerFactory? loggerFactory = owner.LoggerFactory;
-        ILogger logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<TokenLoginRecord>();
+        // Taken before anything changes: the library's first login runs the caller's logger factory, and a throw then
+        // leaves nothing half done.
+        Pkcs11Loggers loggers = owner.Loggers;
+        ILogger logger = loggers.Login;
 
         // The operations a first login waits for: those in flight when it first found it had to log in (null when none
         // was, or once they ended).
@@ -181,7 +180,7 @@ internal sealed partial class TokenLoginRecord
                     continue;
                 }
 
-                return FirstLogin(owner, user, PinToSend(shareHeld, fetched, pin), username, loggerFactory, logger, expectedToken);
+                return FirstLogin(owner, user, PinToSend(shareHeld, fetched, pin), username, loggers, logger, expectedToken);
             }
             finally
             {
@@ -194,7 +193,7 @@ internal sealed partial class TokenLoginRecord
     // identity. A token that cannot be read is not sent the PIN: it could not be checked against the token's refusals,
     // nor a refusal remembered (Pkcs11Exception from C_GetTokenInfo).
     private PinScope LoginPinScope(Pkcs11Library owner, TokenUser user, string? username)
-        => PinScopeOf(RefusedPins.TokenIdentity(new Pkcs11Slot(owner, (ulong)_slotId, loggerFactory: null).GetTokenInfo()),
+        => PinScopeOf(RefusedPins.TokenIdentity(new Pkcs11Slot(owner, (ulong)_slotId, Pkcs11Loggers.None).GetTokenInfo()),
             user, username);
 
     // The scope of the PIN of user (and username) on the token identity names.
@@ -387,14 +386,14 @@ internal sealed partial class TokenLoginRecord
     // Under the transition semaphore, with no login held: opens the anchor, checks the token is the one selected, sends
     // the login on it, and records it.
     private LoginHold FirstLogin(Pkcs11Library owner, TokenUser user, SecurePin? pin, string? username,
-        ILoggerFactory? loggerFactory, ILogger logger, TokenInfo? expectedToken)
+        Pkcs11Loggers loggers, ILogger logger, TokenInfo? expectedToken)
     {
         string method = username is null ? OpLogin : OpLoginUser;
         ThrowIfReadOnlySessionBlocksSo(user, method);
 
         // Closed on every way out of this scope but one: the record keeps it once the login is recorded. Closing
         // the only session this record opened also leaves the token public again.
-        using var anchor = new Owned<Pkcs11SessionCore>(OpenAnchor(owner, user, loggerFactory));
+        using var anchor = new Owned<Pkcs11SessionCore>(OpenAnchor(owner, user, loggers));
         ThrowIfAnotherToken(owner, expectedToken, method);
 
         // A PIN the token refused before for this login is not sent again, and one it refuses now is remembered
@@ -561,7 +560,7 @@ internal sealed partial class TokenLoginRecord
     {
         if (expected is null)
             return;
-        TokenInfo now = new Pkcs11Slot(owner, (ulong)_slotId, loggerFactory: null).GetTokenInfo();
+        TokenInfo now = new Pkcs11Slot(owner, (ulong)_slotId, Pkcs11Loggers.None).GetTokenInfo();
         if (!IsSameToken(now, expected))
             throw AnotherToken((ulong)_slotId, method);
     }
@@ -694,11 +693,11 @@ internal sealed partial class TokenLoginRecord
     // read/write session left for this application; an SO anchor does not, as the SO has only read/write sessions
     // (PKCS#11 v3.2 C_OpenSession, CKR_SESSION_READ_WRITE_SO_EXISTS). CKR_SESSION_COUNT from the last attempt keeps
     // its code, with a message that says what holds the token's sessions.
-    private Pkcs11SessionCore OpenAnchor(Pkcs11Library owner, TokenUser user, ILoggerFactory? loggerFactory)
+    private Pkcs11SessionCore OpenAnchor(Pkcs11Library owner, TokenUser user, Pkcs11Loggers loggers)
     {
         // Throws ObjectDisposedException for a disposed owner. The anchor survives that owner's disposal
         // (it is shared by every load of the module), so it calls through a view that outlives the load.
-        var slot = new Pkcs11Slot(owner, (ulong)_slotId, loggerFactory);
+        var slot = new Pkcs11Slot(owner, (ulong)_slotId, loggers);
         try
         {
             try
