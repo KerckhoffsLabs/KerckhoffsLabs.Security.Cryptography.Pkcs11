@@ -286,7 +286,7 @@ internal sealed partial class Pkcs11SessionCore
     private void ReadLengthsThenValues(ObjectHandle objectHandle, ReadOnlySpan<CKA> attributes, Span<CK_ATTRIBUTE> template,
         Span<IntPtr> allocatedAt, Span<NativeCULong> allocatedLen, List<IntPtr> allocatedBlocks)
     {
-        for (int attempt = 1; ; attempt++)
+        for (int attempt = 1; attempt <= AttributeReadAttempts; attempt++)
         {
             ReadAttributeValues(objectHandle, template);
             AllocateValueBuffers(template, allocatedAt, allocatedLen, allocatedBlocks);

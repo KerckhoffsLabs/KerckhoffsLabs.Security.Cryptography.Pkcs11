@@ -78,7 +78,9 @@ public sealed class AttributeGrowthRetryTests
     {
         using var fake = new ChangingLabelFake("a"u8.ToArray(), new()
         {
-            [1] = "ab"u8.ToArray(), [3] = "abc"u8.ToArray(), [5] = "abcd"u8.ToArray(),
+            [1] = "ab"u8.ToArray(),
+            [3] = "abc"u8.ToArray(),
+            [5] = "abcd"u8.ToArray(),
         });
 
         var ex = Assert.ThrowsAny<Pkcs11Exception>(() => ReadLabel(fake));
