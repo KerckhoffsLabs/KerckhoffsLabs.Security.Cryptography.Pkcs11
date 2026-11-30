@@ -7,9 +7,9 @@ using Microsoft.Extensions.Logging;
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
 
 /// <summary>
-/// The session <c>C_OpenSession</c> returns is owned before any consumer code (a logger, a logger
-/// factory) runs. If that code throws, the session is closed rather than left open with nothing to
-/// close it, which on a token with a small session limit is a denial of service.
+/// The session <c>C_OpenSession</c> returns is owned before any consumer code (a logger) runs. If
+/// that code throws, the session is closed rather than left open with nothing to close it, which on a
+/// token with a small session limit is a denial of service.
 /// </summary>
 [Collection(FakeModuleCollection.Name)]
 public sealed class OpenSessionOwnershipTests
@@ -20,18 +20,7 @@ public sealed class OpenSessionOwnershipTests
     public void LoggerThrowsOnTheOpenedLine_TheSessionIsClosed()
     {
         using var fake = new SessionFake();
-        var slot = new Pkcs11Slot(fake.Library, SlotId, new ThrowingLoggerFactory(throwOnLog: "Opened"));
-
-        Assert.Throws<LoggerFault>(() => slot.OpenSessionCore());
-
-        Assert.Equal([(NativeCULong)7UL], fake.Closed);
-    }
-
-    [Fact]
-    public void LoggerFactoryThrowsForTheSession_TheSessionIsClosed()
-    {
-        using var fake = new SessionFake();
-        var slot = new Pkcs11Slot(fake.Library, SlotId, new ThrowingLoggerFactory(throwOnCategory: typeof(Pkcs11SessionCore).FullName));
+        var slot = new Pkcs11Slot(fake.Library, SlotId, new ThrowingLogger(throwOnLog: "Opened"));
 
         Assert.Throws<LoggerFault>(() => slot.OpenSessionCore());
 
@@ -79,22 +68,17 @@ public sealed class OpenSessionOwnershipTests
 
     private sealed class LoggerFault : Exception;
 
-    /// <summary>Throws from <c>CreateLogger</c> for one category, or from <c>Log</c> for a message prefix.</summary>
-    private sealed class ThrowingLoggerFactory(string? throwOnCategory = null, string? throwOnLog = null) : ILoggerFactory, ILogger
+    /// <summary>Throws from <c>Log</c> for a message prefix.</summary>
+    private sealed class ThrowingLogger(string throwOnLog) : ILogger
     {
-        public ILogger CreateLogger(string categoryName)
-            => categoryName == throwOnCategory ? throw new LoggerFault() : this;
-
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (throwOnLog is not null && formatter(state, exception).StartsWith(throwOnLog, StringComparison.Ordinal))
+            if (formatter(state, exception).StartsWith(throwOnLog, StringComparison.Ordinal))
                 throw new LoggerFault();
         }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public void AddProvider(ILoggerProvider provider) { }
-        public void Dispose() { }
     }
 }

@@ -7,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11;
 
@@ -24,15 +25,13 @@ public sealed class Pkcs11Library : IDisposable
 {
     private bool _disposed;
 
-    private readonly ILogger _logger;
-
     /// <summary>
-    /// The category loggers from the factory this instance was constructed with, each created once; every
-    /// <see cref="Pkcs11Slot"/>, <c>Pkcs11SessionCore</c> and login this library produces takes its logger from here,
-    /// so a whole library/slot/session chain shares one logging setup, configured per instance — there is no
-    /// process-wide logging state.
+    /// The library's one logger, in the <see cref="LogCategory"/> category, created once from the factory this
+    /// instance was constructed with. Every <see cref="Pkcs11Slot"/>, <c>Pkcs11SessionCore</c> and login this library
+    /// produces logs to it, so a whole library/slot/session chain shares one logging setup, configured per instance —
+    /// there is no process-wide logging state.
     /// </summary>
-    private readonly Pkcs11Loggers _loggers;
+    private readonly ILogger _logger;
 
     private readonly string? _libraryPath;
 
@@ -93,8 +92,20 @@ public sealed class Pkcs11Library : IDisposable
     /// </summary>
     internal void BeginDisposingForTest() => Volatile.Write(ref _disposing, 1);
 
-    /// <summary>The category loggers from <see cref="Pkcs11LibraryOptions.LoggerFactory"/>, for what this library opens.</summary>
-    internal Pkcs11Loggers Loggers => _loggers;
+    /// <summary>
+    /// The category everything this library logs is written under: one stable name, not the internal type that
+    /// happens to log, so a filter set on it survives refactoring.
+    /// </summary>
+    internal const string LogCategory = "KerckhoffsLabs.Security.Cryptography.Pkcs11";
+
+    /// <summary>The library's logger, from <see cref="Pkcs11LibraryOptions.LoggerFactory"/>, for what this library opens.</summary>
+    internal ILogger Logger => _logger;
+
+    /// <summary>The <see cref="LogCategory"/> logger from <paramref name="loggerFactory"/>; <see cref="NullLogger.Instance"/> for none.</summary>
+    /// <param name="loggerFactory">The factory, or <see langword="null"/> for no logging.</param>
+    /// <returns>The logger.</returns>
+    internal static ILogger LoggerFrom(ILoggerFactory? loggerFactory)
+        => loggerFactory?.CreateLogger(LogCategory) ?? NullLogger.Instance;
 
     /// <summary>
     /// Cached per-token quirk for ML-KEM decapsulation: whether the shared-secret template must
@@ -234,13 +245,13 @@ public sealed class Pkcs11Library : IDisposable
 
     private Pkcs11Library(string libraryPath, Func<ILogger, LowLevelPkcs11Library> load, Pkcs11LibraryOptions? options)
     {
-        _loggers = Pkcs11Loggers.For(options?.LoggerFactory);
         CurveCatalog = options?.CurveCatalog ?? Pkcs11CurveCatalog.Default;
         RefusedPinLifetime = options?.RefusedPinLifetime;
         Policy = options?.Policy ?? CryptoPolicy.Recommended;
         // Before anything is loaded, so a refused policy leaves nothing to release.
         KeyStrengthInspection.ThrowIfJudgedWithoutInspecting(Policy, nameof(options));
-        _logger = _loggers.Library;
+        // Runs the caller's factory, which may throw: before anything is loaded, so that leaves nothing to release.
+        _logger = LoggerFrom(options?.LoggerFactory);
         Log.LibraryTrace(_logger, libraryPath, "ctor");
 
         _libraryPath = libraryPath;
@@ -459,7 +470,7 @@ public sealed class Pkcs11Library : IDisposable
 
         List<Pkcs11Slot> list = [];
         foreach (NativeCULong slot in slotList)
-            list.Add(new Pkcs11Slot(this, (ulong)slot, _loggers));
+            list.Add(new Pkcs11Slot(this, (ulong)slot, _logger));
 
         return list;
     }
@@ -638,7 +649,7 @@ public sealed class Pkcs11Library : IDisposable
         return Core(SlotEvents.WaitAsync(cancellationToken));
 
         async Task<Pkcs11Slot> Core(Task<ulong> wait)
-            => new(this, await wait.ConfigureAwait(false), _loggers);
+            => new(this, await wait.ConfigureAwait(false), _logger);
     }
 
     /// <summary>
@@ -679,7 +690,7 @@ public sealed class Pkcs11Library : IDisposable
             slot = null;
             return false;
         }
-        slot = new Pkcs11Slot(this, slotId, _loggers);
+        slot = new Pkcs11Slot(this, slotId, _logger);
         return true;
     }
 

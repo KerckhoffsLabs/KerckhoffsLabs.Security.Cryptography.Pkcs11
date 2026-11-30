@@ -97,8 +97,8 @@ public class Noop_Session : SessionBenchmarks
 }
 
 /// <summary>
-/// <see cref="Noop_Session"/> with a real <c>LoggerFactory</c> and no providers: what asking the factory for loggers
-/// costs an open (its lock, a <c>Logger&lt;T&gt;</c> and its category), with nothing written.
+/// <see cref="Noop_Session"/> with a real <c>LoggerFactory</c> and no providers: what logging through a factory costs
+/// an open, with nothing written. The library asks the factory once, when it is built, so an open should not ask again.
 /// </summary>
 public class Noop_SessionWithLoggerFactory : SessionBenchmarks
 {

@@ -1,22 +1,23 @@
 using System.Collections.Concurrent;
-using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
 
-// A library asks its logger factory for each category once, the first time it is used, whatever it then opens: slots,
-// sessions, logins and the sessions a login lends. The categories stay the type names they always were.
+// A library asks its logger factory for one logger, once, when it is constructed, whatever it then opens: slots,
+// sessions, logins and the sessions a login lends all log to it, under one category.
 [Collection(FakeModuleCollection.Name)]
-public sealed class LoggersOncePerLibraryTests : IDisposable
+public sealed class OneLoggerPerLibraryTests : IDisposable
 {
+    private const string Category = "KerckhoffsLabs.Security.Cryptography.Pkcs11";
+
     private readonly CountingLoggerFactory _factory = new();
     private readonly LoginTokenModule _module = new();
     private readonly Pkcs11Library _library;
     private readonly SecurePin _pin;
 
-    public LoggersOncePerLibraryTests()
+    public OneLoggerPerLibraryTests()
     {
         _library = _module.Load(new Pkcs11LibraryOptions { LoggerFactory = _factory });
         _pin = new SecurePin(_module.ExpectedPin);
@@ -30,7 +31,7 @@ public sealed class LoggersOncePerLibraryTests : IDisposable
     }
 
     [Fact]
-    public void SlotsSessionsAndLogins_AskTheFactoryOncePerCategory()
+    public void SlotsSessionsAndLogins_AskTheFactoryOnce_ForTheLibrarysCategory()
     {
         for (int i = 0; i < 3; i++)
         {
@@ -40,48 +41,40 @@ public sealed class LoggersOncePerLibraryTests : IDisposable
             using (login.OpenSession(SessionAccess.ReadOnly)) { }
         }
 
-        Assert.Equal(1, _factory.Created[typeof(Pkcs11Library).FullName!]);
-        Assert.Equal(1, _factory.Created[typeof(Pkcs11Slot).FullName!]);
-        Assert.Equal(1, _factory.Created[typeof(Pkcs11SessionCore).FullName!]);
-        Assert.Equal(1, _factory.Created[typeof(TokenLoginRecord).FullName!]);
-        Assert.Equal(4, _factory.Created.Count);
+        Assert.Equal(Category, Assert.Single(_factory.Created).Key);
+        Assert.Equal(1, _factory.Created[Category]);
     }
 
     [Fact]
-    public void TwoLibraries_HaveTheirOwnLoggers()
+    public void TwoLibraries_HaveTheirOwnLogger()
     {
         var other = new CountingLoggerFactory();
         using Pkcs11Library library = _module.Load(new Pkcs11LibraryOptions { LoggerFactory = other });
 
         using (Assert.Single(library.GetSlotList()).OpenSession(SessionAccess.ReadOnly)) { }
 
-        Assert.Equal(1, other.Created[typeof(Pkcs11SessionCore).FullName!]);
-        Assert.False(_factory.Created.ContainsKey(typeof(Pkcs11SessionCore).FullName!));
+        Assert.Equal(1, other.Created[Category]);
+        Assert.Equal(1, _factory.Created[Category]);
     }
 
     [Fact]
-    public void WithoutAFactory_EveryCategoryIsTheNullLogger()
+    public void WithoutAFactory_TheLoggerIsTheNullLogger()
     {
-        Pkcs11Loggers none = Pkcs11Loggers.For(null);
+        using Pkcs11Library library = _module.Load(new Pkcs11LibraryOptions());
 
-        Assert.Same(Pkcs11Loggers.None, none);
-        Assert.Same(NullLogger.Instance, none.Library);
-        Assert.Same(NullLogger.Instance, none.Slot);
-        Assert.Same(NullLogger.Instance, none.Session);
-        Assert.Same(NullLogger.Instance, none.Login);
+        Assert.Same(NullLogger.Instance, library.Logger);
     }
 
-    // A factory that throws keeps nothing: the next use asks again, so a fault the factory recovers from is not cached.
+    // The factory runs before the module is loaded: its throw leaves nothing to release, and the next load succeeds.
     [Fact]
-    public void AFactoryThatThrows_IsAskedAgainNextTime()
+    public void AFactoryThatThrows_FailsTheLibrarysConstructor()
     {
         var flaky = new CountingLoggerFactory { ThrowTimes = 1 };
-        var loggers = new Pkcs11Loggers(flaky);
 
-        Assert.Throws<InvalidOperationException>(() => loggers.Session);
-        ILogger logger = loggers.Session;
+        Assert.Throws<InvalidOperationException>(() => _module.Load(new Pkcs11LibraryOptions { LoggerFactory = flaky }));
+        using Pkcs11Library library = _module.Load(new Pkcs11LibraryOptions { LoggerFactory = flaky });
 
-        Assert.Same(logger, loggers.Session);
+        using (Assert.Single(library.GetSlotList()).OpenSession(SessionAccess.ReadOnly)) { }
         Assert.Equal(2, flaky.Asked);
     }
 

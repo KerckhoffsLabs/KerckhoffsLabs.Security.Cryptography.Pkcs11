@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 
@@ -269,7 +270,7 @@ internal sealed partial class TokenLoginRecord
         Pkcs11SessionCore session;
         try
         {
-            session = new Pkcs11Slot(via, (ulong)_slotId, Pkcs11Loggers.None)
+            session = new Pkcs11Slot(via, (ulong)_slotId, NullLogger.Instance)
                 .OpenSessionCore(readWrite: leftBehind == TokenUser.SecurityOfficer, anchor: via.IsDisposingOrDisposed);
         }
         catch (Pkcs11Exception)

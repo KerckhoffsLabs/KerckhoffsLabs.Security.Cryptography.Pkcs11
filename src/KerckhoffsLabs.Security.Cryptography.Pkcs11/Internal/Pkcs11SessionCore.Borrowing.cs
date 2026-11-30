@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 
@@ -60,7 +61,7 @@ internal sealed partial class Pkcs11SessionCore
     /// and caches of its own. It never disposes the handle, not even when it fails to be built.
     /// </summary>
     /// <exception cref="ObjectDisposedException"><paramref name="anchor"/> is closed.</exception>
-    internal static Pkcs11SessionCore Borrow(Pkcs11SessionCore anchor, AnchorLoan loan, Pkcs11Loggers loggers, ICryptoPolicy? policy)
+    internal static Pkcs11SessionCore Borrow(Pkcs11SessionCore anchor, AnchorLoan loan, ILogger logger, ICryptoPolicy? policy)
     {
         ArgumentNullException.ThrowIfNull(anchor);
         ArgumentNullException.ThrowIfNull(loan);
@@ -69,7 +70,7 @@ internal sealed partial class Pkcs11SessionCore
         Pkcs11SessionHandle handle = anchor._sessionHandle;
         if (handle is null || handle.IsClosed)
             throw new ObjectDisposedException(nameof(Pkcs11Login), "This login has ended, which closed its own session. Log in again.");
-        return new Pkcs11SessionCore(anchor._pkcs11Library, anchor._slotId, handle, loggers, policy, anchor._lockState, loan);
+        return new Pkcs11SessionCore(anchor._pkcs11Library, anchor._slotId, handle, logger, policy, anchor._lockState, loan);
     }
 
     /// <summary>
