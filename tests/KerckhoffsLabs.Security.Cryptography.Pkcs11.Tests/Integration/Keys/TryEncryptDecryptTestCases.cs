@@ -74,7 +74,9 @@ internal static class TryEncryptDecryptTestCases
 
         Assert.Equal(0, written);
         Assert.All(destination, b => Assert.Equal(0, b));
-        Assert.Equal(Plaintext.Length + TagLength, key.Encrypt(Gcm(nonce), Plaintext).Length);
+        // The operation was finished, by encrypting under this nonce, so the next encrypt takes a fresh one: a
+        // module that tracks GCM nonces (Craton HSM) refuses a reused one, as it should.
+        Assert.Equal(Plaintext.Length + TagLength, key.Encrypt(Gcm(RandomNumberGenerator.GetBytes(12)), Plaintext).Length);
     }
 
     // Destinations larger than the results: the length written is the result's, not the destination's.
