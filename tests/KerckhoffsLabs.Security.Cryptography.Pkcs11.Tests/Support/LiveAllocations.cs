@@ -24,14 +24,13 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests;
 /// <para>
 /// A <see cref="MechanismParameterScope"/> carves a call's parameters out of one chunk, so the chunk is the
 /// live block and an overrun from one carve into the next would stay inside it. The scope records each
-/// carve's start and requested size in a registry of its own, off unless something turns it on; this class
-/// turns it on as the test assembly loads, before any scope exists, and looks a carve up before a block.
+/// carve's start and requested size once <see cref="MechanismParameterScope.RecordCarves"/> is called; this
+/// class calls it as the test assembly loads, before any scope exists, and looks a carve up before a block.
 /// </para>
 /// </remarks>
 internal static class LiveAllocations
 {
     private const string RegistryField = "_allocations";
-    private const string CarvesField = "s_carves";
 
     private static readonly Lazy<ConcurrentDictionary<IntPtr, int>> s_registry = new(FindRegistry);
     private static ConcurrentDictionary<IntPtr, int> s_carves = null!;
@@ -40,17 +39,7 @@ internal static class LiveAllocations
     [ModuleInitializer]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries",
         Justification = "A test assembly, not a library: every scope must record its carves from the first one on, or a bounds check made during it would not see them.")]
-    internal static void RecordCarves()
-    {
-        FieldInfo field = typeof(MechanismParameterScope).GetField(CarvesField, BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new InvalidOperationException(
-                $"{nameof(MechanismParameterScope)} has no private static field '{CarvesField}': update {nameof(LiveAllocations)} to its record of carves.");
-        if (field.FieldType != typeof(ConcurrentDictionary<IntPtr, int>))
-            throw new InvalidOperationException(
-                $"{nameof(MechanismParameterScope)}.{CarvesField} is a {field.FieldType}, not the ConcurrentDictionary<IntPtr, int> {nameof(LiveAllocations)} writes.");
-        s_carves = new ConcurrentDictionary<IntPtr, int>();
-        field.SetValue(null, s_carves);
-    }
+    internal static void RecordCarves() => s_carves = MechanismParameterScope.RecordCarves();
 
     private static ConcurrentDictionary<IntPtr, int> FindRegistry()
     {

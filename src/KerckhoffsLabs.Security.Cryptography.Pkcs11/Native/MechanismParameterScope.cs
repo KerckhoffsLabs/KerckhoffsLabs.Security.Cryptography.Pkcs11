@@ -33,19 +33,43 @@ internal class MechanismParameterScope : IDisposable
 
     /// <summary>
     /// Where each live carve starts and how many bytes it was asked for, or <see langword="null"/>, which
-    /// is the default: the library never records them. The tests turn it on, by reflection, so that their
-    /// bounds checks see each carve as a block of its own: without it, a pointer that overran its carve
-    /// into the next one would still lie inside the chunk, and pass.
+    /// is the default: the library never records them. See <see cref="RecordCarves"/>.
     /// </summary>
-    // Written only by the tests' reflection, so the compiler sees it never assigned and never changed.
-#pragma warning disable CS0649, IDE0044
     private static ConcurrentDictionary<IntPtr, int>? s_carves;
-#pragma warning restore CS0649, IDE0044
+
+    /// <summary>
+    /// Whether the calling thread leaves its carves out of the record: set by a test that counts the bytes a call
+    /// allocates, so the record's own bookkeeping is not counted as the library's. See <see cref="RecordCarvesOnThisThread"/>.
+    /// </summary>
+    [ThreadStatic]
+    private static bool t_unrecorded;
 
     private IntPtr _chunk;
     private int _used;
     private List<IntPtr>? _more;
     private bool _disposed;
+
+    /// <summary>
+    /// Starts recording every carve made from now on, for the tests: their bounds checks then see each carve
+    /// as a block of its own, where without it a pointer that overran its carve into the next one would still
+    /// lie inside the chunk, and pass. Nothing in the library calls it.
+    /// </summary>
+    /// <returns>The record: each live carve's start and the bytes it was asked for, until its scope is disposed.</returns>
+    internal static ConcurrentDictionary<IntPtr, int> RecordCarves()
+    {
+        ConcurrentDictionary<IntPtr, int> carves = new();
+        return Interlocked.CompareExchange(ref s_carves, carves, null) ?? carves;
+    }
+
+    /// <summary>
+    /// Leaves the calling thread's carves out of the record (<see langword="false"/>), or puts them back in it
+    /// (<see langword="true"/>, the default). For a test that counts what a call allocates; other threads keep
+    /// recording.
+    /// </summary>
+    internal static void RecordCarvesOnThisThread(bool record) => t_unrecorded = !record;
+
+    /// <summary>The record, unless there is none or the calling thread leaves its carves out of it.</summary>
+    private static ConcurrentDictionary<IntPtr, int>? Carves => t_unrecorded ? null : s_carves;
 
     /// <summary>Throws if this scope has been disposed.</summary>
     /// <exception cref="ObjectDisposedException">The scope has been disposed.</exception>
@@ -67,9 +91,9 @@ internal class MechanismParameterScope : IDisposable
             _used = 0;
         }
 
-        IntPtr p = _chunk + _used;
+        IntPtr p = IntPtr.Add(_chunk, _used);
         _used += aligned;
-        s_carves?.TryAdd(p, size);
+        if (s_carves is not null) Carves?.TryAdd(p, size);
         return p;
     }
 
@@ -146,14 +170,11 @@ internal class MechanismParameterScope : IDisposable
     private static void Release(ref IntPtr block)
     {
         if (block == IntPtr.Zero) return;
-        if (s_carves is { } carves)
+        if (s_carves is not null && Carves is { } carves)
         {
             nuint start = (nuint)block;
-            foreach (IntPtr carve in carves.Keys)
-            {
-                if ((nuint)carve >= start && (nuint)carve - start < ChunkSize)
-                    carves.TryRemove(carve, out _);
-            }
+            foreach (IntPtr carve in carves.Keys.Where(c => (nuint)c >= start && (nuint)c - start < ChunkSize))
+                carves.TryRemove(carve, out _);
         }
         UnmanagedMemory.Free(ref block);
     }

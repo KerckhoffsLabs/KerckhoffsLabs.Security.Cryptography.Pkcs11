@@ -17,13 +17,12 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Costs;
 /// <para>
 /// A budget is today's measurement on 64-bit with a little headroom; a 32-bit process allocates less and passes too.
 /// The module is allocation-free (every answer is written into the caller's buffers), so the bytes counted are the
-/// library's: the result array, the session's leases and the token gate's per-operation record, the mechanism's
-/// parameter block, the policy decision, and under <c>Recommended</c> the key-strength read and its request.
+/// library's: the result array, the policy decision, and under <c>Recommended</c> the key-strength read and its
+/// request. The tests' record of parameter carves is left out: it is their bookkeeping, not the library's.
 /// </para>
 /// <para>
 /// A budget fails when a change allocates more; a change that allocates less should lower it in the same change.
-/// The leases, the token gate and the key-strength request (#388's read) are where the next reductions are
-/// expected.
+/// The key-strength request (#388's read) is where the next reduction is expected.
 /// </para>
 /// </remarks>
 [Collection(FakeModuleCollection.Name)]
@@ -37,17 +36,17 @@ public sealed class AllocationBudgetTests
     // set from (about 10% headroom, as for the core's 480 B attribute-read budget).
     public static TheoryData<string, bool, int> Budgets => new()
     {
-        // The key-strength read under Recommended costs 392 B on either key: its attribute template and result, the
-        // KeyStrengthRequest (built once; it was 528 B with two `with` copies of it), and a third lease with its
-        // token-gate record.
-        { "HMAC-SHA256 sign", true, 848 },         // 768 B
-        { "HMAC-SHA256 sign", false, 416 },        // 376 B
-        { "AES-GCM encrypt 32 B", true, 984 },     // 888 B
-        { "AES-GCM encrypt 32 B", false, 552 },    // 496 B
+        // The key-strength read under Recommended costs 304 B on either key: its attribute template, its result and
+        // the KeyStrengthRequest. Since #436 the leases and the token gate's per-operation record allocate nothing, and
+        // since CP-013 a call's mechanism parameters cost no managed list (−24 B on every path, −120 B on GCM).
+        { "HMAC-SHA256 sign", true, 528 },         // 480 B
+        { "HMAC-SHA256 sign", false, 192 },        // 176 B
+        { "AES-GCM encrypt 32 B", true, 592 },     // 536 B
+        { "AES-GCM encrypt 32 B", false, 256 },    // 232 B
         // Keyless: the policy reads no key, so both cost the same.
-        { "SHA-256 digest", true, 288 },           // 256 B
-        { "SHA-256 digest", false, 288 },          // 256 B
-        { "GenerateRandom(span) 32 B", true, 104 }, // 88 B
+        { "SHA-256 digest", true, 160 },           // 144 B
+        { "SHA-256 digest", false, 160 },          // 144 B
+        { "GenerateRandom(span) 32 B", true, 0 },  // 0 B: no headroom, nothing to grow into
     };
 
     [Theory]
@@ -82,14 +81,23 @@ public sealed class AllocationBudgetTests
     }
 
     // Bytes the current thread allocates for one call, after two warm-up calls have paid the one-time costs (JIT,
-    // tiering, statics, first-use caches).
+    // tiering, statics, first-use caches). The tests' record of parameter carves (LiveAllocations) is left out on this
+    // thread: it is the tests' bookkeeping, not the library's.
     private static long Allocated(Action action)
     {
-        action();
-        action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        action();
-        return GC.GetAllocatedBytesForCurrentThread() - before;
+        MechanismParameterScope.RecordCarvesOnThisThread(false);
+        try
+        {
+            action();
+            action();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        finally
+        {
+            MechanismParameterScope.RecordCarvesOnThisThread(true);
+        }
     }
 
     /// <summary>
