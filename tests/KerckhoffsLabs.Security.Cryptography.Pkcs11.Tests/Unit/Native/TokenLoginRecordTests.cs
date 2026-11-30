@@ -788,12 +788,27 @@ public sealed class TokenLoginRecordTests : IDisposable
         Assert.True(Record.IsLogoutPending);
         Assert.False(Record.IsCurrent(generation));
         Assert.Null(Record.TryShare(_library, TokenUser.User, username: null));
-        using (Record.EnterOperation())
+
+        // The later operation on a thread of its own, as on a server: one on this thread would be nested in inFlight.
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        int active = -1;
+        BackgroundWork later = BackgroundWork.Run(() =>
         {
-            Assert.Equal(1, Record.ActiveOperations);
-            inFlight.Dispose();
-            Assert.Equal(1, _module.LogoutCalls); // sent although an operation that started later still runs
-        }
+            using (Record.EnterOperation())
+            {
+                active = Record.ActiveOperations;
+                started.Set();
+                release.Wait(TestContext.Current.CancellationToken);
+            }
+        });
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        Assert.Equal(1, active);
+        inFlight.Dispose();
+        Assert.Equal(1, _module.LogoutCalls); // sent although an operation that started later still runs
+        release.Set();
+        Assert.True(later.Join(TimeSpan.FromSeconds(30)));
     }
 
     // Pkcs11Login.Ended: completes when the logout is sent, which waits for the operation in flight.
@@ -1173,9 +1188,10 @@ public sealed class TokenLoginRecordTests : IDisposable
     }
 
     // An operation in flight on the token's sessions is tallied by the epoch it began in until it ends, counted on the
-    // gate or not: what a first login waits for.
+    // gate or not: what a first login waits for. One nested in it on the same thread is not tallied again: the outer
+    // one ends after it, so waiting for the outer one waits for both.
     [Fact]
-    public void OperationsInFlight_CountsEachOperationUntilItEnds()
+    public void OperationsInFlight_CountsEachOperationUntilItEnds_NestedOnesOnceWithTheirOuter()
     {
         TokenLoginRecord record = Record;
         Assert.Equal(0, record.OperationsInFlight);
@@ -1184,11 +1200,101 @@ public sealed class TokenLoginRecordTests : IDisposable
         {
             Assert.Equal(1, record.OperationsInFlight);
             using (record.EnterOperation())
-                Assert.Equal(2, record.OperationsInFlight);
+                Assert.Equal(1, record.OperationsInFlight);
             Assert.Equal(1, record.OperationsInFlight);
+
+            using var started = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            BackgroundWork other = BackgroundWork.Run(() =>
+            {
+                using (record.EnterOperation())
+                {
+                    started.Set();
+                    release.Wait(TestContext.Current.CancellationToken);
+                }
+            });
+            Assert.True(started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            Assert.Equal(2, record.OperationsInFlight); // another thread's operation is its own
+            release.Set();
+            Assert.True(other.Join(TimeSpan.FromSeconds(30)));
         }
 
         Assert.Equal(0, record.OperationsInFlight);
+    }
+
+    // A nested operation's lease takes nothing on the record: no lock entry, no count, no allocation.
+    [Fact]
+    public void NestedOperation_CountsNothingMore_AndAllocatesNothing()
+    {
+        LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
+        using (Record.EnterOperation())
+        {
+            Record.EnterOperation().Dispose(); // warm
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            IDisposable nested = Record.EnterOperation();
+            int active = Record.ActiveOperations;
+            nested.Dispose();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Equal(1, active);
+            Assert.Equal(0, allocated);
+        }
+        Assert.Equal(0, Record.ActiveOperations);
+        hold.Dispose();
+    }
+
+    // A nested operation is judged under the login state its outer one began in, as before: a logout that lands between
+    // them makes the stamp stale, not current.
+    [Fact]
+    public void NestedOperation_KeepsTheOuterOperationsStamp()
+    {
+        LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
+        using (Record.EnterOperation())
+        {
+            LoginStamp outer = Record.CurrentStamp();
+            using (Record.EnterOperation())
+                Assert.Equal(outer, Record.CurrentStamp());
+        }
+        hold.Dispose();
+    }
+
+    // Leases are given back in the reverse of the order taken. A nested one given back after its outer one would have
+    // ended the outer count under it: refused loudly, as a lease given back on another thread is.
+    [Fact]
+    public void NestedOperation_GivenBackAfterItsOuter_Throws()
+    {
+        IDisposable outer = Record.EnterOperation();
+        IDisposable nested = Record.EnterOperation();
+        outer.Dispose();
+
+        Assert.Throws<InvalidOperationException>(nested.Dispose);
+        Assert.Equal(0, Record.OperationsInFlight);
+    }
+
+    [Fact]
+    public void NestedOperation_GivenBackOnAnotherThread_Throws_AndLeavesTheOwnersDepth()
+    {
+        using (Record.EnterOperation())
+        {
+            IDisposable nested = Record.EnterOperation();
+            Exception? thrown = null;
+            BackgroundWork other = BackgroundWork.Run(() =>
+            {
+                try
+                {
+                    nested.Dispose();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    thrown = ex;
+                }
+            });
+            Assert.True(other.Join(TimeSpan.FromSeconds(30)));
+
+            Assert.IsType<InvalidOperationException>(thrown);
+            nested.Dispose(); // on its own thread, it still is given back
+        }
+        Assert.Equal(0, Record.OperationsInFlight);
     }
 
     // A logout handed to the login holding the transition can land after that login ran its hand-offs and before it
