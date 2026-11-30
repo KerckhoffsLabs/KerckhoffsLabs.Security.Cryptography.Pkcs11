@@ -71,32 +71,35 @@ public sealed class PolicyCatalogueMarkdownTests
         KeyTemplate = KeyTemplateRule.FromDelegate(_ => PolicyDecision.Allow, "CKA_SENSITIVE=false is refused."),
         KeyMaterialExport = KeyMaterialExportRule.FromDelegate(_ => PolicyDecision.Allow, "Export is refused."),
         KeyStrength = KeyStrengthRule.Unchecked,
-        DocumentedRefusedMechanisms = new Dictionary<CKM, DocumentedRefusal>
+        RefusalSource = () => new PolicyRefusals
         {
-            [CKM.CKM_MD5] = new("MD5 is broken.", "SHA256"),
-            [CKM.CKM_DES_ECB] = new("ECB leaks structure | is bad.", null),
-        }.ToReadOnlyTable(),
-        DocumentedRefusedHashes = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-        {
-            ["SHA1"] = new("SHA-1 is broken.", "SHA256"),
-        }.ToReadOnlyTable(StringComparer.Ordinal),
-        DocumentedRefusedCurves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-        {
-            ["1.2.999.2"] = new("Too weak.", "NistP256"),
-        }.ToReadOnlyTable(StringComparer.Ordinal),
-        DocumentedRefusedKdfs = new Dictionary<CKD, DocumentedRefusal>
-        {
-            [CKD.CKD_NULL] = new("No KDF at all.", "CKD_SHA256_KDF"),
-        }.ToReadOnlyTable(),
-        DocumentedRefusedKeyAgreementKeyTypes = new Dictionary<CKK, DocumentedRefusal>
-        {
-            [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are not approved.", "a CKK_EC key"),
-            [CKK.CKK_EC_EDWARDS] = new("Edwards keys do not agree keys.", null),
-        }.ToReadOnlyTable(),
-        DocumentedRefusedPrfs = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-        {
-            ["CKM_SHA_1_HMAC"] = new("SHA-1 is broken.", "a stronger PRF"),
-        }.ToReadOnlyTable(StringComparer.Ordinal),
+            Mechanisms = new Dictionary<CKM, DocumentedRefusal>
+            {
+                [CKM.CKM_MD5] = new("MD5 is broken.", "SHA256"),
+                [CKM.CKM_DES_ECB] = new("ECB leaks structure | is bad.", null),
+            }.ToReadOnlyTable(),
+            Hashes = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+            {
+                ["SHA1"] = new("SHA-1 is broken.", "SHA256"),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
+            Curves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+            {
+                ["1.2.999.2"] = new("Too weak.", "NistP256"),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
+            Kdfs = new Dictionary<CKD, DocumentedRefusal>
+            {
+                [CKD.CKD_NULL] = new("No KDF at all.", "CKD_SHA256_KDF"),
+            }.ToReadOnlyTable(),
+            KeyAgreementKeyTypes = new Dictionary<CKK, DocumentedRefusal>
+            {
+                [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are not approved.", "a CKK_EC key"),
+                [CKK.CKK_EC_EDWARDS] = new("Edwards keys do not agree keys.", null),
+            }.ToReadOnlyTable(),
+            Prfs = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+            {
+                ["CKM_SHA_1_HMAC"] = new("SHA-1 is broken.", "a stronger PRF"),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
+        },
     };
 
     [Fact]
@@ -403,15 +406,18 @@ public sealed class PolicyCatalogueMarkdownTests
             KeyTemplate = catalogue.KeyTemplate,
             KeyMaterialExport = catalogue.KeyMaterialExport,
             KeyStrength = catalogue.KeyStrength,
-            DocumentedRefusedMechanisms = new Dictionary<CKM, DocumentedRefusal>
+            RefusalSource = () => new PolicyRefusals
             {
-                [mechanism] = new("Refused.", null),
-            }.ToReadOnlyTable(),
-            DocumentedRefusedHashes = catalogue.DocumentedRefusedHashes,
-            DocumentedRefusedCurves = catalogue.DocumentedRefusedCurves,
-            DocumentedRefusedKdfs = catalogue.DocumentedRefusedKdfs,
-            DocumentedRefusedKeyAgreementKeyTypes = catalogue.DocumentedRefusedKeyAgreementKeyTypes,
-            DocumentedRefusedPrfs = catalogue.DocumentedRefusedPrfs,
+                Mechanisms = new Dictionary<CKM, DocumentedRefusal>
+                {
+                    [mechanism] = new("Refused.", null),
+                }.ToReadOnlyTable(),
+                Hashes = catalogue.DocumentedRefusedHashes,
+                Curves = catalogue.DocumentedRefusedCurves,
+                Kdfs = catalogue.DocumentedRefusedKdfs,
+                KeyAgreementKeyTypes = catalogue.DocumentedRefusedKeyAgreementKeyTypes,
+                Prfs = catalogue.DocumentedRefusedPrfs,
+            },
         };
         string markdown = PolicyCatalogueMarkdown.Render(withAlias, "Recommended");
 

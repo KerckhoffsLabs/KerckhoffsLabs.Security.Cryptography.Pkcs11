@@ -69,30 +69,59 @@ internal sealed class PolicyCatalogue
     /// <summary>Which built-in's extra sections the docs generator renders; <see cref="PolicyDocumentation.None"/> for any other policy.</summary>
     public PolicyDocumentation Documentation { get; init; }
 
-    /// <summary>Documented refusals for mechanisms (documentation only; see the remarks on this type).</summary>
-    public required ReadOnlyTable<CKM, DocumentedRefusal> DocumentedRefusedMechanisms { get; init; }
+    /// <summary>
+    /// Builds the documented refusals (documentation only; see the remarks on this type). It runs the first time
+    /// a denial or the documentation reads them, not when the catalogue is built: a built-in passes a static
+    /// holder's value, which its static constructor builds once. None when unset.
+    /// </summary>
+    public Func<PolicyRefusals> RefusalSource { get; init; } = static () => PolicyRefusals.Empty;
 
-    /// <summary>Documented refusals for hashes (documentation only; see the remarks on this type).</summary>
-    public required ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedHashes { get; init; }
+    /// <summary>
+    /// Mechanisms <c>CryptoPolicyBuilder.RemoveMechanism</c> removed from the allow-list, denied as removed
+    /// ("This policy removed it from its allow-list.") unless <see cref="RefusalSource"/> documents them.
+    /// </summary>
+    public ReadOnlyHashSet<CKM> RemovedMechanisms { get; init; } = ReadOnlyHashSet<CKM>.Empty;
 
-    /// <summary>Documented refusals for EC curves, keyed by OID (documentation only; see the remarks on this type).</summary>
-    public required ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedCurves { get; init; }
+    private PolicyRefusals? _refusals;
 
-    /// <summary>Documented refusals for KDFs (documentation only; see the remarks on this type).</summary>
-    public required ReadOnlyTable<CKD, DocumentedRefusal> DocumentedRefusedKdfs { get; init; }
+    /// <summary>The documented refusals, built from <see cref="RefusalSource"/> and <see cref="RemovedMechanisms"/> on first use.</summary>
+    public PolicyRefusals Refusals
+    {
+        get
+        {
+            if (Volatile.Read(ref _refusals) is { } refusals)
+                return refusals;
+            PolicyRefusals built = RefusalSource().WithRemovedMechanisms(RemovedMechanisms, RemovedRefusal);
+            return Interlocked.CompareExchange(ref _refusals, built, null) ?? built;
+        }
+    }
 
-    /// <summary>Documented refusals for key-agreement key types (documentation only; see the remarks on this type).</summary>
-    public required ReadOnlyTable<CKK, DocumentedRefusal> DocumentedRefusedKeyAgreementKeyTypes { get; init; }
+    /// <summary>The documented refusal a mechanism in <see cref="RemovedMechanisms"/> is denied with.</summary>
+    internal static readonly DocumentedRefusal RemovedRefusal = new("This policy removed it from its allow-list.", null);
+
+    /// <summary>Documented refusals for mechanisms, those removed from the allow-list included.</summary>
+    public ReadOnlyTable<CKM, DocumentedRefusal> DocumentedRefusedMechanisms => Refusals.Mechanisms;
+
+    /// <summary>Documented refusals for hashes.</summary>
+    public ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedHashes => Refusals.Hashes;
+
+    /// <summary>Documented refusals for EC curves, keyed by OID.</summary>
+    public ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedCurves => Refusals.Curves;
+
+    /// <summary>Documented refusals for KDFs.</summary>
+    public ReadOnlyTable<CKD, DocumentedRefusal> DocumentedRefusedKdfs => Refusals.Kdfs;
+
+    /// <summary>Documented refusals for key-agreement key types.</summary>
+    public ReadOnlyTable<CKK, DocumentedRefusal> DocumentedRefusedKeyAgreementKeyTypes => Refusals.KeyAgreementKeyTypes;
 
     /// <summary>
     /// Documented refusals for KDF PRFs — the <c>CKP</c>/<c>CKM</c> pseudo-random function named inside
     /// PBKDF2 / SP 800-108 / HKDF parameters — keyed by that value's own <c>ToString()</c> (e.g.
-    /// <c>"CKP_PKCS5_PBKD2_HMAC_SHA1"</c>, <c>"CKM_SHA_1_HMAC"</c>). Documentation only (see the remarks
-    /// on this type): the PRF parameter checks decide the verdict themselves; this table only supplies
-    /// the reason and alternative when the wording names a documented refusal, and lets the generated
-    /// catalogue documentation render each policy's PRF deny list.
+    /// <c>"CKP_PKCS5_PBKD2_HMAC_SHA1"</c>, <c>"CKM_SHA_1_HMAC"</c>). The PRF parameter checks decide the
+    /// verdict themselves; this table only supplies the reason and alternative when the wording names a
+    /// documented refusal, and lets the generated catalogue documentation render each policy's PRF deny list.
     /// </summary>
-    public required ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedPrfs { get; init; }
+    public ReadOnlyTable<string, DocumentedRefusal> DocumentedRefusedPrfs => Refusals.Prfs;
 }
 
 /// <summary>The built-in a catalogue documents, selecting the docs generator's policy-specific sections.</summary>

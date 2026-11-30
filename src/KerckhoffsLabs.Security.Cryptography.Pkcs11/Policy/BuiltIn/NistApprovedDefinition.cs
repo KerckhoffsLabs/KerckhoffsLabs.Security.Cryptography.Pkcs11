@@ -69,17 +69,32 @@ internal static class NistApprovedDefinition
         foreach ((string name, AllowedHash hash) in BuildAllowedHashes()) b.AllowHash(name, hash.Operations, hash.Rationale);
         foreach ((string oid, string rationale) in curves) b.AllowCurve(oid, rationale);
         foreach ((CKD kdf, string rationale) in BuildAllowedKdfs()) b.AllowKeyAgreementKdf(kdf, rationale);
-        foreach ((CKM mechanism, DocumentedRefusal refusal) in BuildDocumentedRefusedMechanisms()) b.DocumentRefusedMechanism(mechanism, refusal);
-        foreach ((string hash, DocumentedRefusal refusal) in BuildDocumentedRefusedHashes()) b.DocumentRefusedHash(hash, refusal);
-        foreach ((string oid, DocumentedRefusal refusal) in BuildDocumentedRefusedCurves()) b.DocumentRefusedCurve(oid, refusal);
-        foreach ((CKD kdf, DocumentedRefusal refusal) in BuildDocumentedRefusedKdfs()) b.DocumentRefusedKdf(kdf, refusal);
-        foreach ((string prf, DocumentedRefusal refusal) in BuildDocumentedRefusedPrfs()) b.DocumentRefusedPrf(prf, refusal);
+        b.WithRefusals(static () => Refusals.Value);
         b.AllowKeyAgreementKeyType(CKK.CKK_EC, "SP 800-56A Rev.3 §5.7.1.2 (ECC CDH over an SP 800-186 prime curve)");
-        b.DocumentRefusedKeyAgreementKeyType(CKK.CKK_EC_MONTGOMERY, new(
-            "SP 800-56A Rev.3 specifies no key-agreement scheme over Curve25519 or Curve448 (X25519/X448), so key agreement with an existing X25519/X448 key has no approval.",
-            "ECDH with a CKK_EC key on a NIST prime curve"));
         return b.Build();
     }
+
+    // The documented refusals, built the first time a denial or the documentation needs them: this class's static
+    // constructor runs then, once per process, not at library load. They never change a verdict.
+    private static class Refusals
+    {
+        internal static readonly PolicyRefusals Value = new()
+        {
+            Mechanisms = new(BuildDocumentedRefusedMechanisms()),
+            Hashes = new(BuildDocumentedRefusedHashes(), StringComparer.Ordinal),
+            Curves = new(BuildDocumentedRefusedCurves(), StringComparer.Ordinal),
+            Kdfs = new(BuildDocumentedRefusedKdfs()),
+            KeyAgreementKeyTypes = new(BuildDocumentedRefusedKeyAgreementKeyTypes()),
+            Prfs = new(BuildDocumentedRefusedPrfs(), StringComparer.Ordinal),
+        };
+    }
+
+    private static Dictionary<CKK, DocumentedRefusal> BuildDocumentedRefusedKeyAgreementKeyTypes() => new()
+    {
+        [CKK.CKK_EC_MONTGOMERY] = new(
+            "SP 800-56A Rev.3 specifies no key-agreement scheme over Curve25519 or Curve448 (X25519/X448), so key agreement with an existing X25519/X448 key has no approval.",
+            "ECDH with a CKK_EC key on a NIST prime curve"),
+    };
 
     // --- Mechanisms ---
 

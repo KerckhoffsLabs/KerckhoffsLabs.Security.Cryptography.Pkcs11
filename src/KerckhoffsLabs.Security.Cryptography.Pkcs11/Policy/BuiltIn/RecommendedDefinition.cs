@@ -57,14 +57,24 @@ internal static class RecommendedDefinition
         foreach ((string name, AllowedHash hash) in BuildAllowedHashes()) b.AllowHash(name, hash.Operations, hash.Rationale);
         foreach ((string oid, string rationale) in curves) b.AllowCurve(oid, rationale);
         foreach ((CKD kdf, string rationale) in BuildAllowedKdfs()) b.AllowKeyAgreementKdf(kdf, rationale);
-        foreach ((CKM mechanism, DocumentedRefusal refusal) in BuildDocumentedRefusedMechanisms()) b.DocumentRefusedMechanism(mechanism, refusal);
-        foreach ((string hash, DocumentedRefusal refusal) in BuildDocumentedRefusedHashes()) b.DocumentRefusedHash(hash, refusal);
-        foreach ((string oid, DocumentedRefusal refusal) in BuildDocumentedRefusedCurves()) b.DocumentRefusedCurve(oid, refusal);
-        foreach ((CKD kdf, DocumentedRefusal refusal) in BuildDocumentedRefusedKdfs()) b.DocumentRefusedKdf(kdf, refusal);
-        foreach ((string prf, DocumentedRefusal refusal) in BuildDocumentedRefusedPrfs()) b.DocumentRefusedPrf(prf, refusal);
+        b.WithRefusals(static () => Refusals.Value);
         b.AllowKeyAgreementKeyType(CKK.CKK_EC, "ECDH over a Weierstrass curve (SP 800-56A Rev.3); the curve allow-list applies when the key is generated.");
         b.AllowKeyAgreementKeyType(CKK.CKK_EC_MONTGOMERY, "X25519 / X448 (RFC 7748).");
         return b.Build();
+    }
+
+    // The documented refusals, built the first time a denial or the documentation needs them: this class's static
+    // constructor runs then, once per process, not at library load. They never change a verdict.
+    private static class Refusals
+    {
+        internal static readonly PolicyRefusals Value = new()
+        {
+            Mechanisms = new(BuildDocumentedRefusedMechanisms()),
+            Hashes = new(BuildDocumentedRefusedHashes(), StringComparer.Ordinal),
+            Curves = new(BuildDocumentedRefusedCurves(), StringComparer.Ordinal),
+            Kdfs = new(BuildDocumentedRefusedKdfs()),
+            Prfs = new(BuildDocumentedRefusedPrfs(), StringComparer.Ordinal),
+        };
     }
 
 

@@ -61,17 +61,31 @@ internal static class Cnsa20Definition
             .WithKeyStrengthRule(KeyStrengthRule.FromDelegate(Cnsa20Wording.JudgeKeyStrength, Cnsa20Wording.KeyStrengthRationale));
         foreach ((CKM mechanism, MechanismRule rule) in BuildAllowedMechanisms()) b.AllowRule(mechanism, rule);
         foreach ((string name, AllowedHash hash) in BuildAllowedHashes()) b.AllowHash(name, hash.Operations, hash.Rationale);
-        foreach ((CKM mechanism, DocumentedRefusal refusal) in BuildDocumentedRefusedMechanisms()) b.DocumentRefusedMechanism(mechanism, refusal);
-        foreach ((string hash, DocumentedRefusal refusal) in BuildDocumentedRefusedHashes()) b.DocumentRefusedHash(hash, refusal);
-        foreach ((string oid, DocumentedRefusal refusal) in BuildDocumentedRefusedCurves()) b.DocumentRefusedCurve(oid, refusal);
-        foreach ((CKD kdf, DocumentedRefusal refusal) in BuildDocumentedRefusedKdfs()) b.DocumentRefusedKdf(kdf, refusal);
-        foreach ((string prf, DocumentedRefusal refusal) in BuildDocumentedRefusedPrfs()) b.DocumentRefusedPrf(prf, refusal);
+        b.WithRefusals(static () => Refusals.Value);
+        return b.Build();
+    }
+
+    // The documented refusals, built the first time a denial or the documentation needs them: this class's static
+    // constructor runs then, once per process, not at library load. They never change a verdict.
+    private static class Refusals
+    {
+        internal static readonly PolicyRefusals Value = new()
+        {
+            Mechanisms = new(BuildDocumentedRefusedMechanisms()),
+            Hashes = new(BuildDocumentedRefusedHashes(), StringComparer.Ordinal),
+            Curves = new(BuildDocumentedRefusedCurves(), StringComparer.Ordinal),
+            Kdfs = new(BuildDocumentedRefusedKdfs()),
+            KeyAgreementKeyTypes = new(BuildDocumentedRefusedKeyAgreementKeyTypes()),
+            Prfs = new(BuildDocumentedRefusedPrfs(), StringComparer.Ordinal),
+        };
+    }
+
+    private static Dictionary<CKK, DocumentedRefusal> BuildDocumentedRefusedKeyAgreementKeyTypes()
+    {
         var keyAgreement = new DocumentedRefusal(
             "CNSA 2.0 has no elliptic-curve or finite-field key agreement; ML-KEM replaces ECDH.",
             "CKM_ML_KEM with an ML-KEM-1024 key");
-        b.DocumentRefusedKeyAgreementKeyType(CKK.CKK_EC, keyAgreement);
-        b.DocumentRefusedKeyAgreementKeyType(CKK.CKK_EC_MONTGOMERY, keyAgreement);
-        return b.Build();
+        return new() { [CKK.CKK_EC] = keyAgreement, [CKK.CKK_EC_MONTGOMERY] = keyAgreement };
     }
 
     // --- Mechanisms ---

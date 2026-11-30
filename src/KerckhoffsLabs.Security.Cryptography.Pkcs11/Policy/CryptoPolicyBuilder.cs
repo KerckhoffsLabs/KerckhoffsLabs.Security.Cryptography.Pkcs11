@@ -26,12 +26,8 @@ public sealed class CryptoPolicyBuilder
     private readonly Dictionary<string, string> _curves = new(StringComparer.Ordinal);
     private readonly Dictionary<CKD, string> _kdfs = [];
     private readonly Dictionary<CKK, string> _keyAgreementKeyTypes = [];
-    private readonly Dictionary<CKM, DocumentedRefusal> _refusedMechanisms = [];
-    private readonly Dictionary<string, DocumentedRefusal> _refusedHashes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DocumentedRefusal> _refusedCurves = new(StringComparer.Ordinal);
-    private readonly Dictionary<CKD, DocumentedRefusal> _refusedKdfs = [];
-    private readonly Dictionary<CKK, DocumentedRefusal> _refusedKeyAgreementKeyTypes = [];
-    private readonly Dictionary<string, DocumentedRefusal> _refusedPrfs = new(StringComparer.Ordinal);
+    private readonly HashSet<CKM> _removedMechanisms = [];
+    private Func<PolicyRefusals> _refusalSource = static () => PolicyRefusals.Empty;
     private RsaKeyGenerationRule _rsaKeyGeneration = RsaKeyGenerationRule.Minimum(2048);
     private KeyTemplateRule _keyTemplate = KeyTemplateRule.RequireSensitive();
     private KeyMaterialExportRule _keyMaterialExport = KeyMaterialExportRule.Refuse();
@@ -60,12 +56,8 @@ public sealed class CryptoPolicyBuilder
         Copy(c.AllowedCurves, b._curves);
         Copy(c.AllowedKdfs, b._kdfs);
         Copy(c.AllowedKeyAgreementKeyTypes, b._keyAgreementKeyTypes);
-        Copy(c.DocumentedRefusedMechanisms, b._refusedMechanisms);
-        Copy(c.DocumentedRefusedHashes, b._refusedHashes);
-        Copy(c.DocumentedRefusedCurves, b._refusedCurves);
-        Copy(c.DocumentedRefusedKdfs, b._refusedKdfs);
-        Copy(c.DocumentedRefusedKeyAgreementKeyTypes, b._refusedKeyAgreementKeyTypes);
-        Copy(c.DocumentedRefusedPrfs, b._refusedPrfs);
+        b._removedMechanisms.UnionWith(c.RemovedMechanisms);
+        b._refusalSource = c.RefusalSource;
         b._rsaKeyGeneration = c.RsaKeyGeneration;
         b._keyTemplate = c.KeyTemplate;
         b._keyMaterialExport = c.KeyMaterialExport;
@@ -122,8 +114,7 @@ public sealed class CryptoPolicyBuilder
     private CryptoPolicyBuilder Upsert(CKM mechanism, CryptoOperations operations, CryptoOperations legacy, string rationale, MechanismCheck? check)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rationale);
-        if (_refusedMechanisms.TryGetValue(mechanism, out DocumentedRefusal? refusal) && ReferenceEquals(refusal, RemovedRefusal))
-            _refusedMechanisms.Remove(mechanism);
+        _removedMechanisms.Remove(mechanism);
         if (mechanism >= CKM.CKM_VENDOR_DEFINED)
             Upsert(_vendorMechanisms, (ulong)mechanism, mechanism, operations, legacy, rationale, check);
         else
@@ -171,12 +162,9 @@ public sealed class CryptoPolicyBuilder
             ? _vendorMechanisms.Remove((ulong)mechanism)
             : _mechanisms.Remove(mechanism);
         if (removed)
-            _refusedMechanisms.TryAdd(mechanism, RemovedRefusal);
+            _removedMechanisms.Add(mechanism);
         return this;
     }
-
-    /// <summary>The documented refusal <see cref="RemoveMechanism"/> records for a mechanism it removed.</summary>
-    internal static readonly DocumentedRefusal RemovedRefusal = new("This policy removed it from its allow-list.", null);
 
     /// <summary>Allows <paramref name="hash"/> for <paramref name="operations"/> (a <see cref="HashUseRequest"/>).</summary>
     /// <param name="hash">The hash.</param>
@@ -305,12 +293,8 @@ public sealed class CryptoPolicyBuilder
     internal CryptoPolicyBuilder AllowRule(CKM mechanism, MechanismRule rule) =>
         Upsert(mechanism, rule.Operations, rule.LegacyOperations, rule.Rationale, rule.ParameterCheck);
 
-    internal CryptoPolicyBuilder DocumentRefusedMechanism(CKM mechanism, DocumentedRefusal refusal) { _refusedMechanisms[mechanism] = refusal; return this; }
-    internal CryptoPolicyBuilder DocumentRefusedHash(string name, DocumentedRefusal refusal) { _refusedHashes[name] = refusal; return this; }
-    internal CryptoPolicyBuilder DocumentRefusedCurve(string oid, DocumentedRefusal refusal) { _refusedCurves[oid] = refusal; return this; }
-    internal CryptoPolicyBuilder DocumentRefusedKdf(CKD kdf, DocumentedRefusal refusal) { _refusedKdfs[kdf] = refusal; return this; }
-    internal CryptoPolicyBuilder DocumentRefusedKeyAgreementKeyType(CKK keyType, DocumentedRefusal refusal) { _refusedKeyAgreementKeyTypes[keyType] = refusal; return this; }
-    internal CryptoPolicyBuilder DocumentRefusedPrf(string prf, DocumentedRefusal refusal) { _refusedPrfs[prf] = refusal; return this; }
+    /// <summary>Sets where the documented refusals come from: a built-in's static holder, read on first use.</summary>
+    internal CryptoPolicyBuilder WithRefusals(Func<PolicyRefusals> source) { _refusalSource = source; return this; }
     internal CryptoPolicyBuilder WithUnlistedMechanismHint(Func<PolicyIdentity, string>? hint) { _unlistedMechanismHint = hint; return this; }
 
     // Not copied by CopyOf: a copy is the caller's own policy, not the built-in.
@@ -335,12 +319,8 @@ public sealed class CryptoPolicyBuilder
         UnlistedMechanismHint = _unlistedMechanismHint,
         BuiltInReference = _builtInReference,
         Documentation = _documentation,
-        DocumentedRefusedMechanisms = Table(_refusedMechanisms),
-        DocumentedRefusedHashes = Table(_refusedHashes),
-        DocumentedRefusedCurves = Table(_refusedCurves),
-        DocumentedRefusedKdfs = Table(_refusedKdfs),
-        DocumentedRefusedKeyAgreementKeyTypes = Table(_refusedKeyAgreementKeyTypes),
-        DocumentedRefusedPrfs = Table(_refusedPrfs),
+        RefusalSource = _refusalSource,
+        RemovedMechanisms = _removedMechanisms.Count == 0 ? ReadOnlyHashSet<CKM>.Empty : ReadOnlyHashSet.Of(_removedMechanisms),
     });
 
     private static string ValidateName(string name)
