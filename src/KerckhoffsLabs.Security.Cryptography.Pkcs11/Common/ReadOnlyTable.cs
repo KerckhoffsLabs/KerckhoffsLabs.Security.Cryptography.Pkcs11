@@ -78,6 +78,9 @@ internal sealed class ReadOnlyHashSet<T> : IReadOnlySet<T>
     internal ReadOnlyHashSet(IEnumerable<T> items, IEqualityComparer<T>? comparer = null)
         => _items = new HashSet<T>(items, comparer);
 
+    /// <summary>A set with no elements.</summary>
+    public static ReadOnlyHashSet<T> Empty { get; } = new([]);
+
     /// <inheritdoc/>
     public int Count => _items.Count;
 
@@ -124,6 +127,6 @@ internal static class ReadOnlyHashSet
     /// <summary>The set a collection expression (<c>[a, b]</c>, <c>[]</c>) builds.</summary>
     /// <typeparam name="T">The element type.</typeparam>
     /// <param name="items">The elements, copied.</param>
-    /// <returns>The set.</returns>
-    internal static ReadOnlyHashSet<T> Create<T>(ReadOnlySpan<T> items) => new(items.ToArray());
+    /// <returns>The set; the shared <see cref="ReadOnlyHashSet{T}.Empty"/> for <c>[]</c>, which allocates nothing.</returns>
+    internal static ReadOnlyHashSet<T> Create<T>(ReadOnlySpan<T> items) => items.IsEmpty ? ReadOnlyHashSet<T>.Empty : new(items.ToArray());
 }

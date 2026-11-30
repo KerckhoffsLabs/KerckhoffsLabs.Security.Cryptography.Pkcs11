@@ -19,15 +19,13 @@ public sealed class MechanismChecksTests
         KeyTemplate = KeyTemplateRule.RequireSensitive(),
         KeyMaterialExport = KeyMaterialExportRule.Refuse(),
         KeyStrength = KeyStrengthRule.Unchecked,
-        DocumentedRefusedMechanisms = ReadOnlyTable<CKM, DocumentedRefusal>.Empty,
-        DocumentedRefusedHashes = ReadOnlyTable<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedCurves = ReadOnlyTable<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedKdfs = ReadOnlyTable<CKD, DocumentedRefusal>.Empty,
-        DocumentedRefusedKeyAgreementKeyTypes = ReadOnlyTable<CKK, DocumentedRefusal>.Empty,
-        DocumentedRefusedPrfs = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+        RefusalSource = () => new PolicyRefusals
         {
-            ["CKM_SHA_1_HMAC"] = new("SHA-1 is collision-broken.", "CKM_SHA256_HMAC"),
-        }.ToReadOnlyTable(StringComparer.Ordinal),
+            Prfs = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+            {
+                ["CKM_SHA_1_HMAC"] = new("SHA-1 is collision-broken.", "CKM_SHA256_HMAC"),
+            }.ToReadOnlyTable(StringComparer.Ordinal),
+        },
     };
 
     private static PolicyDecision Run(MechanismCheck check, Mechanism m, CryptoOperation op = CryptoOperation.Encrypt)

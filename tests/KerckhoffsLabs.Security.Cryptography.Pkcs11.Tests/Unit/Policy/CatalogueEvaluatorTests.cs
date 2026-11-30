@@ -92,29 +92,31 @@ public sealed class CatalogueEvaluatorTests
             KeyMaterialExport = KeyMaterialExportRule.FromDelegate(_ => PolicyDecision.Deny("export rule fired"), "TEST-EXPORT-RULE"),
             KeyStrength = KeyStrengthRule.Unchecked,
             UnlistedMechanismHint = unlistedMechanismHint is null ? null : _ => unlistedMechanismHint,
-            DocumentedRefusedMechanisms = new Dictionary<CKM, DocumentedRefusal>
+            RefusalSource = () => new PolicyRefusals
             {
-                [DocumentedRefusedMechanism] = new("it is cryptographically broken", "SHA256"),
-                [DocumentedRefusedMechanismNoAlternative] = new("it is a broken stream cipher.", null),
-                [DualMechanism] = new("key transport is refused", null),
-            }.ToReadOnlyTable(),
-            DocumentedRefusedHashes = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-            {
-                ["MD5"] = new("broken hash", "SHA256"),
-            }.ToReadOnlyTable(StringComparer.Ordinal),
-            DocumentedRefusedCurves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-            {
-                ["1.2.3.9"] = new("too weak", null),
-            }.ToReadOnlyTable(StringComparer.Ordinal),
-            DocumentedRefusedKdfs = new Dictionary<CKD, DocumentedRefusal>
-            {
-                [CKD.CKD_NULL] = new("applies no KDF at all", "CKD_SHA256_KDF"),
-            }.ToReadOnlyTable(),
-            DocumentedRefusedKeyAgreementKeyTypes = new Dictionary<CKK, DocumentedRefusal>
-            {
-                [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are refused.", "a CKK_EC key"),
-            }.ToReadOnlyTable(),
-            DocumentedRefusedPrfs = ReadOnlyTable<string, DocumentedRefusal>.Empty,
+                Mechanisms = new Dictionary<CKM, DocumentedRefusal>
+                {
+                    [DocumentedRefusedMechanism] = new("it is cryptographically broken", "SHA256"),
+                    [DocumentedRefusedMechanismNoAlternative] = new("it is a broken stream cipher.", null),
+                    [DualMechanism] = new("key transport is refused", null),
+                }.ToReadOnlyTable(),
+                Hashes = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+                {
+                    ["MD5"] = new("broken hash", "SHA256"),
+                }.ToReadOnlyTable(StringComparer.Ordinal),
+                Curves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+                {
+                    ["1.2.3.9"] = new("too weak", null),
+                }.ToReadOnlyTable(StringComparer.Ordinal),
+                Kdfs = new Dictionary<CKD, DocumentedRefusal>
+                {
+                    [CKD.CKD_NULL] = new("applies no KDF at all", "CKD_SHA256_KDF"),
+                }.ToReadOnlyTable(),
+                KeyAgreementKeyTypes = new Dictionary<CKK, DocumentedRefusal>
+                {
+                    [CKK.CKK_EC_MONTGOMERY] = new("Montgomery keys are refused.", "a CKK_EC key"),
+                }.ToReadOnlyTable(),
+            },
         };
 
     private static Dictionary<TKey, MechanismRule> Edited<TKey>(Dictionary<TKey, MechanismRule> rules, Action<Dictionary<TKey, MechanismRule>>? edit)

@@ -69,16 +69,166 @@ internal static class NistApprovedDefinition
         foreach ((string name, AllowedHash hash) in BuildAllowedHashes()) b.AllowHash(name, hash.Operations, hash.Rationale);
         foreach ((string oid, string rationale) in curves) b.AllowCurve(oid, rationale);
         foreach ((CKD kdf, string rationale) in BuildAllowedKdfs()) b.AllowKeyAgreementKdf(kdf, rationale);
-        foreach ((CKM mechanism, DocumentedRefusal refusal) in BuildDocumentedRefusedMechanisms()) b.DocumentRefusedMechanism(mechanism, refusal);
-        foreach ((string hash, DocumentedRefusal refusal) in BuildDocumentedRefusedHashes()) b.DocumentRefusedHash(hash, refusal);
-        foreach ((string oid, DocumentedRefusal refusal) in BuildDocumentedRefusedCurves()) b.DocumentRefusedCurve(oid, refusal);
-        foreach ((CKD kdf, DocumentedRefusal refusal) in BuildDocumentedRefusedKdfs()) b.DocumentRefusedKdf(kdf, refusal);
-        foreach ((string prf, DocumentedRefusal refusal) in BuildDocumentedRefusedPrfs()) b.DocumentRefusedPrf(prf, refusal);
+        b.WithRefusals(static () => Refusals.Value);
         b.AllowKeyAgreementKeyType(CKK.CKK_EC, "SP 800-56A Rev.3 §5.7.1.2 (ECC CDH over an SP 800-186 prime curve)");
-        b.DocumentRefusedKeyAgreementKeyType(CKK.CKK_EC_MONTGOMERY, new(
-            "SP 800-56A Rev.3 specifies no key-agreement scheme over Curve25519 or Curve448 (X25519/X448), so key agreement with an existing X25519/X448 key has no approval.",
-            "ECDH with a CKK_EC key on a NIST prime curve"));
         return b.Build();
+    }
+
+    // The documented refusals, built the first time a denial or the documentation needs them: this class's static
+    // constructor runs then, once per process, not at library load. They never change a verdict.
+    private static class Refusals
+    {
+        internal static readonly PolicyRefusals Value = new()
+        {
+            Mechanisms = new(BuildDocumentedRefusedMechanisms()),
+            Hashes = new(BuildDocumentedRefusedHashes(), StringComparer.Ordinal),
+            Curves = new(BuildDocumentedRefusedCurves(), StringComparer.Ordinal),
+            Kdfs = new(BuildDocumentedRefusedKdfs()),
+            KeyAgreementKeyTypes = new(BuildDocumentedRefusedKeyAgreementKeyTypes()),
+            Prfs = new(BuildDocumentedRefusedPrfs(), StringComparer.Ordinal),
+        };
+
+        private static Dictionary<CKK, DocumentedRefusal> BuildDocumentedRefusedKeyAgreementKeyTypes() => new()
+        {
+            [CKK.CKK_EC_MONTGOMERY] = new(
+                "SP 800-56A Rev.3 specifies no key-agreement scheme over Curve25519 or Curve448 (X25519/X448), so key agreement with an existing X25519/X448 key has no approval.",
+                "ECDH with a CKK_EC key on a NIST prime curve"),
+        };
+
+        /// <summary>The mechanisms considered and refused, each with the source that excludes it.</summary>
+        private static Dictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
+        {
+            var refused = new Dictionary<CKM, DocumentedRefusal>();
+
+            void Refuse(string reason, string? alternative, params CKM[] mechanisms)
+            {
+                var refusal = new DocumentedRefusal(reason, alternative);
+                foreach (CKM m in mechanisms) refused[m] = refusal;
+            }
+
+            Refuse(
+                "FIPS 186-5 withdrew Appendix E; RSA key generation via ANSI X9.31 is no longer an approved method.",
+                "CKM_RSA_PKCS_KEY_PAIR_GEN",
+                CKM.CKM_RSA_X9_31_KEY_PAIR_GEN);
+            Refuse(
+                "Not on the SP 800-140C Rev.2 CMVP-approved algorithm list; ChaCha20-Poly1305 has no FIPS 140-3 validation entry.",
+                "CKM_AES_GCM",
+                CKM.CKM_CHACHA20_POLY1305, CKM.CKM_CHACHA20);
+            Refuse(
+                "Its padding is vendor-defined: some tokens implement RFC 5649 (SP 800-38F KWP), others KW over " +
+                "PKCS#7-padded input, which is not an SP 800-38F method. Whether a given token's wrap is approved " +
+                "cannot be told from the mechanism, so it is not approved.",
+                "CKM_AES_KEY_WRAP_KWP (RFC 5649) or CKM_AES_KEY_WRAP",
+                CKM.CKM_AES_KEY_WRAP_PAD);
+            Refuse(
+                "SP 800-186 specifies Curve25519 and Curve448, but FIPS 186-5 approves them only for EdDSA (Ed25519/Ed448) and SP 800-56A Rev.3 has no X25519/X448 key-agreement scheme, so X25519/X448 key generation has no approval.",
+                "CKM_EC_KEY_PAIR_GEN (a NIST prime curve) or CKM_EC_EDWARDS_KEY_PAIR_GEN",
+                CKM.CKM_EC_MONTGOMERY_KEY_PAIR_GEN);
+            Refuse(
+                "FIPS 180-4 §5.3.6 approves SHA-512/t only for t = 224 and t = 256, which have their own mechanisms; " +
+                "a caller-chosen truncation has no approval.",
+                "CKM_SHA512_224 or CKM_SHA512_256",
+                CKM.CKM_SHA512_T);
+            Refuse(
+                "FIPS 204 §5.4 / FIPS 205 §10 require the pre-hash to give at least 128-bit collision strength; " +
+                "SHA-224 / SHA3-224 give only ~112 bits.",
+                "the SHA-256/384/512 or SHA3-256/384/512 pre-hash variants",
+                CKM.CKM_HASH_ML_DSA_SHA224, CKM.CKM_HASH_ML_DSA_SHA3_224,
+                CKM.CKM_HASH_SLH_DSA_SHA224, CKM.CKM_HASH_SLH_DSA_SHA3_224);
+
+            // --- Ciphers with no FIPS 140-3 CMVP-approved algorithm entry (SP 800-140C Rev.2) ---
+            const string NotCmvpApproved = "Not on the SP 800-140C Rev.2 CMVP-approved algorithm list.";
+            const string AesCbcGcmOrCcm = "CKM_AES_CBC, CKM_AES_GCM, or CKM_AES_CCM";
+
+            Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
+                CKM.CKM_DES_KEY_GEN, CKM.CKM_DES_ECB, CKM.CKM_DES_CBC, CKM.CKM_DES_CBC_PAD,
+                CKM.CKM_DES_MAC, CKM.CKM_DES_MAC_GENERAL,
+                CKM.CKM_DES_OFB64, CKM.CKM_DES_OFB8, CKM.CKM_DES_CFB64, CKM.CKM_DES_CFB8);
+            Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
+                CKM.CKM_CAST_KEY_GEN, CKM.CKM_CAST_ECB, CKM.CKM_CAST_CBC, CKM.CKM_CAST_MAC, CKM.CKM_CAST_MAC_GENERAL, CKM.CKM_CAST_CBC_PAD,
+                CKM.CKM_CAST3_KEY_GEN, CKM.CKM_CAST3_ECB, CKM.CKM_CAST3_CBC, CKM.CKM_CAST3_MAC, CKM.CKM_CAST3_MAC_GENERAL, CKM.CKM_CAST3_CBC_PAD,
+                CKM.CKM_CAST128_KEY_GEN, CKM.CKM_CAST128_ECB, CKM.CKM_CAST128_CBC, CKM.CKM_CAST128_MAC, CKM.CKM_CAST128_MAC_GENERAL, CKM.CKM_CAST128_CBC_PAD);
+            Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
+                CKM.CKM_RC2_KEY_GEN, CKM.CKM_RC2_ECB, CKM.CKM_RC2_CBC, CKM.CKM_RC2_MAC, CKM.CKM_RC2_MAC_GENERAL, CKM.CKM_RC2_CBC_PAD,
+                CKM.CKM_RC4_KEY_GEN, CKM.CKM_RC4,
+                CKM.CKM_RC5_KEY_GEN, CKM.CKM_RC5_ECB, CKM.CKM_RC5_CBC, CKM.CKM_RC5_MAC, CKM.CKM_RC5_MAC_GENERAL, CKM.CKM_RC5_CBC_PAD);
+            Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
+                CKM.CKM_BLOWFISH_KEY_GEN, CKM.CKM_BLOWFISH_CBC, CKM.CKM_BLOWFISH_CBC_PAD);
+            Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
+                CKM.CKM_IDEA_KEY_GEN, CKM.CKM_IDEA_ECB, CKM.CKM_IDEA_CBC, CKM.CKM_IDEA_MAC, CKM.CKM_IDEA_MAC_GENERAL, CKM.CKM_IDEA_CBC_PAD);
+            Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
+                CKM.CKM_SEED_KEY_GEN, CKM.CKM_SEED_ECB, CKM.CKM_SEED_CBC, CKM.CKM_SEED_MAC, CKM.CKM_SEED_MAC_GENERAL, CKM.CKM_SEED_CBC_PAD);
+            Refuse("Skipjack (Clipper/Capstone) was withdrawn and is not on the SP 800-140C Rev.2 CMVP-approved algorithm list.",
+                "CKM_AES_KEY_WRAP, CKM_AES_KEY_WRAP_KWP, or CKM_AES_GCM",
+                CKM.CKM_SKIPJACK_KEY_GEN, CKM.CKM_SKIPJACK_ECB64, CKM.CKM_SKIPJACK_CBC64,
+                CKM.CKM_SKIPJACK_OFB64, CKM.CKM_SKIPJACK_CFB64, CKM.CKM_SKIPJACK_CFB32, CKM.CKM_SKIPJACK_CFB16, CKM.CKM_SKIPJACK_CFB8,
+                CKM.CKM_SKIPJACK_WRAP, CKM.CKM_SKIPJACK_PRIVATE_WRAP, CKM.CKM_SKIPJACK_RELAYX);
+            Refuse("GOST algorithms (GOST 28147-89, GOST R 34.10/34.11) are Russian national standards, not on the SP 800-140C Rev.2 CMVP-approved algorithm list.",
+                "an approved AES cipher, ECDSA signature, or SHA-2/SHA-3 hash",
+                CKM.CKM_GOSTR3410_KEY_PAIR_GEN, CKM.CKM_GOSTR3410, CKM.CKM_GOSTR3410_WITH_GOSTR3411,
+                CKM.CKM_GOSTR3410_KEY_WRAP, CKM.CKM_GOSTR3410_DERIVE, CKM.CKM_GOSTR3411, CKM.CKM_GOSTR3411_HMAC,
+                CKM.CKM_GOST28147_KEY_GEN, CKM.CKM_GOST28147_ECB, CKM.CKM_GOST28147, CKM.CKM_GOST28147_MAC, CKM.CKM_GOST28147_KEY_WRAP);
+
+            // --- Hashes with no FIPS 180-4 / FIPS 202 approval ---
+            Refuse("Not defined by FIPS 180-4 or FIPS 202; MD2 and MD5 are cryptographically broken.",
+                "CKM_SHA256 or stronger",
+                CKM.CKM_MD2, CKM.CKM_MD5, CKM.CKM_RIPEMD128, CKM.CKM_RIPEMD160);
+
+            return refused;
+        }
+
+        private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes() => new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+        {
+            ["MD5"] = new("Not defined by FIPS 180-4 or FIPS 202; MD5 is cryptographically broken.", "SHA256"),
+        };
+
+        private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
+        {
+            var curves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal);
+            var refusal = new DocumentedRefusal(
+                "SP 800-186 lists no Brainpool curve (RFC 5639); FIPS 186-5 Appendix A approves only the NIST prime curves.",
+                "NistP256, NistP384, or NistP521");
+
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP256r1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP256t1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP320r1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP320t1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP384r1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP384t1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP512r1.Oid!] = refusal;
+            curves[Pkcs11ECCurve.NamedCurves.BrainpoolP512t1.Oid!] = refusal;
+
+            return curves;
+        }
+
+        private static Dictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
+        {
+            const string AnsiX963Sha3NotDefined =
+                "SP 800-135 Rev.1 §5.1 approves the ANSI X9.63 KDF only with a FIPS 180 hash; no SHA-3 variant is defined.";
+
+            return new Dictionary<CKD, DocumentedRefusal>
+            {
+                [CKD.CKD_SHA3_224_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_224_KDF_SP800"),
+                [CKD.CKD_SHA3_256_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_256_KDF_SP800"),
+                [CKD.CKD_SHA3_384_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_384_KDF_SP800"),
+                [CKD.CKD_SHA3_512_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_512_KDF_SP800"),
+            };
+        }
+
+        // --- KDF PRFs (documentation only; see the KDF PRF checks in NistApprovedWording.cs, which
+        // decides the verdict, and DocumentedRefusedPrfs' remarks) ---
+
+        private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
+        {
+            const string GostReason = "GOST R 34.11-94 is a regional (Russian national standard) hash that has not been reviewed for this policy.";
+            const string ApprovedPrf = "an approved PRF (HMAC over an approved hash, or AES-CMAC where the mechanism allows it)";
+
+            return new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
+            {
+                [nameof(CKP.CKP_PKCS5_PBKD2_HMAC_GOSTR3411)] = new(GostReason, ApprovedPrf),
+                [nameof(CKM.CKM_GOSTR3411_HMAC)] = new(GostReason, ApprovedPrf),
+            };
+        }
     }
 
     // --- Mechanisms ---
@@ -214,88 +364,6 @@ internal static class NistApprovedDefinition
         return rules;
     }
 
-    /// <summary>The mechanisms considered and refused, each with the source that excludes it.</summary>
-    private static Dictionary<CKM, DocumentedRefusal> BuildDocumentedRefusedMechanisms()
-    {
-        var refused = new Dictionary<CKM, DocumentedRefusal>();
-
-        void Refuse(string reason, string? alternative, params CKM[] mechanisms)
-        {
-            var refusal = new DocumentedRefusal(reason, alternative);
-            foreach (CKM m in mechanisms) refused[m] = refusal;
-        }
-
-        Refuse(
-            "FIPS 186-5 withdrew Appendix E; RSA key generation via ANSI X9.31 is no longer an approved method.",
-            "CKM_RSA_PKCS_KEY_PAIR_GEN",
-            CKM.CKM_RSA_X9_31_KEY_PAIR_GEN);
-        Refuse(
-            "Not on the SP 800-140C Rev.2 CMVP-approved algorithm list; ChaCha20-Poly1305 has no FIPS 140-3 validation entry.",
-            "CKM_AES_GCM",
-            CKM.CKM_CHACHA20_POLY1305, CKM.CKM_CHACHA20);
-        Refuse(
-            "Its padding is vendor-defined: some tokens implement RFC 5649 (SP 800-38F KWP), others KW over " +
-            "PKCS#7-padded input, which is not an SP 800-38F method. Whether a given token's wrap is approved " +
-            "cannot be told from the mechanism, so it is not approved.",
-            "CKM_AES_KEY_WRAP_KWP (RFC 5649) or CKM_AES_KEY_WRAP",
-            CKM.CKM_AES_KEY_WRAP_PAD);
-        Refuse(
-            "SP 800-186 specifies Curve25519 and Curve448, but FIPS 186-5 approves them only for EdDSA (Ed25519/Ed448) and SP 800-56A Rev.3 has no X25519/X448 key-agreement scheme, so X25519/X448 key generation has no approval.",
-            "CKM_EC_KEY_PAIR_GEN (a NIST prime curve) or CKM_EC_EDWARDS_KEY_PAIR_GEN",
-            CKM.CKM_EC_MONTGOMERY_KEY_PAIR_GEN);
-        Refuse(
-            "FIPS 180-4 §5.3.6 approves SHA-512/t only for t = 224 and t = 256, which have their own mechanisms; " +
-            "a caller-chosen truncation has no approval.",
-            "CKM_SHA512_224 or CKM_SHA512_256",
-            CKM.CKM_SHA512_T);
-        Refuse(
-            "FIPS 204 §5.4 / FIPS 205 §10 require the pre-hash to give at least 128-bit collision strength; " +
-            "SHA-224 / SHA3-224 give only ~112 bits.",
-            "the SHA-256/384/512 or SHA3-256/384/512 pre-hash variants",
-            CKM.CKM_HASH_ML_DSA_SHA224, CKM.CKM_HASH_ML_DSA_SHA3_224,
-            CKM.CKM_HASH_SLH_DSA_SHA224, CKM.CKM_HASH_SLH_DSA_SHA3_224);
-
-        // --- Ciphers with no FIPS 140-3 CMVP-approved algorithm entry (SP 800-140C Rev.2) ---
-        const string NotCmvpApproved = "Not on the SP 800-140C Rev.2 CMVP-approved algorithm list.";
-        const string AesCbcGcmOrCcm = "CKM_AES_CBC, CKM_AES_GCM, or CKM_AES_CCM";
-
-        Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
-            CKM.CKM_DES_KEY_GEN, CKM.CKM_DES_ECB, CKM.CKM_DES_CBC, CKM.CKM_DES_CBC_PAD,
-            CKM.CKM_DES_MAC, CKM.CKM_DES_MAC_GENERAL,
-            CKM.CKM_DES_OFB64, CKM.CKM_DES_OFB8, CKM.CKM_DES_CFB64, CKM.CKM_DES_CFB8);
-        Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
-            CKM.CKM_CAST_KEY_GEN, CKM.CKM_CAST_ECB, CKM.CKM_CAST_CBC, CKM.CKM_CAST_MAC, CKM.CKM_CAST_MAC_GENERAL, CKM.CKM_CAST_CBC_PAD,
-            CKM.CKM_CAST3_KEY_GEN, CKM.CKM_CAST3_ECB, CKM.CKM_CAST3_CBC, CKM.CKM_CAST3_MAC, CKM.CKM_CAST3_MAC_GENERAL, CKM.CKM_CAST3_CBC_PAD,
-            CKM.CKM_CAST128_KEY_GEN, CKM.CKM_CAST128_ECB, CKM.CKM_CAST128_CBC, CKM.CKM_CAST128_MAC, CKM.CKM_CAST128_MAC_GENERAL, CKM.CKM_CAST128_CBC_PAD);
-        Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
-            CKM.CKM_RC2_KEY_GEN, CKM.CKM_RC2_ECB, CKM.CKM_RC2_CBC, CKM.CKM_RC2_MAC, CKM.CKM_RC2_MAC_GENERAL, CKM.CKM_RC2_CBC_PAD,
-            CKM.CKM_RC4_KEY_GEN, CKM.CKM_RC4,
-            CKM.CKM_RC5_KEY_GEN, CKM.CKM_RC5_ECB, CKM.CKM_RC5_CBC, CKM.CKM_RC5_MAC, CKM.CKM_RC5_MAC_GENERAL, CKM.CKM_RC5_CBC_PAD);
-        Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
-            CKM.CKM_BLOWFISH_KEY_GEN, CKM.CKM_BLOWFISH_CBC, CKM.CKM_BLOWFISH_CBC_PAD);
-        Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
-            CKM.CKM_IDEA_KEY_GEN, CKM.CKM_IDEA_ECB, CKM.CKM_IDEA_CBC, CKM.CKM_IDEA_MAC, CKM.CKM_IDEA_MAC_GENERAL, CKM.CKM_IDEA_CBC_PAD);
-        Refuse(NotCmvpApproved, AesCbcGcmOrCcm,
-            CKM.CKM_SEED_KEY_GEN, CKM.CKM_SEED_ECB, CKM.CKM_SEED_CBC, CKM.CKM_SEED_MAC, CKM.CKM_SEED_MAC_GENERAL, CKM.CKM_SEED_CBC_PAD);
-        Refuse("Skipjack (Clipper/Capstone) was withdrawn and is not on the SP 800-140C Rev.2 CMVP-approved algorithm list.",
-            "CKM_AES_KEY_WRAP, CKM_AES_KEY_WRAP_KWP, or CKM_AES_GCM",
-            CKM.CKM_SKIPJACK_KEY_GEN, CKM.CKM_SKIPJACK_ECB64, CKM.CKM_SKIPJACK_CBC64,
-            CKM.CKM_SKIPJACK_OFB64, CKM.CKM_SKIPJACK_CFB64, CKM.CKM_SKIPJACK_CFB32, CKM.CKM_SKIPJACK_CFB16, CKM.CKM_SKIPJACK_CFB8,
-            CKM.CKM_SKIPJACK_WRAP, CKM.CKM_SKIPJACK_PRIVATE_WRAP, CKM.CKM_SKIPJACK_RELAYX);
-        Refuse("GOST algorithms (GOST 28147-89, GOST R 34.10/34.11) are Russian national standards, not on the SP 800-140C Rev.2 CMVP-approved algorithm list.",
-            "an approved AES cipher, ECDSA signature, or SHA-2/SHA-3 hash",
-            CKM.CKM_GOSTR3410_KEY_PAIR_GEN, CKM.CKM_GOSTR3410, CKM.CKM_GOSTR3410_WITH_GOSTR3411,
-            CKM.CKM_GOSTR3410_KEY_WRAP, CKM.CKM_GOSTR3410_DERIVE, CKM.CKM_GOSTR3411, CKM.CKM_GOSTR3411_HMAC,
-            CKM.CKM_GOST28147_KEY_GEN, CKM.CKM_GOST28147_ECB, CKM.CKM_GOST28147, CKM.CKM_GOST28147_MAC, CKM.CKM_GOST28147_KEY_WRAP);
-
-        // --- Hashes with no FIPS 180-4 / FIPS 202 approval ---
-        Refuse("Not defined by FIPS 180-4 or FIPS 202; MD2 and MD5 are cryptographically broken.",
-            "CKM_SHA256 or stronger",
-            CKM.CKM_MD2, CKM.CKM_MD5, CKM.CKM_RIPEMD128, CKM.CKM_RIPEMD160);
-
-        return refused;
-    }
-
     // --- Hashes (HashUseRequest) ---
 
     private static Dictionary<string, AllowedHash> BuildAllowedHashes() => new Dictionary<string, AllowedHash>(StringComparer.Ordinal)
@@ -309,11 +377,6 @@ internal static class NistApprovedDefinition
         // Legacy use: verifying an old signature only (SP 800-131A Rev.2 §9); any other operation is
         // refused with this rationale quoted.
         ["SHA1"] = new(S.Verify, "SP 800-131A Rev.2 §9 (legacy-use verification only; SHA-1 signature generation is no longer approved)"),
-    };
-
-    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedHashes() => new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-    {
-        ["MD5"] = new("Not defined by FIPS 180-4 or FIPS 202; MD5 is cryptographically broken.", "SHA256"),
     };
 
     // --- EC curves (EcKeyGenerationRequest) ---
@@ -331,25 +394,6 @@ internal static class NistApprovedDefinition
         curves[Pkcs11ECCurve.NamedCurves.NistP256.Oid!] = Rationale;
         curves[Pkcs11ECCurve.NamedCurves.NistP384.Oid!] = Rationale;
         curves[Pkcs11ECCurve.NamedCurves.NistP521.Oid!] = Rationale;
-
-        return curves;
-    }
-
-    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedCurves()
-    {
-        var curves = new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal);
-        var refusal = new DocumentedRefusal(
-            "SP 800-186 lists no Brainpool curve (RFC 5639); FIPS 186-5 Appendix A approves only the NIST prime curves.",
-            "NistP256, NistP384, or NistP521");
-
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP256r1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP256t1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP320r1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP320t1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP384r1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP384t1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP512r1.Oid!] = refusal;
-        curves[Pkcs11ECCurve.NamedCurves.BrainpoolP512t1.Oid!] = refusal;
 
         return curves;
     }
@@ -383,34 +427,4 @@ internal static class NistApprovedDefinition
             [CKD.CKD_SHA3_512_KDF_SP800] = OneStepKdf,
         };
     }
-
-    private static Dictionary<CKD, DocumentedRefusal> BuildDocumentedRefusedKdfs()
-    {
-        const string AnsiX963Sha3NotDefined =
-            "SP 800-135 Rev.1 §5.1 approves the ANSI X9.63 KDF only with a FIPS 180 hash; no SHA-3 variant is defined.";
-
-        return new Dictionary<CKD, DocumentedRefusal>
-        {
-            [CKD.CKD_SHA3_224_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_224_KDF_SP800"),
-            [CKD.CKD_SHA3_256_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_256_KDF_SP800"),
-            [CKD.CKD_SHA3_384_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_384_KDF_SP800"),
-            [CKD.CKD_SHA3_512_KDF] = new(AnsiX963Sha3NotDefined, "CKD_SHA3_512_KDF_SP800"),
-        };
-    }
-
-    // --- KDF PRFs (documentation only; see the KDF PRF checks in NistApprovedWording.cs, which
-    // decides the verdict, and DocumentedRefusedPrfs' remarks) ---
-
-    private static Dictionary<string, DocumentedRefusal> BuildDocumentedRefusedPrfs()
-    {
-        const string GostReason = "GOST R 34.11-94 is a regional (Russian national standard) hash that has not been reviewed for this policy.";
-        const string ApprovedPrf = "an approved PRF (HMAC over an approved hash, or AES-CMAC where the mechanism allows it)";
-
-        return new Dictionary<string, DocumentedRefusal>(StringComparer.Ordinal)
-        {
-            [nameof(CKP.CKP_PKCS5_PBKD2_HMAC_GOSTR3411)] = new(GostReason, ApprovedPrf),
-            [nameof(CKM.CKM_GOSTR3411_HMAC)] = new(GostReason, ApprovedPrf),
-        };
-    }
-
 }

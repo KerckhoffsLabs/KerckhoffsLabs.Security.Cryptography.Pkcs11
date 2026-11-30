@@ -129,12 +129,6 @@ public sealed class PolicyCatalogueConsistencyTests
         KeyMaterialExport = c.KeyMaterialExport,
         KeyStrength = c.KeyStrength,
         UnlistedMechanismHint = c.UnlistedMechanismHint,
-        DocumentedRefusedMechanisms = ReadOnlyTable<CKM, DocumentedRefusal>.Empty,
-        DocumentedRefusedHashes = ReadOnlyTable<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedCurves = ReadOnlyTable<string, DocumentedRefusal>.Empty,
-        DocumentedRefusedKdfs = ReadOnlyTable<CKD, DocumentedRefusal>.Empty,
-        DocumentedRefusedKeyAgreementKeyTypes = ReadOnlyTable<CKK, DocumentedRefusal>.Empty,
-        DocumentedRefusedPrfs = ReadOnlyTable<string, DocumentedRefusal>.Empty,
     };
 
     private static IEnumerable<PolicyRequest> EveryRequest(PolicyCatalogue c)
