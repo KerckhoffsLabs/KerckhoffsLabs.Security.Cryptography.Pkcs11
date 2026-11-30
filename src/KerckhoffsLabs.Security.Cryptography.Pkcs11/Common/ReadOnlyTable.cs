@@ -79,7 +79,7 @@ internal sealed class ReadOnlyHashSet<T> : IReadOnlySet<T>
         => _items = new HashSet<T>(items, comparer);
 
     /// <summary>A set with no elements.</summary>
-    public static ReadOnlyHashSet<T> Empty { get; } = new(Array.Empty<T>());
+    public static ReadOnlyHashSet<T> Empty { get; } = new([]);
 
     /// <inheritdoc/>
     public int Count => _items.Count;
