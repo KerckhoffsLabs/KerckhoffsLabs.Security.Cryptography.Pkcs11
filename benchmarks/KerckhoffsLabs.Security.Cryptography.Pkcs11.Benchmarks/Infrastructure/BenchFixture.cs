@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy;
+using Microsoft.Extensions.Logging;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Infrastructure;
 
@@ -67,7 +68,7 @@ public sealed unsafe class BenchFixture : IDisposable
     public nuint Slot { get; }
     public nuint RawSession { get; }
 
-    private BenchFixture(Backend backend, bool openSessions, bool inspectKeys, bool useOsLocking)
+    private BenchFixture(Backend backend, bool openSessions, bool inspectKeys, bool useOsLocking, ILoggerFactory? loggerFactory)
     {
         Backend = backend;
         string path = BenchEnvironment.ModulePath(backend);
@@ -75,6 +76,7 @@ public sealed unsafe class BenchFixture : IDisposable
         {
             Policy = inspectKeys ? CryptoPolicy.Recommended : new WithoutKeyInspection(CryptoPolicy.Recommended),
             UseOsLocking = useOsLocking,
+            LoggerFactory = loggerFactory,
         });
         Raw = new RawCryptoki(path);
         // Optional no-op knobs from the environment (the --calls fallback checks, the slow-module mode).
@@ -107,8 +109,9 @@ public sealed unsafe class BenchFixture : IDisposable
         RawSession = s;
     }
 
-    public static BenchFixture Open(Backend backend, bool openSessions = true, bool inspectKeys = true, bool useOsLocking = true)
-        => new(backend, openSessions, inspectKeys, useOsLocking);
+    public static BenchFixture Open(Backend backend, bool openSessions = true, bool inspectKeys = true, bool useOsLocking = true,
+        ILoggerFactory? loggerFactory = null)
+        => new(backend, openSessions, inspectKeys, useOsLocking, loggerFactory);
 
     /// <summary>Another read-write session under the fixture's login, as a second thread would open one.</summary>
     public Pkcs11Session OpenWorkerSession()

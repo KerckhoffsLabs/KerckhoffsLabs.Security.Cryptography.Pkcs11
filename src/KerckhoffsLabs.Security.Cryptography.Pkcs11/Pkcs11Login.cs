@@ -273,7 +273,7 @@ public sealed class Pkcs11Login : IDisposable
             }
             // The module's answer stays as the inner exception of a refusal. The token allows no further session
             // of the kind asked for: the login lends its own, if it can.
-            return _hold.Record.TryLend(share, library, access, policy, library.LoggerFactory, out string? refusal)
+            return _hold.Record.TryLend(share, library, access, policy, library.Logger, out string? refusal)
                 ?? throw new Pkcs11SessionException(CKR.CKR_SESSION_COUNT, Pkcs11Operations.OpOpenSession,
                     refusal!, ex);
         }

@@ -39,9 +39,14 @@ public sealed class Pkcs11LibraryOptions
     private readonly Pbkdf2ParametersLayout _pbkdf2ParametersLayout;
 
     /// <summary>
-    /// Logger factory for the library and every <see cref="Pkcs11Slot"/>/<c>Pkcs11SessionCore</c> it
+    /// Logger factory for the library and every <see cref="Pkcs11Slot"/>, session and login it
     /// produces, or <see langword="null"/> (the default) for no logging.
     /// </summary>
+    /// <remarks>
+    /// The library asks the factory for one logger, once, when it is constructed, in the category
+    /// <c>KerckhoffsLabs.Security.Cryptography.Pkcs11</c>; everything it produces logs there. A factory
+    /// that throws makes the library's constructor throw, before the module is loaded.
+    /// </remarks>
     public ILoggerFactory? LoggerFactory { get; init; }
 
     /// <summary>
