@@ -208,11 +208,17 @@ internal sealed partial class TokenLoginRecord
         /// <summary>Whether this ticket counts on a record's gate, as the outer operation (not nested, not <see langword="default"/>).</summary>
         internal bool IsOuter => _record is not null && _depth == 1;
 
+        public void Dispose() => Release();
+
+        /// <summary>
+        /// Gives the count back: what <see cref="Dispose"/> does, for a lease that releases the ticket at its place
+        /// among the other things it gives back rather than at the end of a <c>using</c>.
+        /// </summary>
         // A ticket given back on another thread would unbalance the per-thread operation depth and stamp the next
         // operation with a stale login: that is a bug in the library, refused loudly rather than absorbed.
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3877:Exceptions should not be thrown from unexpected methods",
             Justification = "Disposal on a foreign thread, or of a nested ticket after its outer one, is an internal invariant violation, never caller-reachable.")]
-        public void Dispose()
+        internal void Release()
         {
             if (_record is null)
                 return;

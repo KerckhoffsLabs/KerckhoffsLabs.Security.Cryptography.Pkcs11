@@ -325,14 +325,15 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     // Gives back what a lease took, in the reverse of the order taken. An ordinary core: the gate, then the reference,
     // then the lock. An anchor-side core: the reference, then the lock, then the gate. Each step runs whatever the one
     // before it threw: giving the gate back may send a deferred logout, and a logger that throws there must not leave the
-    // lock held or the handle referenced.
+    // lock held or the handle referenced. The gate's ticket is released explicitly, at its place in that order: a using
+    // could only give it back last.
     private static void Undo(LockState state, LeaseKind kind, Pkcs11SessionHandle? handle, in TokenLoginRecord.OperationTicket operation)
     {
         bool gateFirst = (kind & LeaseKind.GateFirst) != 0;
         try
         {
             if (!gateFirst)
-                operation.Dispose();
+                operation.Release();
         }
         finally
         {
@@ -356,7 +357,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
                     if ((kind & LeaseKind.CountsRecordSend) != 0)
                         Interlocked.Decrement(ref state.RecordSends);
                     if (gateFirst)
-                        operation.Dispose();
+                        operation.Release();
                 }
             }
         }
