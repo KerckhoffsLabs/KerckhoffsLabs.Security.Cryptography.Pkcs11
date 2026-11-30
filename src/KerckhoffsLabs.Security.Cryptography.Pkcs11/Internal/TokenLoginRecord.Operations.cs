@@ -15,14 +15,29 @@ internal sealed partial class TokenLoginRecord
     /// it (see the class remarks). Never waits. Dispose it on the thread that took it, once.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Not counted: an operation on the thread that holds the transition semaphore (the record's own sends, which no
     /// logout can race, as a logout needs that semaphore), and one that starts while the login is ending (its last
     /// holder gone): such an operation finds private handles refused, so the logout need not wait for it.
+    /// </para>
+    /// <para>
+    /// Nor counted again: an operation nested in one this thread is already inside on this record (a key's own lease,
+    /// then the session operation's, then the key-strength read's). It only deepens the thread's depth: the outer one
+    /// already counts on the gate, holds its epoch and fixed the login stamp, and it ends after the nested one, as
+    /// every lease is given back in the reverse of the order taken. No lock, no epoch entry, no allocation.
+    /// </para>
     /// </remarks>
     public IDisposable EnterOperation()
     {
         if (Volatile.Read(ref _transitionOwner) == Environment.CurrentManagedThreadId)
             return NoOperation.Instance;
+
+        int outer = _operationDepth.Value;
+        if (outer > 0)
+        {
+            _operationDepth.Value = outer + 1;
+            return _nestedOperation;
+        }
 
         bool counted;
         int epoch;
@@ -36,10 +51,8 @@ internal sealed partial class TokenLoginRecord
             _operationsByEpoch[epoch] = _operationsByEpoch.GetValueOrDefault(epoch) + 1;
             stamp = StampLocked();
         }
-        int depth = _operationDepth.Value;
-        if (depth == 0)
-            _operationStamp.Value = stamp;
-        _operationDepth.Value = depth + 1;
+        _operationStamp.Value = stamp;
+        _operationDepth.Value = 1;
         EnterOperationOnThread();
         return new OperationLease(this, counted, epoch, Environment.CurrentManagedThreadId);
     }
@@ -135,6 +148,28 @@ internal sealed partial class TokenLoginRecord
             }
             if (Interlocked.Exchange(ref _released, 1) == 0)
                 record.ExitOperation(counted, epoch);
+        }
+    }
+
+    /// <summary>
+    /// The lease of an operation nested in one this thread is inside on the record (see <see cref="EnterOperation"/>):
+    /// one per record, as it holds nothing of its own. Giving it back only shallows the thread's depth.
+    /// </summary>
+    private sealed class NestedOperation(TokenLoginRecord record) : IDisposable
+    {
+        // The outer lease is still held, so the depth is 2 or more here: less means this is given back on another
+        // thread, or after its outer lease, a bug in the library that would end the outer operation's count early.
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3877:Exceptions should not be thrown from unexpected methods",
+            Justification = "A nested lease given back on a foreign thread or after its outer one is an internal invariant violation, never caller-reachable.")]
+        public void Dispose()
+        {
+            int depth = record._operationDepth.Value;
+            if (depth < 2)
+            {
+                throw new InvalidOperationException(
+                    "A nested operation's lease must be given back on the thread that took it, before the operation it is nested in.");
+            }
+            record._operationDepth.Value = depth - 1;
         }
     }
 

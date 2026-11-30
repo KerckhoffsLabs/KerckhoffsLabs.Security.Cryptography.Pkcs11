@@ -133,6 +133,9 @@ internal sealed partial class TokenLoginRecord
     // object found or made in an operation is stamped with the state the operation started under.
     private readonly ThreadLocal<int> _operationDepth = new();
 
+    // What EnterOperation returns for an operation nested in one this thread is already inside on this record.
+    private readonly IDisposable _nestedOperation;
+
     // How many operations this thread is inside, on any token: a first login from inside one does not wait for the
     // operations in flight, since a thread inside an operation on another token, logging in to this one's, would wait
     // for this thread as this thread waits for it.
@@ -195,6 +198,7 @@ internal sealed partial class TokenLoginRecord
     {
         _slotId = slotId;
         _registry = registry;
+        _nestedOperation = new NestedOperation(this);
         RefusedPins = registry?.RefusedPinsFor(slotId) ?? new RefusedPins();
         // A record is new when the module's state is (its first load, or after C_Finalize): no login is held, so no
         // user's PIN is remembered for one.
