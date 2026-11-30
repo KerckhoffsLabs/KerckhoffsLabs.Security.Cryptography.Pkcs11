@@ -146,7 +146,7 @@ public sealed class OperationCostGuardTests
 
         long allocated = Allocated(() => session.GetAttributeValue(new ObjectHandle(1), [CKA.CKA_VALUE_LEN]).Dispose());
 
-        Assert.True(allocated <= 480, $"Reading one attribute allocated {allocated} B; the budget is 480 B.");
+        Assert.True(allocated <= 400, $"Reading one attribute allocated {allocated} B; the budget is 400 B.");
     }
 
     // The span-first workers write where the caller says: no buffer that scales with the input, on

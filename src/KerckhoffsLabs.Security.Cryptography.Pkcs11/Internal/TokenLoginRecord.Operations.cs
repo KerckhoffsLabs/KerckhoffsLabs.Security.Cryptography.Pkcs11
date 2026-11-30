@@ -11,8 +11,8 @@ internal sealed partial class TokenLoginRecord
     private static void ExitOperationOnThread() => t_operationsOnThread--;
 
     /// <summary>
-    /// Counts an operation that relies on the login until the returned lease is disposed: the final logout waits for
-    /// it (see the class remarks). Never waits. Dispose it on the thread that took it, once.
+    /// Counts an operation that relies on the login until the returned ticket is disposed: the final logout waits for
+    /// it (see the class remarks). Never waits, never allocates. Dispose it on the thread that took it.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -24,23 +24,29 @@ internal sealed partial class TokenLoginRecord
     /// Nor counted again: an operation nested in one this thread is already inside on this record (a key's own lease,
     /// then the session operation's, then the key-strength read's). It only deepens the thread's depth: the outer one
     /// already counts on the gate, holds its epoch and fixed the login stamp, and it ends after the nested one, as
-    /// every lease is given back in the reverse of the order taken. No lock, no epoch entry, no allocation.
+    /// every lease is given back in the reverse of the order taken. No lock, no epoch entry.
+    /// </para>
+    /// <para>
+    /// The ticket is a value, so it can be copied; giving it back is decided by this record's per-thread state, not by
+    /// the copy, so a second copy given back does nothing (see <see cref="OperationTicket"/>).
     /// </para>
     /// </remarks>
-    public IDisposable EnterOperation()
+    public OperationTicket EnterOperation()
     {
         if (Volatile.Read(ref _transitionOwner) == Environment.CurrentManagedThreadId)
-            return NoOperation.Instance;
+            return default;
 
-        int outer = _operationDepth.Value;
-        if (outer > 0)
+        OperationsOnThread onThread = _onThread.Value;
+        if (onThread.Depth > 0)
         {
-            _operationDepth.Value = outer + 1;
-            return _nestedOperation;
+            int depth = onThread.Depth + 1;
+            _onThread.Value = onThread with { Depth = depth };
+            return OperationTicket.Nested(this, depth);
         }
 
         bool counted;
         int epoch;
+        long ticket;
         LoginStamp stamp;
         lock (_lock)
         {
@@ -50,11 +56,11 @@ internal sealed partial class TokenLoginRecord
             epoch = _operationEpoch;
             _operationsByEpoch[epoch] = _operationsByEpoch.GetValueOrDefault(epoch) + 1;
             stamp = StampLocked();
+            ticket = ++_operationTickets;
         }
-        _operationStamp.Value = stamp;
-        _operationDepth.Value = 1;
+        _onThread.Value = new OperationsOnThread(1, stamp, ticket);
         EnterOperationOnThread();
-        return new OperationLease(this, counted, epoch, Environment.CurrentManagedThreadId);
+        return OperationTicket.Outer(this, counted, epoch, ticket);
     }
 
     // Under the transition semaphore, before a first login: with operations in flight on the token's sessions, starts a
@@ -91,7 +97,6 @@ internal sealed partial class TokenLoginRecord
     // on the token.
     private void ExitOperation(bool counted, int epoch)
     {
-        _operationDepth.Value--;
         ExitOperationOnThread();
 
         TakenAnchor? taken = null;
@@ -130,57 +135,105 @@ internal sealed partial class TokenLoginRecord
             UnderTransitionOrPost(LogOutLeftBehind);
     }
 
-    /// <summary>The count an operation takes on the record; given back once, on the thread that took it.</summary>
-    private sealed class OperationLease(TokenLoginRecord record, bool counted, int epoch, int thread) : IDisposable
+    // Gives back an outer operation's ticket: only while it is still this thread's outer operation on this record.
+    private void ExitOuterOperation(bool counted, int epoch, long ticket)
     {
-        private int _released;
+        OperationsOnThread onThread = _onThread.Value;
+        if (onThread.Depth == 0 || onThread.Ticket != ticket)
+            return; // Given back already: a copy of the ticket.
+        // Nested operations still open under this one (given back out of order) end with it: their tickets then find
+        // the depth below theirs and do nothing.
+        _onThread.Value = onThread with { Depth = 0 };
+        ExitOperation(counted, epoch);
+    }
 
-        // A lease given back on another thread would unbalance the per-thread operation depth and stamp the next
+    // Gives back a nested operation's ticket, taken at depth: shallows the thread's depth to below it.
+    private void ExitNestedOperation(int depth)
+    {
+        OperationsOnThread onThread = _onThread.Value;
+        int now = onThread.Depth;
+        // The outer operation is still open, so the depth is 1 or more here: 0 means this is given back after its outer
+        // operation, a bug in the library that ended the outer operation's count under it.
+        if (now == 0)
+        {
+            throw new InvalidOperationException(
+                "A nested operation's ticket must be given back on the thread that took it, before the operation it is nested in.");
+        }
+        if (now >= depth)
+            _onThread.Value = onThread with { Depth = depth - 1 };
+        // Below depth: given back already, a copy of the ticket.
+    }
+
+    /// <summary>
+    /// An operation's count on the record's gate (<see cref="EnterOperation"/>), given back by <see cref="Dispose"/> on
+    /// the thread that took it. A value, so a lease holds it without allocating.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Copy-safe: whether giving it back does anything is decided by the record's state for this thread, not by the
+    /// ticket. An outer ticket gives the gate back only while it is still the thread's outer operation (its ticket
+    /// number); a nested one shallows the depth only while the depth reaches its own. So a copy given back a second
+    /// time, after its operation ended, does nothing, and the gate is never given back twice: a final logout cannot
+    /// run under an operation still in flight.
+    /// </para>
+    /// <para>
+    /// <see langword="default"/> counts nothing (an operation on the thread holding the transition semaphore).
+    /// </para>
+    /// </remarks>
+    internal readonly struct OperationTicket : IDisposable
+    {
+        private readonly TokenLoginRecord? _record;
+        private readonly long _ticket;
+        private readonly int _epoch;
+        private readonly int _thread;
+        private readonly int _depth;
+        private readonly bool _counted;
+
+        private OperationTicket(TokenLoginRecord record, long ticket, int epoch, int depth, bool counted)
+        {
+            _record = record;
+            _ticket = ticket;
+            _epoch = epoch;
+            _depth = depth;
+            _counted = counted;
+            _thread = Environment.CurrentManagedThreadId;
+        }
+
+        internal static OperationTicket Outer(TokenLoginRecord record, bool counted, int epoch, long ticket)
+            => new(record, ticket, epoch, depth: 1, counted);
+
+        internal static OperationTicket Nested(TokenLoginRecord record, int depth)
+            => new(record, ticket: 0, epoch: 0, depth, counted: false);
+
+        /// <summary>Whether this ticket counts on a record's gate, as the outer operation (not nested, not <see langword="default"/>).</summary>
+        internal bool IsOuter => _record is not null && _depth == 1;
+
+        public void Dispose() => Release();
+
+        /// <summary>
+        /// Gives the count back: what <see cref="Dispose"/> does, for a lease that releases the ticket at its place
+        /// among the other things it gives back rather than at the end of a <c>using</c>.
+        /// </summary>
+        // A ticket given back on another thread would unbalance the per-thread operation depth and stamp the next
         // operation with a stale login: that is a bug in the library, refused loudly rather than absorbed.
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3877:Exceptions should not be thrown from unexpected methods",
-            Justification = "Disposal on a foreign thread is an internal invariant violation, never caller-reachable.")]
-        public void Dispose()
+            Justification = "Disposal on a foreign thread, or of a nested ticket after its outer one, is an internal invariant violation, never caller-reachable.")]
+        internal void Release()
         {
-            if (Environment.CurrentManagedThreadId != thread)
+            if (_record is null)
+                return;
+            if (Environment.CurrentManagedThreadId != _thread)
             {
                 throw new InvalidOperationException(
                     "An operation's count on the token's gate must be given back on the thread that took it.");
             }
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                record.ExitOperation(counted, epoch);
+            if (_depth == 1)
+                _record.ExitOuterOperation(_counted, _epoch, _ticket);
+            else
+                _record.ExitNestedOperation(_depth);
         }
     }
 
-    /// <summary>
-    /// The lease of an operation nested in one this thread is inside on the record (see <see cref="EnterOperation"/>):
-    /// one per record, as it holds nothing of its own. Giving it back only shallows the thread's depth.
-    /// </summary>
-    private sealed class NestedOperation(TokenLoginRecord record) : IDisposable
-    {
-        // The outer lease is still held, so the depth is 2 or more here: less means this is given back on another
-        // thread, or after its outer lease, a bug in the library that would end the outer operation's count early.
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3877:Exceptions should not be thrown from unexpected methods",
-            Justification = "A nested lease given back on a foreign thread or after its outer one is an internal invariant violation, never caller-reachable.")]
-        public void Dispose()
-        {
-            int depth = record._operationDepth.Value;
-            if (depth < 2)
-            {
-                throw new InvalidOperationException(
-                    "A nested operation's lease must be given back on the thread that took it, before the operation it is nested in.");
-            }
-            record._operationDepth.Value = depth - 1;
-        }
-    }
-
-    /// <summary>The lease of an operation that counts on no gate (see <see cref="EnterOperation"/>).</summary>
-    private sealed class NoOperation : IDisposable
-    {
-        public static readonly NoOperation Instance = new();
-
-        public void Dispose()
-        {
-            // Nothing was counted.
-        }
-    }
+    // The operations a thread is inside on a record: how deep, and the outermost one's login stamp and ticket number.
+    private readonly record struct OperationsOnThread(int Depth, LoginStamp Stamp, long Ticket);
 }

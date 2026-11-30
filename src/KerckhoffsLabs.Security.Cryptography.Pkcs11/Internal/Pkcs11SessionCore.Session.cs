@@ -63,15 +63,17 @@ internal sealed partial class Pkcs11SessionCore
     /// <exception cref="Pkcs11Exception">Propagated from <c>C_GetSessionInfo</c>.</exception>
     internal CKS? TrySendProbe()
     {
-        using ExclusiveLease? lease = TryAcquireForRecord();
-        if (lease is null)
+        if (!TryAcquireForRecord(out ExclusiveLease lease))
             return null;
 
-        Log.SessionTrace(_logger, (ulong)_sessionId, "GetSessionInfo (login probe)");
+        using (lease)
+        {
+            Log.SessionTrace(_logger, (ulong)_sessionId, "GetSessionInfo (login probe)");
 
-        CKR rv = _pkcs11Library.C_GetSessionInfo(_sessionId, out CK_SESSION_INFO info);
-        ThrowIfError(rv, OpGetSessionInfo);
-        return (CKS)(ulong)info.State;
+            CKR rv = _pkcs11Library.C_GetSessionInfo(_sessionId, out CK_SESSION_INFO info);
+            ThrowIfError(rv, OpGetSessionInfo);
+            return (CKS)(ulong)info.State;
+        }
     }
 
     // -----------------------------------------------------------------------

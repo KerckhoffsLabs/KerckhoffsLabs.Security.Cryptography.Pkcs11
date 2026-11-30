@@ -650,7 +650,7 @@ internal sealed partial class TokenLoginRecord
         ArgumentNullException.ThrowIfNull(hold);
 
         // An operation: the login cannot be logged out under the send. The send waits for the anchor's lock.
-        using IDisposable operation = EnterOperation();
+        using OperationTicket operation = EnterOperation();
         Pkcs11SessionCore anchor;
         lock (_lock)
         {
