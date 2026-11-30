@@ -126,7 +126,23 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     internal sealed class LockState
     {
         /// <summary>The lock; see <see cref="_busyLock"/>.</summary>
-        public readonly object Lock = new();
+        public readonly Lock Lock = new();
+
+        /// <summary>The last lease's number (<see cref="ExclusiveLease"/>). Under the lock.</summary>
+        public ulong Leases;
+
+        /// <summary>
+        /// The numbers of the leases held, outermost first, <see cref="HeldLeases"/> of them: the holding thread's, as
+        /// leases nest on one thread. Under the lock. Grown, never shrunk, so a lease allocates nothing once its session
+        /// has seen as deep a nesting.
+        /// </summary>
+        public ulong[] HeldLease = new ulong[4];
+
+        /// <summary>How many leases are held. Under the lock.</summary>
+        public int HeldLeases;
+
+        /// <summary>Whether the lease numbered <paramref name="number"/>, taken at <paramref name="depth"/>, is still held. Under the lock.</summary>
+        public bool IsHeld(ulong number, int depth) => depth <= HeldLeases && HeldLease[depth - 1] == number;
 
         /// <summary>See <see cref="_recordSends"/>.</summary>
         public int RecordSends;
@@ -146,7 +162,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// attempts and throws <see cref="InvalidOperationException"/>.
     /// </summary>
     /// <remarks>
-    /// <see cref="Monitor"/> (via <see cref="Monitor.TryEnter(object)"/>) is reentrant on the
+    /// <see cref="Lock"/> (via <see cref="Lock.TryEnter()"/>) is reentrant on the
     /// same thread, which is required because secure helpers like <c>GenerateAesKey</c>
     /// internally call the public <c>GenerateKey</c>. Re-entry from the same thread succeeds;
     /// a different thread calling while the lock is held fails immediately and
@@ -160,7 +176,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// A borrower (<see cref="Borrow"/>) uses its anchor's: the session is one, whichever core drives it.
     /// </para>
     /// </remarks>
-    private readonly object _busyLock;
+    private readonly Lock _busyLock;
 
     /// <summary>
     /// How many of the login record's sends (<see cref="AcquireForRecord"/>) are waiting for, or holding, this
@@ -194,8 +210,8 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     internal int ApplicationHolderMark => Volatile.Read(ref _applicationHolder);
 
     /// <summary>
-    /// Disposable token returned by <see cref="AcquireExclusive"/> and <see cref="AcquireForRecord"/>. Holds the busy
-    /// lock, a reference on the session handle, and a count on the token login's gate, and releases all three on dispose.
+    /// What <see cref="AcquireExclusive"/> and <see cref="AcquireForRecord"/> return. Holds the busy lock, a reference on
+    /// the session handle, and a count on the token login's gate, and gives all three back on dispose.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -220,109 +236,193 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// still holds the lock and no other operation can start on the session it is closing.
     /// </para>
     /// <para>
-    /// Implemented as <c>internal sealed class</c> (not <c>ref struct</c>) so the test suite can
-    /// invoke <see cref="AcquireExclusive"/> via <c>[InternalsVisibleTo]</c> and hold the lease
-    /// across a thread boundary. The one extra heap allocation per public method call is
-    /// negligible against the cost of crossing the P/Invoke boundary that follows. It is kept small, and the same for
-    /// every kind: what a lease undoes on its session's <see cref="LockState"/> (the record send's count, the
-    /// application lease's mark) is recorded as flags read off the state it already references, not as callbacks, so
-    /// no lease allocates a closure (<c>OperationCostGuardTests</c> holds the budget).
+    /// A <c>readonly struct</c>, so a lease allocates nothing: the gate's count is a <see cref="TokenLoginRecord.OperationTicket"/>
+    /// held inline, and what a lease undoes on its session's <see cref="LockState"/> (the record send's count, the
+    /// application lease's mark) is recorded as flags, not callbacks (<c>OperationCostGuardTests</c> holds the budget).
+    /// Not a <c>ref struct</c>: a read-back (<see cref="ReadBackGrant"/>) keeps its lease in a field across calls.
+    /// </para>
+    /// <para>
+    /// Copy-safe. A struct can be copied, and two copies disposed would give the lock, the reference and the gate back
+    /// twice, which could close the session or send the final logout under an operation in flight. So whether a release
+    /// does anything is decided by the session's state, not by the copy: each lease is numbered, and the session keeps
+    /// the numbers of the leases held (<see cref="LockState.HeldLease"/>), under the lock. A copy disposed after its
+    /// lease was given back finds its number gone, or the lock not held by its thread, and does nothing. Leases are
+    /// given back in the reverse of the order taken; one given back while a lease taken after it is still held throws,
+    /// and gives back nothing.
     /// </para>
     /// </remarks>
-    internal sealed class ExclusiveLease : IDisposable
+    internal readonly struct ExclusiveLease : IDisposable
     {
         private readonly LockState _state;
-        private readonly bool _gateFirst;
-        private readonly bool _countsRecordSend;
-        private bool _clearsApplicationMark;
-        private bool _lockTaken;
-        private bool _released;
-        private Pkcs11SessionHandle? _handle;
-        private IDisposable? _operation;
+        private readonly Pkcs11SessionHandle? _handle;
+        private readonly TokenLoginRecord.OperationTicket _operation;
+        private readonly ulong _number;
+        private readonly int _depth;
+        private readonly int _thread;
+        private readonly LeaseKind _kind;
 
-        /// <param name="state">The session's lock and its state; the lock is taken through <see cref="TakeLock"/> or <see cref="LockTaken"/>.</param>
-        /// <param name="gateFirst">Whether the gate was taken before the lock (an anchor-side core), which reverses the release.</param>
-        /// <param name="countsRecordSend">
-        /// Whether this is a record send, already counted in <see cref="LockState.RecordSends"/> by the caller: dispose
-        /// uncounts it, once, after the lock is released (or was never taken).
-        /// </param>
-        internal ExclusiveLease(LockState state, bool gateFirst = false, bool countsRecordSend = false)
+        internal ExclusiveLease(LockState state, Pkcs11SessionHandle? handle, TokenLoginRecord.OperationTicket operation,
+            ulong number, int depth, LeaseKind kind)
         {
             _state = state;
-            _gateFirst = gateFirst;
-            _countsRecordSend = countsRecordSend;
+            _handle = handle;
+            _operation = operation;
+            _number = number;
+            _depth = depth;
+            _kind = kind;
+            _thread = Environment.CurrentManagedThreadId;
         }
 
-        /// <summary>Records that the caller already holds the lock (a successful <see cref="Monitor.TryEnter(object)"/>).</summary>
-        internal void LockTaken() => _lockTaken = true;
-
-        /// <summary>Waits for the lock.</summary>
-        internal void TakeLock() => Monitor.Enter(_state.Lock, ref _lockTaken);
-
-        /// <summary>
-        /// Marks this thread as the application lease holding the lock (<see cref="LockState.ApplicationHolder"/>);
-        /// dispose clears the mark while the lock is still held, just before it is released. Under the lock.
-        /// </summary>
-        internal void MarkApplicationHolder()
-        {
-            Volatile.Write(ref _state.ApplicationHolder, Environment.CurrentManagedThreadId);
-            _clearsApplicationMark = true;
-        }
-
-        /// <summary>Takes a reference on <paramref name="handle"/>; throws <see cref="ObjectDisposedException"/> if it is already closed.</summary>
-        internal void Hold(Pkcs11SessionHandle handle)
-        {
-            bool added = false;
-            handle.DangerousAddRef(ref added);
-            if (added)
-                _handle = handle;
-        }
-
-        /// <summary>Counts this lease's operation on <paramref name="record"/>'s gate until this lease is disposed.</summary>
-        internal void EnterOperation(TokenLoginRecord record) => _operation = record.EnterOperation();
-
-        /// <summary>Whether this lease holds the gate yet.</summary>
-        internal bool HoldsGate => _operation is not null;
-
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3877:Exceptions should not be thrown from unexpected methods",
+            Justification = "A lease given back on a foreign thread, or before a lease taken after it, is an internal invariant violation, never caller-reachable.")]
         public void Dispose()
         {
-            if (_released) return;
-            _released = true;
-            // In the reverse of the order taken. An ordinary core: the gate, then the reference, then the lock. An
-            // anchor-side core: the reference, then the lock, then the gate. Each step runs whatever the one before it
-            // threw: giving the gate back may send a deferred logout, and a logger that throws there must not leave the
-            // lock held or the handle referenced.
+            LockState? state = _state;
+            if (state is null)
+                return;
+            // The innermost lease held by this thread: given back. Anything else is a copy given back already, a lease
+            // given back out of order, or one given back on another thread.
+            if (!state.Lock.IsHeldByCurrentThread || state.HeldLeases != _depth || state.HeldLease[_depth - 1] != _number)
+            {
+                ThrowIfMisused(state);
+                return;
+            }
+
+            state.HeldLeases = _depth - 1;
+            Undo(state, _kind | LeaseKind.LockTaken, _handle, in _operation);
+        }
+
+        // Not the innermost lease this thread holds: a copy given back already does nothing; a lease given back on
+        // another thread, or while one taken after it is still held, throws.
+        private void ThrowIfMisused(LockState state)
+        {
+            if (Environment.CurrentManagedThreadId != _thread)
+                throw new InvalidOperationException("A session's lease must be given back on the thread that took it.");
+            if (state.Lock.IsHeldByCurrentThread && state.IsHeld(_number, _depth))
+                throw new InvalidOperationException("A session's leases must be given back in the reverse of the order taken.");
+        }
+    }
+
+    /// <summary>What a lease took, beyond the lock's state itself: what its release undoes.</summary>
+    [Flags]
+    internal enum LeaseKind : byte
+    {
+        None = 0,
+
+        /// <summary>The gate was taken before the lock (an anchor-side core), which reverses the release.</summary>
+        GateFirst = 1,
+
+        /// <summary>A record send, counted in <see cref="LockState.RecordSends"/> by the caller: uncounted once, after the lock.</summary>
+        CountsRecordSend = 2,
+
+        /// <summary>The application lease's mark (<see cref="LockState.ApplicationHolder"/>): cleared just before the lock is released.</summary>
+        ClearsApplicationMark = 4,
+
+        /// <summary>The lock is held.</summary>
+        LockTaken = 8,
+    }
+
+    // Gives back what a lease took, in the reverse of the order taken. An ordinary core: the gate, then the reference,
+    // then the lock. An anchor-side core: the reference, then the lock, then the gate. Each step runs whatever the one
+    // before it threw: giving the gate back may send a deferred logout, and a logger that throws there must not leave the
+    // lock held or the handle referenced.
+    private static void Undo(LockState state, LeaseKind kind, Pkcs11SessionHandle? handle, in TokenLoginRecord.OperationTicket operation)
+    {
+        bool gateFirst = (kind & LeaseKind.GateFirst) != 0;
+        try
+        {
+            if (!gateFirst)
+                operation.Dispose();
+        }
+        finally
+        {
             try
             {
-                if (!_gateFirst)
-                    _operation?.Dispose();
+                handle?.DangerousRelease();
             }
             finally
             {
                 try
                 {
-                    _handle?.DangerousRelease();
+                    if ((kind & LeaseKind.LockTaken) != 0)
+                    {
+                        if ((kind & LeaseKind.ClearsApplicationMark) != 0)
+                            Volatile.Write(ref state.ApplicationHolder, 0);
+                        state.Lock.Exit();
+                    }
                 }
                 finally
                 {
-                    try
-                    {
-                        if (_lockTaken)
-                        {
-                            if (_clearsApplicationMark)
-                                Volatile.Write(ref _state.ApplicationHolder, 0);
-                            Monitor.Exit(_state.Lock);
-                        }
-                    }
-                    finally
-                    {
-                        if (_countsRecordSend)
-                            Interlocked.Decrement(ref _state.RecordSends);
-                        if (_gateFirst)
-                            _operation?.Dispose();
-                    }
+                    if ((kind & LeaseKind.CountsRecordSend) != 0)
+                        Interlocked.Decrement(ref state.RecordSends);
+                    if (gateFirst)
+                        operation.Dispose();
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// A lease being taken: what it holds so far, undone as one if a later step throws. Becomes the
+    /// <see cref="ExclusiveLease"/> once every step is done (<see cref="Enter"/>).
+    /// </summary>
+    private struct PendingLease(LockState state, LeaseKind kind)
+    {
+        public readonly LockState State = state;
+        public LeaseKind Kind = kind;
+        public Pkcs11SessionHandle? Handle;
+        public TokenLoginRecord.OperationTicket Operation;
+        public bool HoldsGate;
+
+        /// <summary>Records that the caller already holds the lock (a successful <see cref="Lock.TryEnter()"/>).</summary>
+        public void LockTaken() => Kind |= LeaseKind.LockTaken;
+
+        /// <summary>Waits for the lock.</summary>
+        public void TakeLock()
+        {
+            State.Lock.Enter();
+            Kind |= LeaseKind.LockTaken;
+        }
+
+        /// <summary>
+        /// Marks this thread as the application lease holding the lock (<see cref="LockState.ApplicationHolder"/>);
+        /// the release clears the mark while the lock is still held, just before it is released. Under the lock.
+        /// </summary>
+        public void MarkApplicationHolder()
+        {
+            Volatile.Write(ref State.ApplicationHolder, Environment.CurrentManagedThreadId);
+            Kind |= LeaseKind.ClearsApplicationMark;
+        }
+
+        /// <summary>Takes a reference on <paramref name="handle"/>; throws <see cref="ObjectDisposedException"/> if it is already closed.</summary>
+        public void Hold(Pkcs11SessionHandle handle)
+        {
+            bool added = false;
+            handle.DangerousAddRef(ref added);
+            if (added)
+                Handle = handle;
+        }
+
+        /// <summary>Counts this lease's operation on <paramref name="record"/>'s gate until the lease is given back.</summary>
+        public void EnterOperation(TokenLoginRecord record)
+        {
+            Operation = record.EnterOperation();
+            HoldsGate = true;
+        }
+
+        /// <summary>Gives back what was taken so far.</summary>
+        public readonly void Abort() => Undo(State, Kind, Handle, in Operation);
+
+        /// <summary>The lease, numbered and recorded as the innermost one held. Under the lock.</summary>
+        public readonly ExclusiveLease Complete()
+        {
+            ulong number = ++State.Leases;
+            int depth = State.HeldLeases + 1;
+            if (depth > State.HeldLease.Length)
+                Array.Resize(ref State.HeldLease, State.HeldLease.Length * 2);
+            State.HeldLease[depth - 1] = number;
+            State.HeldLeases = depth;
+            return new ExclusiveLease(State, Handle, Operation, number, depth, Kind & ~LeaseKind.LockTaken);
         }
     }
 
@@ -357,19 +457,19 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     {
         if (!_isAnchorSide)
         {
-            if (!Monitor.TryEnter(_busyLock))
+            if (!_busyLock.TryEnter())
                 throw ConcurrentAccess(caller);
 
-            var lease = new ExclusiveLease(_lockState);
+            var lease = new PendingLease(_lockState, LeaseKind.None);
             lease.LockTaken();
-            return Enter(lease, caller);
+            return Enter(ref lease, caller);
         }
 
-        var anchorLease = new ExclusiveLease(_lockState, gateFirst: true);
+        var anchorLease = new PendingLease(_lockState, LeaseKind.GateFirst);
         try
         {
             anchorLease.EnterOperation(_record);
-            if (Monitor.TryEnter(_busyLock))
+            if (_busyLock.TryEnter())
                 anchorLease.LockTaken();
             else if (Volatile.Read(ref _recordSends) == 0 && Volatile.Read(ref _applicationHolder) != 0)
                 throw ConcurrentAccess(caller);
@@ -383,11 +483,11 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         }
         catch
         {
-            anchorLease.Dispose();
+            anchorLease.Abort();
             throw;
         }
 
-        return Enter(anchorLease, caller);
+        return Enter(ref anchorLease, caller);
     }
 
     /// <summary>
@@ -411,7 +511,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             return AcquireExclusive(caller);
 
         Interlocked.Increment(ref _recordSends);
-        var lease = new ExclusiveLease(_lockState, gateFirst: true, countsRecordSend: true);
+        var lease = new PendingLease(_lockState, LeaseKind.GateFirst | LeaseKind.CountsRecordSend);
         try
         {
             lease.EnterOperation(_record);
@@ -419,44 +519,46 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         }
         catch
         {
-            lease.Dispose();
+            lease.Abort();
             throw;
         }
 
-        return Enter(lease, caller);
+        return Enter(ref lease, caller);
     }
 
     /// <summary>
-    /// As <see cref="AcquireForRecord"/>, but never waits for the lock: <see langword="null"/> when another thread holds
+    /// As <see cref="AcquireForRecord"/>, but never waits for the lock: <see langword="false"/> when another thread holds
     /// it (an operation on a lent session, say). For the login record's probe, which runs holding the record's
     /// transition semaphore and so must not wait for a lock whose holder may be waiting for that semaphore.
     /// </summary>
-    internal ExclusiveLease? TryAcquireForRecord([System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
+    internal bool TryAcquireForRecord(out ExclusiveLease lease, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
-        var lease = new ExclusiveLease(_lockState, gateFirst: _isAnchorSide);
+        var pending = new PendingLease(_lockState, _isAnchorSide ? LeaseKind.GateFirst : LeaseKind.None);
         try
         {
             if (_isAnchorSide)
-                lease.EnterOperation(_record);
-            if (!Monitor.TryEnter(_busyLock))
+                pending.EnterOperation(_record);
+            if (!_busyLock.TryEnter())
             {
-                lease.Dispose();
-                return null;
+                pending.Abort();
+                lease = default;
+                return false;
             }
-            lease.LockTaken();
+            pending.LockTaken();
         }
         catch
         {
-            lease.Dispose();
+            pending.Abort();
             throw;
         }
 
-        return Enter(lease, caller);
+        lease = Enter(ref pending, caller);
+        return true;
     }
 
     // The checks every lease makes once it holds the lock, and the rest of what it takes: the reference, and, for an
     // ordinary core, the gate (an anchor-side lease holds it already).
-    private ExclusiveLease Enter(ExclusiveLease lease, string? caller)
+    private ExclusiveLease Enter(ref PendingLease lease, string? caller)
     {
         try
         {
@@ -468,11 +570,11 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             lease.Hold(_sessionHandle);
             if (!lease.HoldsGate)
                 lease.EnterOperation(_record);
-            return lease;
+            return lease.Complete();
         }
         catch
         {
-            lease.Dispose();
+            lease.Abort();
             throw;
         }
     }
@@ -1354,7 +1456,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// <returns>The close: completed when it was done at once.</returns>
     internal Task DisposeWithoutWaiting()
     {
-        if (Monitor.TryEnter(_busyLock))
+        if (_busyLock.TryEnter())
         {
             try
             {
@@ -1362,7 +1464,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             }
             finally
             {
-                Monitor.Exit(_busyLock);
+                _busyLock.Exit();
             }
             return Task.CompletedTask;
         }
@@ -1407,12 +1509,11 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         // a session — the same reason ReadOnlyDisposableList records its release failures instead
         // of throwing them. Waiting is bounded in practice: the lock is only ever held for the
         // length of one native call, and the sole nesting is _busyLock -> the library's session
-        // tracker, never the reverse, so there is no ordering cycle to deadlock on. Monitor is
+        // tracker, never the reverse, so there is no ordering cycle to deadlock on. The lock is
         // reentrant, so disposing from inside an operation on this thread still closes.
-        bool lockTaken = false;
+        _busyLock.Enter();
         try
         {
-            Monitor.Enter(_busyLock, ref lockTaken);
 
             if (_disposed)
                 return;
@@ -1431,8 +1532,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
         }
         finally
         {
-            if (lockTaken)
-                Monitor.Exit(_busyLock);
+            _busyLock.Exit();
         }
     }
 

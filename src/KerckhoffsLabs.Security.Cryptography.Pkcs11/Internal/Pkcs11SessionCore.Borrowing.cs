@@ -121,11 +121,10 @@ internal sealed partial class Pkcs11SessionCore
     private void ReturnLoan(AnchorLoan loan)
     {
         // Released after the lock, below: the reverse of the order taken.
-        using IDisposable operation = _record.EnterOperation();
-        bool lockTaken = false;
+        using TokenLoginRecord.OperationTicket operation = _record.EnterOperation();
+        _busyLock.Enter();
         try
         {
-            Monitor.Enter(_busyLock, ref lockTaken);
             if (_disposed)
                 return;
 
@@ -142,8 +141,7 @@ internal sealed partial class Pkcs11SessionCore
         }
         finally
         {
-            if (lockTaken)
-                Monitor.Exit(_busyLock);
+            _busyLock.Exit();
         }
     }
 

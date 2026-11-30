@@ -459,7 +459,7 @@ public sealed class TokenLoginRecordTests : IDisposable
     public void PendingLogout_IsSentByTheLastOperationToEnd()
     {
         LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
-        IDisposable first = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket first = Record.EnterOperation();
         using var entered = new ManualResetEventSlim();
         using var end = new ManualResetEventSlim();
         var other = new Thread(() =>
@@ -486,9 +486,9 @@ public sealed class TokenLoginRecordTests : IDisposable
 
     // An operation's count is given back on the thread that took it: anywhere else it is refused, and the count kept.
     [Fact]
-    public void OperationLease_DisposedOnAnotherThread_IsRefused()
+    public void OperationTicket_DisposedOnAnotherThread_IsRefused()
     {
-        IDisposable operation = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket operation = Record.EnterOperation();
         Exception? failure = null;
         var other = new Thread(() => failure = Xunit.Record.Exception(operation.Dispose));
         other.Start();
@@ -506,7 +506,7 @@ public sealed class TokenLoginRecordTests : IDisposable
     {
         LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
         long generation = Record.Generation;
-        IDisposable operation = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket operation = Record.EnterOperation();
         hold.Dispose();
         Assert.True(Record.IsLogoutPending);
 
@@ -782,7 +782,7 @@ public sealed class TokenLoginRecordTests : IDisposable
     {
         LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
         long generation = hold.Generation;
-        IDisposable inFlight = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket inFlight = Record.EnterOperation();
         hold.Dispose();
 
         Assert.True(Record.IsLogoutPending);
@@ -941,7 +941,7 @@ public sealed class TokenLoginRecordTests : IDisposable
         using var ended = new ManualResetEventSlim();
         BackgroundWork operation = BackgroundWork.Run(() =>
         {
-            IDisposable lease = Record.EnterOperation();
+            TokenLoginRecord.OperationTicket lease = Record.EnterOperation();
             entered.Set();
             end.Wait(bounded, cancel);
             lease.Dispose();
@@ -1231,7 +1231,7 @@ public sealed class TokenLoginRecordTests : IDisposable
         {
             Record.EnterOperation().Dispose(); // warm
             long before = GC.GetAllocatedBytesForCurrentThread();
-            IDisposable nested = Record.EnterOperation();
+            TokenLoginRecord.OperationTicket nested = Record.EnterOperation();
             int active = Record.ActiveOperations;
             nested.Dispose();
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -1258,13 +1258,70 @@ public sealed class TokenLoginRecordTests : IDisposable
         hold.Dispose();
     }
 
+    // A ticket is a value. Two copies of an outer one given back give the gate back once: a copy given back after a new
+    // operation began on the thread leaves the new one counted, so no final logout can run under it.
+    [Fact]
+    public void OuterTicket_DisposedTwice_GivesTheGateBackOnce()
+    {
+        LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
+        TokenLoginRecord.OperationTicket first = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket copy = first;
+        first.Dispose();
+        copy.Dispose();
+        Assert.Equal(0, Record.ActiveOperations);
+
+        using (Record.EnterOperation())
+        {
+            copy.Dispose();
+            first.Dispose();
+
+            Assert.Equal(1, Record.ActiveOperations);
+            Assert.Equal(1, Record.OperationsInFlight);
+        }
+        Assert.Equal(0, Record.ActiveOperations);
+        hold.Dispose();
+    }
+
+    // Two copies of a nested ticket given back leave the thread inside its outer operation: one begun next is nested
+    // again, under the outer operation's count and login stamp.
+    [Fact]
+    public void NestedTicket_DisposedTwice_LeavesTheOuterOperationOpen()
+    {
+        LoginHold hold = Record.Login(_library, TokenUser.User, _pin, username: null);
+        using (Record.EnterOperation())
+        {
+            LoginStamp outer = Record.CurrentStamp();
+            TokenLoginRecord.OperationTicket nested = Record.EnterOperation();
+            TokenLoginRecord.OperationTicket copy = nested;
+            nested.Dispose();
+            copy.Dispose();
+
+            using (Record.EnterOperation())
+            {
+                Assert.Equal(1, Record.ActiveOperations);
+                Assert.Equal(1, Record.OperationsInFlight);
+                Assert.Equal(outer, Record.CurrentStamp());
+            }
+            Assert.Equal(1, Record.ActiveOperations);
+        }
+        Assert.Equal(0, Record.ActiveOperations);
+        hold.Dispose();
+    }
+
+    [Fact]
+    public void DefaultTicket_DisposesToNothing()
+    {
+        default(TokenLoginRecord.OperationTicket).Dispose();
+        Assert.Equal(0, Record.OperationsInFlight);
+    }
+
     // Leases are given back in the reverse of the order taken. A nested one given back after its outer one would have
     // ended the outer count under it: refused loudly, as a lease given back on another thread is.
     [Fact]
     public void NestedOperation_GivenBackAfterItsOuter_Throws()
     {
-        IDisposable outer = Record.EnterOperation();
-        IDisposable nested = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket outer = Record.EnterOperation();
+        TokenLoginRecord.OperationTicket nested = Record.EnterOperation();
         outer.Dispose();
 
         Assert.Throws<InvalidOperationException>(nested.Dispose);
@@ -1276,7 +1333,7 @@ public sealed class TokenLoginRecordTests : IDisposable
     {
         using (Record.EnterOperation())
         {
-            IDisposable nested = Record.EnterOperation();
+            TokenLoginRecord.OperationTicket nested = Record.EnterOperation();
             Exception? thrown = null;
             BackgroundWork other = BackgroundWork.Run(() =>
             {
@@ -1410,7 +1467,7 @@ public sealed class TokenLoginRecordTests : IDisposable
         var ended = new ManualResetEventSlim();
         BackgroundWork operation = BackgroundWork.Run(() =>
         {
-            IDisposable lease = Record.EnterOperation();
+            TokenLoginRecord.OperationTicket lease = Record.EnterOperation();
             entered.Set();
             end.Wait(TimeSpan.FromSeconds(30), cancel);
             lease.Dispose();
