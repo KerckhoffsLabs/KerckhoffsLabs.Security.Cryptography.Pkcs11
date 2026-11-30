@@ -977,10 +977,19 @@ public sealed partial class Pkcs11Key : IDisposable
     /// after <see langword="false"/> or an exception.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// <see langword="false"/> means the ciphertext itself does not fit. A module that asks for a larger
     /// buffer than the ciphertext needs gets one from a pool, zeroized after use, and the ciphertext is
     /// copied into <paramref name="destination"/>. Buffers up to 1 MiB come from the shared pool; a larger
     /// one is allocated for the call.
+    /// </para>
+    /// <para>
+    /// To finish the operation, a <see langword="false"/> has still encrypted <paramref name="plaintext"/> once,
+    /// into that pooled buffer, under <paramref name="mechanism"/>'s parameters. With an AEAD mechanism whose IV or
+    /// nonce the caller supplies (AES-GCM, AES-CCM, ChaCha20-Poly1305), that IV is now used: retry with a larger
+    /// destination and a fresh IV, never the same one. A module that tracks IVs refuses the reuse, and one that does
+    /// not would produce a second ciphertext under the same key and IV.
+    /// </para>
     /// </remarks>
     /// <exception cref="ObjectDisposedException">Thrown if the key has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> is <see langword="null"/>.</exception>
