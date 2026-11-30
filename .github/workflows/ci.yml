@@ -362,10 +362,44 @@ jobs:
           # Every documentation example must run on each backend its catalogue entry requires; a skip there
           # fails (tests/.../Examples/ExampleRunner.cs). Only this leg builds every backend.
           PKCS11_TEST_REQUIRE_EXAMPLE_COVERAGE: '1'
+          # A test host that dies on a signal (exit 139: a SIGSEGV in one of the seven native modules, seen
+          # intermittently) leaves only its exit code. These make the runtime write a crash report next to a mini
+          # dump: every thread's frames, managed and native, with the module each is in. The next step prints the
+          # crashed thread and keeps the report. Mini dumps hold no heap, and they are deleted, never uploaded:
+          # a dump of a test host holds its tokens' PINs and its environment.
+          DOTNET_DbgEnableMiniDump: '1'
+          DOTNET_DbgMiniDumpType: '1'
+          DOTNET_EnableCrashReport: '1'
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/crash/test-host.%p
         # NSS's libsoftokn3 carries an $ORIGIN runpath for its own siblings; its dir is also added to
         # LD_LIBRARY_PATH (belt-and-suspenders under sg's stripped environment). PKCS11_TEST_NSS_* come
         # from $GITHUB_ENV, set by the NSS step above.
-        run: sg pkcs11 -c "LD_LIBRARY_PATH=$HOME/openssl-3.5/lib64:$PKCS11_TEST_NSS_DIR dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed"
+        run: |
+          mkdir -p "$RUNNER_TEMP/crash"
+          sg pkcs11 -c "LD_LIBRARY_PATH=$HOME/openssl-3.5/lib64:$PKCS11_TEST_NSS_DIR dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed"
+
+      - name: Test host crash report
+        if: failure() && matrix.os == 'ubuntu-latest'
+        run: |
+          shopt -s nullglob
+          rm -f "$RUNNER_TEMP"/crash/test-host.[0-9]*[0-9]
+          reports=("$RUNNER_TEMP"/crash/*.crashreport.json)
+          if [ ${#reports[@]} -eq 0 ]; then
+            echo "No crash report: the test host did not die on a signal."
+            exit 0
+          fi
+          for report in "${reports[@]}"; do
+            python3 -I build/print-crash-report.py "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload the crash report
+        if: failure() && matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-host-crash-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash/*.crashreport.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Native-AOT smoke test: publishes tests/AotSmoke — a standalone app that references only the
   # main library (not the test project) — with PublishAot, then runs the native binary. A publish
