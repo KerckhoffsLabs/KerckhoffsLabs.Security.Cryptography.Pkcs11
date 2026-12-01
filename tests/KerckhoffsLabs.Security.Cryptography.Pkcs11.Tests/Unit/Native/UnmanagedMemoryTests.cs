@@ -75,7 +75,8 @@ public sealed class UnmanagedMemoryTests
         {
             Assert.True(UnmanagedMemory.TryReadHeader(p, out int read));
             Assert.Equal(size, read);
-            Assert.Equal(0, (long)p % 16); // the header keeps the allocator's alignment
+            // The header keeps the allocator's guaranteed alignment: two pointers wide (8 on x86, 16 on 64-bit).
+            Assert.Equal(0, (long)p % (2 * IntPtr.Size));
         }
         finally { UnmanagedMemory.Free(ref p); }
     }

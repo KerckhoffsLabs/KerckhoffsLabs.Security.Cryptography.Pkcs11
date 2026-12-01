@@ -37,7 +37,8 @@ internal static class UnmanagedMemory
 
     /// <summary>
     /// Bytes in front of every block: its size, then a canary over the size and the block's address.
-    /// Sixteen, so the block keeps the allocator's 16-byte alignment.
+    /// Sixteen, a multiple of every alignment the allocator guarantees (8 on 32-bit Windows, 16 on 64-bit
+    /// platforms), so the block keeps the alignment a block straight from the allocator had.
     /// </summary>
     private const int HeaderSize = 16;
 
