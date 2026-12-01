@@ -53,6 +53,98 @@ public sealed class UnmanagedMemoryTests
         // A non-zero pointer the tracker never handed out — rejected before any FreeHGlobal.
         IntPtr bogus = 0x1234;
         Assert.Throws<InvalidOperationException>(() => UnmanagedMemory.Free(ref bogus));
+        Assert.Equal((IntPtr)0x1234, bogus); // refused, so the owner keeps it
+    }
+
+    // The bounds checks and leak counts read the registry, which a Release build keeps only when told to: CI runs
+    // the tests in Release, and without it they would pass while checking nothing.
+    [Fact]
+    public void Tracking_IsOn_InTheTestProcess() => Assert.True(UnmanagedMemory.IsTracking);
+
+    // === Block header (Release's only record of a block) =====================
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(37)]
+    [InlineData(4096)]
+    public void Header_HoldsTheSize(int size)
+    {
+        IntPtr p = UnmanagedMemory.Allocate(size);
+        try
+        {
+            Assert.True(UnmanagedMemory.TryReadHeader(p, out int read));
+            Assert.Equal(size, read);
+            Assert.Equal(0, (long)p % 16); // the header keeps the allocator's alignment
+        }
+        finally { UnmanagedMemory.Free(ref p); }
+    }
+
+    // A module that underruns a block it was lent overwrites the header; zeroizing by that size would corrupt the
+    // heap, so the check must fail whichever header byte changed. Restored before the free, which would fail fast.
+    [Theory]
+    [InlineData(-1)]  // the canary's last byte: a one-byte underrun
+    [InlineData(-8)]  // the canary's first byte
+    [InlineData(-9)]  // the size's last byte
+    [InlineData(-16)] // the size's first byte
+    public void Header_OverwrittenByAnUnderrun_FailsTheCheck(int offset)
+    {
+        IntPtr p = UnmanagedMemory.Allocate(32);
+        try
+        {
+            byte original = Marshal.ReadByte(p, offset);
+            Marshal.WriteByte(p, offset, (byte)(original ^ 0x01));
+            Assert.False(UnmanagedMemory.TryReadHeader(p, out _));
+            Marshal.WriteByte(p, offset, original);
+            Assert.True(UnmanagedMemory.TryReadHeader(p, out _));
+        }
+        finally { UnmanagedMemory.Free(ref p); }
+    }
+
+    // A pointer into a block (a scope's carve) has the block's own bytes in front of it, not a header.
+    [Fact]
+    public void Header_OfAnInteriorPointer_FailsTheCheck()
+    {
+        IntPtr p = UnmanagedMemory.Allocate(64);
+        try
+        {
+            Assert.False(UnmanagedMemory.TryReadHeader(p + 16, out _));
+            Assert.False(UnmanagedMemory.TryReadHeader(p + 32, out _));
+        }
+        finally { UnmanagedMemory.Free(ref p); }
+    }
+
+    // The canary binds the size to the address: a valid header copied in front of another block does not pass.
+    [Fact]
+    public void Header_MovedToAnotherBlock_FailsTheCheck()
+    {
+        IntPtr a = UnmanagedMemory.Allocate(32);
+        IntPtr b = UnmanagedMemory.Allocate(32);
+        byte[] saved = new byte[16];
+        try
+        {
+            Marshal.Copy(b - 16, saved, 0, 16);
+            byte[] header = new byte[16];
+            Marshal.Copy(a - 16, header, 0, 16);
+            Marshal.Copy(header, 0, b - 16, 16);
+            Assert.False(UnmanagedMemory.TryReadHeader(b, out _));
+        }
+        finally
+        {
+            Marshal.Copy(saved, 0, b - 16, 16);
+            UnmanagedMemory.Free(ref a);
+            UnmanagedMemory.Free(ref b);
+        }
+    }
+
+    // The owner's field is the claim: a second free through it finds zero and does nothing.
+    [Fact]
+    public void Free_SameOwnerTwice_FreesOnce()
+    {
+        IntPtr p = UnmanagedMemory.Allocate(8);
+        UnmanagedMemory.Free(ref p);
+        Assert.Equal(IntPtr.Zero, p);
+        Assert.Null(Record.Exception(() => UnmanagedMemory.Free(ref p)));
     }
 
     // === Write / Read: byte[] and spans =====================================

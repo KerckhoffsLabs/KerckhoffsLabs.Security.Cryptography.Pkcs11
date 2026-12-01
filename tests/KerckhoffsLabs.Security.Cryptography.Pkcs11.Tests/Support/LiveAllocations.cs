@@ -15,7 +15,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests;
 /// The registry is private, and reached here by reflection, so that the library ships no lookup or view
 /// of it: <see cref="UnmanagedMemory.Free"/> zeroizes each block by the size recorded there, so nothing
 /// outside <see cref="UnmanagedMemory"/> should be able to reach the dictionary, let alone change it. This
-/// class only enumerates it.
+/// class only enumerates it. A Release build keeps the registry only once <see cref="UnmanagedMemory.Track"/>
+/// has run, which this class does as the test assembly loads (CI runs the tests in Release).
 /// </para>
 /// <para>
 /// The field is looked up by name and type. If <see cref="UnmanagedMemory"/> is refactored, every use fails
@@ -35,11 +36,18 @@ internal static class LiveAllocations
     private static readonly Lazy<ConcurrentDictionary<IntPtr, int>> s_registry = new(FindRegistry);
     private static ConcurrentDictionary<IntPtr, int> s_carves = null!;
 
-    /// <summary>Turns on the record of carves for the whole test run, as the assembly loads.</summary>
+    /// <summary>
+    /// Turns on the registry of live blocks and the record of carves for the whole test run, as the assembly
+    /// loads. A Release build keeps no registry otherwise, and every bounds check here would find nothing.
+    /// </summary>
     [ModuleInitializer]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries",
         Justification = "A test assembly, not a library: every scope must record its carves from the first one on, or a bounds check made during it would not see them.")]
-    internal static void RecordCarves() => s_carves = MechanismParameterScope.RecordCarves();
+    internal static void RecordCarves()
+    {
+        UnmanagedMemory.Track();
+        s_carves = MechanismParameterScope.RecordCarves();
+    }
 
     private static ConcurrentDictionary<IntPtr, int> FindRegistry()
     {
