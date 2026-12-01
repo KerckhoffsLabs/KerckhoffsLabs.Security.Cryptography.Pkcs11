@@ -36,21 +36,64 @@ internal static class UnmanagedMemory
     public static int NativeULongSize { get; } = Unsafe.SizeOf<NativeCULong>();
 
     /// <summary>
-    /// Every allocation performed by this class, by pointer and size.
+    /// Bytes in front of every block: its size, then a canary over the size and the block's address.
+    /// Sixteen, a multiple of every alignment the allocator guarantees (8 on 32-bit Windows, 16 on 64-bit
+    /// platforms), so the block keeps the alignment a block straight from the allocator had.
+    /// </summary>
+    private const int HeaderSize = 16;
+
+    /// <summary>Written over a block's canary as it is freed, before it is zeroed and given back.</summary>
+    private const long FreedTag = unchecked((long)0xF4EE_D0F4_EED0_F4EE);
+
+    /// <summary>
+    /// A per-process secret folded into every canary, so a value a module writes into a header by underrunning
+    /// a block it was lent cannot be one that passes the check by chance or by design.
+    /// </summary>
+    private static readonly long s_canarySecret = NewCanarySecret();
+
+    /// <summary>
+    /// Every live block, by address and size — kept only while <see cref="IsTracking"/>, which a Debug build and
+    /// the test assembly turn on. A Release build sizes each block from its header instead.
     /// </summary>
     /// <remarks>
-    /// Concurrent rather than a dictionary behind a lock, and the distinction is not about
-    /// throughput. <see cref="Free"/> runs on the finalizer thread — <c>ObjectAttribute</c> has a
-    /// finalizer — so a process-global lock here would let one application thread holding it stall
-    /// finalization for the entire process, not just for this library. <c>TryAdd</c> and
-    /// <c>TryRemove</c> are atomic on their own, which is all the tracker ever needed; the lock was
-    /// also serializing every attribute allocation across every session.
+    /// <para>
+    /// Not on the production path because it was its cost: every allocation and free in the process went
+    /// through this one dictionary, a node allocation and a shared write each, and under contention the
+    /// threads queued on its buckets (CP-015: GCM encrypt −12% on one thread, −15% at four).
+    /// </para>
+    /// <para>
+    /// Concurrent rather than a dictionary behind a lock, and the distinction is not about throughput.
+    /// <see cref="Free"/> runs on the finalizer thread — <c>ObjectAttribute</c> has a finalizer — so a
+    /// process-global lock here would let one application thread holding it stall finalization for the entire
+    /// process, not just for this library.
+    /// </para>
+    /// <para>
+    /// The test assembly reads it by reflection (<c>LiveAllocations</c>, by this name and type) to check that
+    /// every pointer the library lends a module lies inside a live block.
+    /// </para>
     /// </remarks>
     private static readonly ConcurrentDictionary<IntPtr, int> _allocations = new();
 
+    private static volatile bool s_tracking =
+#if DEBUG
+        true;
+#else
+        false;
+#endif
+
+    /// <summary>Whether blocks are kept in the registry: on in a Debug build and once <see cref="Track"/> has run.</summary>
+    internal static bool IsTracking => s_tracking;
+
     /// <summary>
-    /// Number of unmanaged allocations currently outstanding (allocated but not yet freed).
-    /// Always accurate: every allocation is tracked, including those a finalizer frees later.
+    /// Keeps every block from now on in the registry, so that <see cref="OutstandingAllocationCount"/> counts
+    /// them and a double or foreign free throws instead of failing fast. For the test assembly, which calls it
+    /// as it loads: a block allocated before it is not in the registry, and freeing it afterwards throws.
+    /// </summary>
+    internal static void Track() => s_tracking = true;
+
+    /// <summary>
+    /// Number of unmanaged allocations currently outstanding (allocated but not yet freed), while
+    /// <see cref="IsTracking"/>; always 0 otherwise.
     /// </summary>
     /// <remarks>
     /// Intended for diagnostic and leak-detection tests. To measure leaks across a workload,
@@ -73,22 +116,27 @@ internal static class UnmanagedMemory
     /// </summary>
     /// <param name="size">Number of bytes required</param>
     /// <returns>Pointer to newly allocated unmanaged zero-filled memory</returns>
-    public static IntPtr Allocate(int size)
+    /// <remarks>
+    /// The block is preceded by a header holding its size and a canary (see <see cref="Free"/>). Allocated and
+    /// then cleared over the requested size only, as before: asking the allocator for zeroed memory cost 20% on
+    /// a single-thread GCM encrypt.
+    /// </remarks>
+    public static unsafe IntPtr Allocate(int size)
     {
         if (size < 0)
             throw new ArgumentException("Value has to be positive number", nameof(size));
 
-        // Allocate then zero in place. NativeMemory.Clear avoids the throwaway managed
-        // byte[] the old Write(memory, new byte[size]) path allocated on every call.
-        IntPtr memory = Marshal.AllocHGlobal(size);
+        long* header = (long*)NativeMemory.Alloc((nuint)size + HeaderSize);
+        IntPtr memory = (IntPtr)((byte*)header + HeaderSize);
+        NativeMemory.Clear((void*)memory, (nuint)size);
+        header[0] = size;
+        header[1] = Canary(memory, size);
         t_allocationCount++;
-        if (size > 0)
-            unsafe { NativeMemory.Clear((void*)memory, (nuint)size); }
 
-        if (!_allocations.TryAdd(memory, size))
+        if (s_tracking && !_allocations.TryAdd(memory, size))
         {
-            // AllocHGlobal handed us a pointer the tracker thinks is already live —
-            // would mean a missed Free somewhere upstream.
+            // The allocator handed out an address the tracker thinks is already live — would mean a block given
+            // back to it some other way than Free.
             throw new InvalidOperationException(
                 $"Allocation tracker corrupted: {_allocations[memory]} bytes already tracked at {memory}.");
         }
@@ -104,22 +152,71 @@ internal static class UnmanagedMemory
     /// <see cref="SecurePin"/> / <see cref="SecurePassword"/> zeroize pattern.
     /// </summary>
     /// <param name="memory">Pointer to the previously allocated unmanaged memory</param>
-    public static void Free(ref IntPtr memory)
+    /// <remarks>
+    /// <para>
+    /// The claim is the exchange of <paramref name="memory"/> with zero: of a <c>Dispose</c> and a finalizer
+    /// racing on the same owner field, one takes the block and the other finds zero and returns. That is the
+    /// double free this code has actually had (a copied owner, see <c>FreeAllocatedBlocks</c>), and it no longer
+    /// needs a process-wide registry to be caught. Each owner must hand over the field itself, not a copy.
+    /// </para>
+    /// <para>
+    /// The size to zeroize is read from the block's header, so the header is checked before anything is written:
+    /// a canary over the size, the address and a per-process secret. A double free that gets past the owner
+    /// claim, a pointer that is not a block (a carve of a <see cref="MechanismParameterScope"/> chunk, say) or a
+    /// header a module overwrote by underrunning a block it was lent all fail that check, and the process stops
+    /// (<see cref="Environment.FailFast(string)"/>): zeroizing or freeing by a corrupted size would turn the bug
+    /// into heap corruption. While <see cref="IsTracking"/>, the registry is consulted first and refuses such a
+    /// pointer with an exception instead, without reading the header.
+    /// </para>
+    /// </remarks>
+    public static unsafe void Free(ref IntPtr memory)
     {
-        if (memory == IntPtr.Zero)
+        IntPtr block = Interlocked.Exchange(ref memory, IntPtr.Zero);
+        if (block == IntPtr.Zero)
             return;
 
-        // TryRemove is the atomic claim: whichever caller removes the entry owns the free, so a
-        // Dispose racing a finalizer cannot double-free even without a lock around the pair.
-        if (!_allocations.TryRemove(memory, out int size))
+        if (s_tracking && !_allocations.TryRemove(block, out _))
         {
+            memory = block;
             throw new InvalidOperationException(
-                $"Cannot free untracked memory at {memory} — not allocated through {nameof(UnmanagedMemory)} or already freed.");
+                $"Cannot free untracked memory at {block} — not allocated through {nameof(UnmanagedMemory)} or already freed.");
         }
 
-        Zeroize(memory, size);
-        Marshal.FreeHGlobal(memory);
-        memory = IntPtr.Zero;
+        if (!TryReadHeader(block, out int size))
+            Environment.FailFast($"{nameof(UnmanagedMemory)}: a block's header failed its check as the block was freed — a double or foreign free, or a buffer underrun.");
+
+        long* header = (long*)((byte*)block - HeaderSize);
+        header[1] = FreedTag;
+        CryptographicOperations.ZeroMemory(new Span<byte>((void*)block, size));
+        NativeMemory.Free(header);
+    }
+
+    /// <summary>
+    /// Reads the size from the header in front of <paramref name="block"/>, if its canary holds. Reads only:
+    /// <see cref="Free"/> writes nothing into a block whose header fails.
+    /// </summary>
+    /// <remarks>Internal for the tests of the check itself, which cannot reach it through a free that fails fast.</remarks>
+    internal static unsafe bool TryReadHeader(IntPtr block, out int size)
+    {
+        long* header = (long*)((byte*)block - HeaderSize);
+        long word = header[0];
+        if (header[1] != Canary(block, word) || word is < 0 or > int.MaxValue)
+        {
+            size = 0;
+            return false;
+        }
+
+        size = (int)word;
+        return true;
+    }
+
+    private static long Canary(IntPtr block, long size) => unchecked(s_canarySecret ^ (long)block ^ (size * (long)0x9E37_79B9_7F4A_7C15));
+
+    private static long NewCanarySecret()
+    {
+        Span<byte> bytes = stackalloc byte[sizeof(long)];
+        RandomNumberGenerator.Fill(bytes);
+        return BitConverter.ToInt64(bytes);
     }
 
     /// <summary>

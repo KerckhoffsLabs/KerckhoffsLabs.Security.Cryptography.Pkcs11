@@ -11,12 +11,13 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 /// managed data only — nothing survives the operation, so nothing needs an owner, a disposal order,
 /// or a rule against sharing one instance across two mechanisms.
 /// The bytes come from one <see cref="ChunkSize"/>-byte <see cref="UnmanagedMemory"/> block per call, carved
-/// by bump allocation, so a GCM call with AAD makes one tracked allocation rather than three. A request
+/// by bump allocation, so a GCM call with AAD makes one allocation rather than three. A request
 /// larger than a chunk gets a block of its own, and a request that does not fit in what is left of the
-/// chunk starts another. Every block is tracked by the leak harness and zeroized whole as it is freed:
+/// chunk starts another. Every block is zeroized whole as it is freed:
 /// padding and the unused tail included, since parameters such as PBKDF2 passwords and HKDF salts carry
 /// secrets. A carved pointer belongs to the scope and is never freed on its own;
-/// <see cref="UnmanagedMemory.Free"/> refuses one, as it refuses any address it did not hand out.
+/// <see cref="UnmanagedMemory.Free"/> finds no block header in front of one, as in front of any address it
+/// did not hand out, and refuses it (fails fast in Release, throws while it tracks blocks).
 /// Key-valued parameters need the session performing the call; a call made on one uses the
 /// <c>SessionParameterScope</c> above this layer, which adds that.
 /// </remarks>
