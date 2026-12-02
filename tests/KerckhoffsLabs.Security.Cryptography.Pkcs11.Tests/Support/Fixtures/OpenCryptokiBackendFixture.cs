@@ -52,6 +52,19 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     public static bool AesCtrCounterOverflowAvailable => OpenCryptokiAvailable && OpenCryptokiTakesACounterOfAnyWidth;
 
     /// <summary>
+    /// False while <c>CKM_AES_CTR</c> with <c>ulCounterBits</c> 128 carries the counter past FF..FF into 00..00:
+    /// <c>openssl_specific_aes_ctr</c> (<c>usr/lib/common/mech_openssl.c</c>) checks <c>ulCounterBits</c> only, then hands
+    /// the counter to OpenSSL's CTR, which counts the whole 16-byte block, without limiting the blocks processed. Two
+    /// blocks from FF..FF encrypt and decrypt with <c>CKR_OK</c>, reusing the keystream of a zero counter. PKCS#11 v3.2
+    /// §6.11.3: an overflow of the counter bits is <c>CKR_DATA_LEN_RANGE</c>. Seen in CI (PR #445). Not yet reported
+    /// upstream.
+    /// </summary>
+    public const bool OpenCryptokiRefusesAFullWidthCounterOverflow = false;
+
+    /// <summary>Gate for the full-width AES-CTR counter overflow case: see <see cref="OpenCryptokiRefusesAFullWidthCounterOverflow"/>.</summary>
+    public static bool AesCtrFullWidthCounterOverflowAvailable => OpenCryptokiAvailable && OpenCryptokiRefusesAFullWidthCounterOverflow;
+
+    /// <summary>
     /// False while a single-part <c>C_Encrypt</c> or <c>C_Decrypt(CKM_AES_CTR)</c> of a length that is not a whole number
     /// of blocks, its length query included, answers <c>CKR_DATA_LEN_RANGE</c> (<c>usr/lib/common/mech_aes.c:427-430</c>
     /// in <c>aes_ctr_encrypt</c>, and the same in <c>aes_ctr_decrypt</c>). PKCS#11 v3.2 §6.11.3 runs counter mode as

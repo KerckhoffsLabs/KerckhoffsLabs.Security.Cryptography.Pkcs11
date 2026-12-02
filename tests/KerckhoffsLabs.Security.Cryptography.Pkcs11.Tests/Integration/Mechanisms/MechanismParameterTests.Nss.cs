@@ -28,7 +28,7 @@ public sealed class MechanismParameterTests_Nss(NssBackendFixture backend)
     [Fact(SkipUnless = nameof(NssBackendFixture.CtrBlockCountAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS refuses the last block a 2-bit AES-CTR counter allows")]
     public void AesCtr_CounterOverflow_IsDataLenRange() => MechanismParameterTestCases.Assert_AesCtr_CounterOverflow_IsDataLenRange(_backend);
 
-    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [Theory(SkipUnless = nameof(NssBackendFixture.AesCtrFullWidthCounterOverflowAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS carries a 128-bit AES-CTR counter past FF..FF into 00..00 (NssBackendFixture.NssRefusesAFullWidthCounterOverflow)")]
     [MemberData(nameof(MechanismParameterTestCases.AesCtrDirections), MemberType = typeof(MechanismParameterTestCases))]
     public void AesCtr_FullWidthCounterOverflow_IsDataLenRange(string direction) => MechanismParameterTestCases.Assert_AesCtr_FullWidthCounterOverflow_IsDataLenRange(_backend, direction);
 

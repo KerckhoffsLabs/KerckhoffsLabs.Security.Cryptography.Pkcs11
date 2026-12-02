@@ -243,6 +243,19 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     public const bool NssChecksTheSecondKeysAllowedMechanisms = false;
 
     /// <summary>
+    /// False while <c>CKM_AES_CTR</c> with <c>ulCounterBits</c> 128 carries the counter past FF..FF into 00..00:
+    /// freebl's <c>CTR_InitContext</c> (<c>lib/freebl/ctr.c</c>) sets <c>checkWrap</c> only for a counter narrower
+    /// than 64 bits, and that check compares the next counter with the operation's first one, so a wider counter
+    /// wraps without a refusal ("Noticing that is the caller's job"). Two blocks from FF..FF encrypt and decrypt with
+    /// <c>CKR_OK</c>, reusing the keystream of a zero counter. PKCS#11 v3.2 §6.11.3: an overflow of the counter bits is
+    /// <c>CKR_DATA_LEN_RANGE</c>. Seen on NSS 3.51 (CI) and in the pinned 3.134's source. Not yet reported upstream.
+    /// </summary>
+    public const bool NssRefusesAFullWidthCounterOverflow = false;
+
+    /// <summary>Gate for the full-width AES-CTR counter overflow case: see <see cref="NssRefusesAFullWidthCounterOverflow"/>.</summary>
+    public static bool AesCtrFullWidthCounterOverflowAvailable => NssAvailable && NssRefusesAFullWidthCounterOverflow;
+
+    /// <summary>
     /// False while a one-byte key made from a sensitive, unextractable key can be digested:
     /// <c>CKM_EXTRACT_KEY_FROM_KEY</c> and <c>CKM_XOR_BASE_AND_DATA</c> with <c>CKA_VALUE_LEN</c> 1 make a sensitive
     /// key, as §6.43 requires, but <c>C_DigestKey</c> takes it, and its SHA-256 gives the byte away among 256
