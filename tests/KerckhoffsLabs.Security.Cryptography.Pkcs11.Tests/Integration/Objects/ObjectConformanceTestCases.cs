@@ -311,7 +311,7 @@ internal static class ObjectConformanceTestCases
             {
                 using (var read = session.GetAttributeValue(original, [CKA.CKA_ALLOWED_MECHANISMS]))
                 {
-                    // SoftHSM 2.5 takes the attribute and reads back [0]: it predates CKA_ALLOWED_MECHANISMS.
+                    // A module older than the attribute may take it and read back something else (SoftHSM 2.5: [0]).
                     if (read[0].CannotBeRead || !read[0].GetValueAsCkmArray().SequenceEqual(allowed))
                         Assert.Skip("The module does not give the original's CKA_ALLOWED_MECHANISMS back as set.");
                 }

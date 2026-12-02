@@ -29,7 +29,14 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     public void CopyObject_KeepsTheProtection() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheProtection(_backend);
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
-    public void CopyObject_KeepsTheAllowedMechanisms() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheAllowedMechanisms(_backend);
+    public void CopyObject_KeepsTheAllowedMechanisms()
+    {
+        // SoftHSM 2.5 predates CKA_ALLOWED_MECHANISMS: it reads the list back as [0], and the process aborted soon
+        // after on the softhsm-v240 leg ("corrupted size vs. prev_size"), so the case does not reach it there.
+        if (SoftHsmBackendFixture.IsV240Leg)
+            Assert.Skip("SoftHSM 2.5 predates CKA_ALLOWED_MECHANISMS, and reading it back corrupts its heap.");
+        ObjectConformanceTestCases.Assert_CopyObject_KeepsTheAllowedMechanisms(_backend);
+    }
 
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]
