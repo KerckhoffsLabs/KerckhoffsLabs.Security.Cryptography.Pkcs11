@@ -370,16 +370,7 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
         get
         {
             lock (_sessionsLock)
-            {
-                int live = 0;
-                foreach (WeakReference<Pkcs11SessionHandle> entry in _sessions.Values)
-                {
-                    if (entry.TryGetTarget(out _))
-                        live++;
-                }
-
-                return live;
-            }
+                return _sessions.Values.Count(entry => entry.TryGetTarget(out _));
         }
     }
 
@@ -445,11 +436,8 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
 
         // A session's release never throws: a C_CloseSession that fails, or throws, is reported by its
         // ReleaseHandle returning false, which Dispose ignores. So one bad handle cannot keep the others open.
-        foreach (Pkcs11SessionHandle session in live)
-        {
-            if (!session.IsClosed && !session.IsInvalid)
-                session.Dispose();
-        }
+        foreach (Pkcs11SessionHandle session in live.Where(s => !s.IsClosed && !s.IsInvalid))
+            session.Dispose();
     }
 
     /// <summary>

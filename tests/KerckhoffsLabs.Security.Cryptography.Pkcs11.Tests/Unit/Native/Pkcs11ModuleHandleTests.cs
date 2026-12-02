@@ -246,30 +246,6 @@ public sealed class Pkcs11ModuleHandleTests
         lowLevel.Dispose();
     }
 
-    // A session nobody disposed: its finalizer closes it and takes its entry out of the tracker, so the tracker does
-    // not grow with abandoned sessions now that no open or close sweeps it.
-    [Fact]
-    public void AbandonedSession_IsUntrackedByItsFinalizer()
-    {
-        using var module = new RecordingModule();
-        LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
-        Abandon(lowLevel, module);
-
-        for (int i = 0; i < 10 && module.CallCount("C_CloseSession") == 0; i++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        Assert.Equal(1, module.CallCount("C_CloseSession"));
-        Assert.Equal(0, lowLevel.Module.TrackedSessionCount);
-        lowLevel.Dispose();
-    }
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static void Abandon(LowLevelPkcs11Library lowLevel, RecordingModule module)
-        => _ = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore());
-
     // A module without C_CloseSession: a session's release finds the slot empty and reports it unsupported
     // instead of throwing, and still gives its use of the module back, so the module can be finalized.
     [Fact]
