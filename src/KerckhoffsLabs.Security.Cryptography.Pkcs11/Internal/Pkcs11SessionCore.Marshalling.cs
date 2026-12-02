@@ -229,9 +229,13 @@ internal sealed partial class Pkcs11SessionCore
     /// of the size the module asks for, which is then zeroized: the session is free for the next operation, and the
     /// output's real length decides. It is copied into <paramref name="destination"/> when it fits after all (a
     /// module may ask for more room than it uses); otherwise this returns <see langword="false"/> with
-    /// <paramref name="written"/> set to the length needed. A module that does not report that length
-    /// (opencryptoki) is asked for it, and one that ended the operation on <c>CKR_BUFFER_TOO_SMALL</c> (NSS) is
-    /// started again through <paramref name="restart"/>, as in <see cref="CallWithLengthProbe"/>.
+    /// <paramref name="written"/> set to the length needed. That length comes from a length-only call, not from the
+    /// <c>CKR_BUFFER_TOO_SMALL</c> answer: §5.2 has the module set it there, but opencryptoki leaves it as it was, and
+    /// NSS's RSA <c>C_Sign</c> sets it from a variable it never wrote, so it holds whatever was on the stack (a value
+    /// past <see cref="Array.MaxLength"/>, or a gigabyte to allocate for a signature that does not fit). The extra
+    /// call is made only when the output does not fit. A module that ended the operation on
+    /// <c>CKR_BUFFER_TOO_SMALL</c> (NSS) is started again through <paramref name="restart"/>, as in
+    /// <see cref="CallWithLengthProbe"/>.
     /// <para>
     /// <paramref name="destination"/> is cleared whenever it does not receive the output, so after
     /// <see langword="false"/> or an exception it holds nothing a module wrote.
@@ -260,8 +264,7 @@ internal sealed partial class Pkcs11SessionCore
         }
 
         CryptographicOperations.ZeroMemory(destination);
-        if ((ulong)length <= (ulong)destination.Length)
-            length = QueryLength(in state, input, call, operation, restart);
+        length = QueryLength(in state, input, call, operation, restart);
 
         byte[] output = new byte[ReportedLength.ForAllocation(length, operation)];
         try
