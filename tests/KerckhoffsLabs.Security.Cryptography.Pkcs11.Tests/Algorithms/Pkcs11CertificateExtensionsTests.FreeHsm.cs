@@ -13,7 +13,8 @@ public sealed class Pkcs11CertificateExtensionsTests_FreeHsm(FreeHsmBackendFixtu
 {
     private readonly IPkcs11Backend _backend = backend;
 
-    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.DsaImportAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "FreeHSM cannot import a DSA key (" + nameof(FreeHsmBackendFixture.FreeHsmImportsDsaKeys) + ")")]
+    // FreeHSM imports a DSA key from 2.9.0 (afchine1337/freehsm#42).
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void GetDSAPrivateKey_SignsForTheCertificate() => WithSession(Pkcs11CertificateExtensionsTestCases.Assert_GetDSAPrivateKey_SignsForTheCertificate);
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]

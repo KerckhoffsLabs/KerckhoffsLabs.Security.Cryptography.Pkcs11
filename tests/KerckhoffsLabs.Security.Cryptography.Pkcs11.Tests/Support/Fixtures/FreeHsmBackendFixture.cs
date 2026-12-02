@@ -57,62 +57,6 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         (Settings.FreeHsmLibraryPath is { } p && File.Exists(p)) ||
         BuiltLibraryPath() is not null;
 
-    /// <summary>
-    /// False while <c>C_CreateObject</c> refuses a DSA key with <c>CKR_TEMPLATE_INCONSISTENT</c>. 2.8.0 generates DSA key
-    /// pairs and signs and verifies with them, but has no import path for <c>CKK_DSA</c>, public or private, so a
-    /// Wycheproof public key or a certificate's private key cannot be put on the token. afchine1337/freehsm#42.
-    /// </summary>
-    public const bool FreeHsmImportsDsaKeys = false;
-
-    /// <summary>Gate for the cases that import a DSA key: see <see cref="FreeHsmImportsDsaKeys"/>.</summary>
-    public static bool DsaImportAvailable => FreeHsmAvailable && FreeHsmImportsDsaKeys;
-
-    /// <summary>
-    /// False while <c>CKM_IKE1_PRF_DERIVE</c> refuses an <c>hKeygxy</c> without <c>CKA_DERIVE</c> with
-    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c> (<c>ike_aux_key</c> in <c>src/fhsm_pkcs11.c</c> checks the derive usage, as
-    /// for HKDF's salt key). PKCS#11 v3.2 §6.64.4 asks only that <c>hKeygxy</c> be a <c>CKK_GENERIC_SECRET</c>: its value
-    /// is data for the prf, not a base key. NSS and Kryoptic take it without <c>CKA_DERIVE</c>.
-    /// afchine1337/freehsm#43.
-    /// </summary>
-    public const bool FreeHsmTakesAnIkeGxyKeyWithoutDerive = false;
-
-    /// <summary>Gate for the <c>CKM_IKE1_PRF_DERIVE</c> cases: see <see cref="FreeHsmTakesAnIkeGxyKeyWithoutDerive"/>.</summary>
-    public static bool Ike1PrfAvailable => FreeHsmAvailable && FreeHsmTakesAnIkeGxyKeyWithoutDerive;
-
-    /// <summary>
-    /// False while the IKE derivations take a <c>CKK_GENERIC_SECRET</c> base key with <c>bDataAsKey</c> FALSE
-    /// (<c>ike_prf_key_type_ok</c> admits it beside the HMAC key types). PKCS#11 v3.2 §6.64.3: the base key "must be of
-    /// type CKK_GENERIC_SECRET if bDataAsKey is TRUE and the key type of the underlying prf if bDataAsKey is FALSE";
-    /// Kryoptic answers <c>CKR_KEY_TYPE_INCONSISTENT</c>. afchine1337/freehsm#43.
-    /// </summary>
-    public const bool FreeHsmRefusesAGenericSecretIkeBaseKey = false;
-
-    /// <summary>Gate for the IKE base-key-type case: see <see cref="FreeHsmRefusesAGenericSecretIkeBaseKey"/>.</summary>
-    public static bool IkeBaseKeyTypeCheckAvailable => FreeHsmAvailable && FreeHsmRefusesAGenericSecretIkeBaseKey;
-
-    /// <summary>
-    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> ignores the second key's <c>CKA_ALLOWED_MECHANISMS</c>:
-    /// a second key whose list leaves the mechanism out is concatenated anyway, and only the base key's list is
-    /// checked. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key",
-    /// which we read as covering both keys of the derivation (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced).
-    /// </summary>
-    public const bool FreeHsmChecksTheSecondKeysAllowedMechanisms = false;
-
-    /// <summary>
-    /// False while <c>C_SetPIN</c> checks the old PIN and stores the new one under two separate holds of the token's
-    /// lock: <c>fhsm_token_set_pin</c> in <c>src/fhsm_token.c</c> verifies the old PIN (<c>token_verify_pin_dek</c>)
-    /// before it takes <c>t-&gt;mu</c> to store the new one. Four sessions changing the user PIN from the same old PIN at
-    /// once see two, three or all four calls answer <c>CKR_OK</c> (3 runs in 4 at v2.8.0), and the PIN left is the last
-    /// one stored. PKCS#11 v3.2 §5.4: a module initialized with <c>CKF_OS_LOCKING_OK</c> may be called from several
-    /// threads, so the outcome must be one the calls could have had in some order, where only the first finds the old
-    /// PIN. The library sends one PIN to a slot at a time, so its own <c>SetPinWithPin</c> is not affected. Not yet
-    /// reported upstream. No tripwire: the race is not lost every time.
-    /// </summary>
-    public const bool FreeHsmSetsAPinAtomically = false;
-
-    /// <summary>Gate for the raw concurrent <c>C_SetPIN</c> case: see <see cref="FreeHsmSetsAPinAtomically"/>.</summary>
-    public static bool AtomicSetPinAvailable => FreeHsmAvailable && FreeHsmSetsAPinAtomically;
-
     public FreeHsmBackendFixture()
     {
         string? libPath = Settings.FreeHsmLibraryPath ?? BuiltLibraryPath();

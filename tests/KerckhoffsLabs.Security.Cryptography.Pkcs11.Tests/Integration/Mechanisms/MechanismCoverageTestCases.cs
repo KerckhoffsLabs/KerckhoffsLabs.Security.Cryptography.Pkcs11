@@ -75,6 +75,22 @@ internal static partial class MechanismCoverageTestCases
         return session.CreateObject(template.Attributes);
     }
 
+    // As CreateSecret, with CKA_SENSITIVE = FALSE and CKA_EXTRACTABLE = TRUE said rather than left to the token's
+    // defaults: a key in the clear, for a derivation whose output is shorter than the base key. A token may refuse
+    // to cut a protected key short (FreeHSM does from 2.9.0, GHSA-376j-37f4-x496, against Clulow's attack), and
+    // CKA_SENSITIVE's default is the token's to choose.
+    private static ObjectHandle CreateClearSecret(Pkcs11SessionCore session, CKK keyType, byte[] value, params CKA[] usages)
+    {
+        using var template = new Template(
+        [
+            new(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY), new(CKA.CKA_KEY_TYPE, keyType),
+            new(CKA.CKA_TOKEN, false), new(CKA.CKA_VALUE, value),
+            new(CKA.CKA_SENSITIVE, false), new(CKA.CKA_EXTRACTABLE, true),
+            .. usages.Select(u => new ObjectAttribute(u, true)),
+        ]);
+        return session.CreateObject(template.Attributes);
+    }
+
     // A generic secret of the length asked, which can only MAC: a case compares it through an HMAC under it.
     private static Template MacSecretTemplate(ulong length) => new(
     [

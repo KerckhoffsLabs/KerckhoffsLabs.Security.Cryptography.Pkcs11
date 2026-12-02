@@ -819,6 +819,69 @@ internal static class SessionConformanceTestCases
         }
     }
 
+    // "A R/W Public Session has read/write access to all public objects" (PKCS#11 v3.2 §5.6): with nobody logged
+    // in, it makes, uses, copies, finds and destroys public session objects, here a data object and an AES key
+    // asked CKA_PRIVATE = FALSE, which encrypts as the runtime does with the same key. Session objects only: a token
+    // that keeps its token objects in a store opened by the login may ask for one before it writes a token object.
+    // pkcs11-provider imports the keys an application hands it as such objects; FreeHSM refused every object before
+    // a login until 2.9.0 (afchine1337/freehsm#45).
+    internal static void Assert_PublicSessionObjects_WithoutALogin_AreMadeAndUsed(IPkcs11Backend backend)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend has no login.");
+        backend.RequireMechanism(CKM.CKM_AES_CBC_PAD);
+        byte[] value = RandomNumberGenerator.GetBytes(32);
+        byte[] iv = RandomNumberGenerator.GetBytes(16);
+        byte[] plaintext = RandomNumberGenerator.GetBytes(40);
+        byte[] expected;
+        using (var aes = Aes.Create())
+        {
+            aes.Key = value;
+            expected = aes.EncryptCbc(plaintext, iv, PaddingMode.PKCS7);
+        }
+
+        string label = $"kl-public-session-{Guid.NewGuid():N}";
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, false);
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        using var dataClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
+        using var dataValue = new ObjectAttribute(CKA.CKA_VALUE, RandomNumberGenerator.GetBytes(8));
+        using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+        using var keyValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+        using var keyEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+
+        using var session = Slot(backend).OpenSessionCore();
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // the subject is the session's access, not the policy
+        var made = new List<ObjectHandle>();
+        try
+        {
+            made.Add(session.CreateObject([dataClass, attrToken, attrPrivate, attrLabel, dataValue]));
+            ObjectHandle key = session.CreateObject([keyClass, keyType, attrToken, attrPrivate, attrLabel, keyValue, keyEncrypt]);
+            made.Add(key);
+            foreach (ObjectHandle handle in made)
+            {
+                using var read = session.GetAttributeValue(handle, [CKA.CKA_PRIVATE]);
+                Assert.False(read[0].GetValueAsBool(), "An object asked CKA_PRIVATE = FALSE before a login reads back private.");
+            }
+
+#pragma warning disable KLPKCS11009 // CBC is the case's tool, under the AllowInsecure lease above
+            var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
+#pragma warning restore KLPKCS11009
+            Assert.Equal(expected, session.Encrypt(cbcPad, key, plaintext));
+            ObjectHandle copy = session.CopyObject(key, [attrLabel]); // SoftHSM2 refuses an empty template
+            made.Add(copy);
+            Assert.Equal(expected, session.Encrypt(cbcPad, copy, plaintext));
+            Assert.Equal(3, session.FindAllObjects([attrLabel]).Count);
+        }
+        finally
+        {
+            foreach (ObjectHandle handle in made)
+                session.DestroyObject(handle);
+        }
+        Assert.Empty(session.FindAllObjects([attrLabel]));
+    }
+
     // The SO reaches none of the user's private objects: a search finds none, and every handle the SO cannot see
     // answers C_GetAttributeValue, C_WrapKey (under an RSA public key the SO imported with CKA_WRAP), C_DeriveKey
     // (HKDF, the handle as the base key), C_CopyObject and C_DestroyObject exactly as a handle that does not exist

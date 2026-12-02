@@ -1,5 +1,6 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
@@ -163,5 +164,76 @@ internal static class KekTemplateEnforcementTestCases
 
         Assert.True(GetBoolAttr(session, unwrapped, CKA.CKA_SENSITIVE));
         Assert.False(GetBoolAttr(session, unwrapped, CKA.CKA_EXTRACTABLE));
+    }
+
+    // === A copy of the KEK =====================================================
+
+    // C_CopyObject copies an object, changing only the attributes its template names (PKCS#11 v3.2 §5.7.2), so
+    // a copy whose template changes nothing keeps CKA_WRAP_TEMPLATE and CKA_UNWRAP_TEMPLATE and constrains wrap and
+    // unwrap as the original does. A copy that kept neither wrapped any key and unwrapped into any attributes,
+    // undoing the KEK's guarantee through one call any user can make: FreeHSM before 2.9.0 (GHSA-7f5w-rrv2-g6gr,
+    // found with pkcs11-provider's test suite). AES key wrap is deterministic, so the copy wrapping a key to the
+    // original's bytes shows it is the same key; then the three template checks above run on the copy. A token
+    // that will not copy the KEK skips.
+    internal static void Assert_CopyOfTheKek_KeepsItsTemplates(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_AES_KEY_WRAP);
+        using var session = OpenSession(backend);
+        using var kek = session.GenerateAesKeyEncryptionKey();
+        using var target = GenerateWrappableTargetKey(session);
+        using var nonWrappable = GenerateNonWrappableTargetKey(session);
+        var core = session.Core;
+
+        // CKA_TOKEN = FALSE restates what the KEK has: a module may refuse an empty template. SoftHSM2 answers a null
+        // one CKR_ARGUMENTS_BAD and any attribute in a copy of a CKA_MODIFIABLE = FALSE key CKR_ATTRIBUTE_READ_ONLY,
+        // so it has no wrapper for this case.
+        using var sessionCopy = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        ObjectHandle copy;
+        try
+        {
+            copy = core.CopyObject(kek.PrivateHandle, [sessionCopy]);
+        }
+        catch (Pkcs11Exception ex)
+        {
+            Assert.Skip($"The token does not copy the key-encryption key ({ex.ReturnValue}).");
+            return;
+        }
+
+        var made = new List<ObjectHandle> { copy };
+        try
+        {
+            var mechanism = new Mechanism(CKM.CKM_AES_KEY_WRAP);
+            byte[] wrapped = core.WrapKey(mechanism, copy, target.PrivateHandle);
+            Assert.Equal(Wrap(kek, target), wrapped);
+
+            // CKA_WRAP_TEMPLATE: the copy wraps only a sensitive key.
+            Assert.ThrowsAny<Pkcs11Exception>(() => core.WrapKey(mechanism, copy, nonWrappable.PrivateHandle));
+
+            // CKA_UNWRAP_TEMPLATE: an explicit conflict is refused...
+            using (var conflicting = ObjectTemplate.ForSecretKey(CKK.CKK_AES).Extractable().Build())
+            {
+                ObjectHandle? leaked = null;
+                var ex = Assert.ThrowsAny<Pkcs11Exception>(() => leaked = core.UnwrapKey(mechanism, copy, wrapped, [.. conflicting.Attributes]));
+                if (leaked is { } handle)
+                    made.Add(handle);
+                Assert.Equal(CKR.CKR_TEMPLATE_INCONSISTENT, ex.ReturnValue);
+            }
+
+            // ...and what the caller leaves out is imposed.
+            using var omitted = ObjectTemplate.Empty()
+                .Attribute(CKA.CKA_CLASS, (ulong)CKO.CKO_SECRET_KEY)
+                .Attribute(CKA.CKA_KEY_TYPE, (ulong)CKK.CKK_AES)
+                .Build();
+            ObjectHandle unwrapped = core.UnwrapKey(mechanism, copy, wrapped, [.. omitted.Attributes]);
+            made.Add(unwrapped);
+            using var read = core.GetAttributeValue(unwrapped, [CKA.CKA_SENSITIVE, CKA.CKA_EXTRACTABLE]);
+            Assert.True(read[0].GetValueAsBool(), "A key unwrapped by the copy is not sensitive: the copy lost CKA_UNWRAP_TEMPLATE.");
+            Assert.False(read[1].GetValueAsBool(), "A key unwrapped by the copy is extractable: the copy lost CKA_UNWRAP_TEMPLATE.");
+        }
+        finally
+        {
+            foreach (ObjectHandle handle in made)
+                core.DestroyObject(handle);
+        }
     }
 }
