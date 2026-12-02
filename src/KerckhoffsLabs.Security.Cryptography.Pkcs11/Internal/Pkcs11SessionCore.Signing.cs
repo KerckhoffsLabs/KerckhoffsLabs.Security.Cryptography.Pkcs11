@@ -66,7 +66,7 @@ internal sealed partial class Pkcs11SessionCore
         {
             AuthenticateContext(context);
             var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
-            fits = TryCallInto(in state, data, [], SignCall, OpSign, destination, out written, SignRestart);
+            fits = TryCallInto(in state, data, SignCall, OpSign, destination, out written, SignRestart);
         }
         catch
         {

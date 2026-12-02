@@ -207,10 +207,10 @@ internal sealed partial class Pkcs11SessionCore
     /// </para>
     /// </remarks>
     /// <returns><see langword="false"/> when the output is longer than <paramref name="destination"/>.</returns>
-    private bool TryCallInto<TState>(in TState state, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second,
-        ProbedCall<TState> call, string operation, Span<byte> destination, out int written, ProbeRestart<TState>? restart = null)
+    private bool TryCallInto<TState>(in TState state, ReadOnlySpan<byte> input, ProbedCall<TState> call, string operation,
+        Span<byte> destination, out int written, ProbeRestart<TState>? restart = null)
     {
-        CKR rv = call(in state, first, second, destination, lengthOnly: false, out NativeCULong length);
+        CKR rv = call(in state, input, [], destination, lengthOnly: false, out NativeCULong length);
         try
         {
             if (rv == CKR.CKR_OK)
@@ -230,24 +230,24 @@ internal sealed partial class Pkcs11SessionCore
 
         CryptographicOperations.ZeroMemory(destination);
         if ((ulong)length <= (ulong)destination.Length)
-            length = QueryLength(in state, first, second, call, operation, restart);
+            length = QueryLength(in state, input, call, operation, restart);
 
         byte[] output = new byte[ReportedLength.ForAllocation(length, operation)];
         try
         {
-            rv = call(in state, first, second, output, lengthOnly: false, out length);
+            rv = call(in state, input, [], output, lengthOnly: false, out length);
             if (rv == CKR.CKR_OPERATION_NOT_INITIALIZED && restart is not null)
             {
                 CryptographicOperations.ZeroMemory(output);
                 ThrowIfError(restart(in state), operation);
-                output = new byte[ReportedLength.ForAllocation(QueryLength(in state, first, second, call, operation, restart: null), operation)];
-                rv = call(in state, first, second, output, lengthOnly: false, out length);
+                output = new byte[ReportedLength.ForAllocation(QueryLength(in state, input, call, operation, restart: null), operation)];
+                rv = call(in state, input, [], output, lengthOnly: false, out length);
             }
             else if (rv == CKR.CKR_BUFFER_TOO_SMALL)
             {
                 CryptographicOperations.ZeroMemory(output);
                 output = new byte[ReportedLength.ForAllocation(length, operation)];
-                rv = call(in state, first, second, output, lengthOnly: false, out length);
+                rv = call(in state, input, [], output, lengthOnly: false, out length);
             }
 
             ThrowIfError(rv, operation);
@@ -268,14 +268,14 @@ internal sealed partial class Pkcs11SessionCore
     /// The output length of an active operation, from a length-only call; for a module that ended the operation
     /// (<c>CKR_OPERATION_NOT_INITIALIZED</c>), after starting it again through <paramref name="restart"/>.
     /// </summary>
-    private NativeCULong QueryLength<TState>(in TState state, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second,
-        ProbedCall<TState> call, string operation, ProbeRestart<TState>? restart)
+    private NativeCULong QueryLength<TState>(in TState state, ReadOnlySpan<byte> input, ProbedCall<TState> call, string operation,
+        ProbeRestart<TState>? restart)
     {
-        CKR rv = call(in state, first, second, default, lengthOnly: true, out NativeCULong length);
+        CKR rv = call(in state, input, [], default, lengthOnly: true, out NativeCULong length);
         if (rv == CKR.CKR_OPERATION_NOT_INITIALIZED && restart is not null)
         {
             ThrowIfError(restart(in state), operation);
-            rv = call(in state, first, second, default, lengthOnly: true, out length);
+            rv = call(in state, input, [], default, lengthOnly: true, out length);
         }
 
         ThrowIfError(rv, operation);
