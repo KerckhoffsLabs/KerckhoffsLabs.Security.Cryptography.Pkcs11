@@ -2390,3 +2390,5 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key.DecapsulateSecret(Kerckhof
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key.EncapsulateSecret(KerckhoffsLabs.Security.Cryptography.Pkcs11.Mechanism! mechanism, System.Span<byte> ciphertext, System.Span<byte> sharedSecret) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Session.GenerateBytes(KerckhoffsLabs.Security.Cryptography.Pkcs11.Mechanism! mechanism, int length) -> byte[]!
 KerckhoffsLabs.Security.Cryptography.Pkcs11.SecurePassword.SecurePassword(System.ReadOnlySpan<char> password, System.Text.Encoding! encoding) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key.TrySign(KerckhoffsLabs.Security.Cryptography.Pkcs11.Mechanism! mechanism, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Session.TryDigest(KerckhoffsLabs.Security.Cryptography.Pkcs11.Mechanism! mechanism, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool

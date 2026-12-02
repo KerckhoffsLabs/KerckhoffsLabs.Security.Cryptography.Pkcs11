@@ -71,11 +71,7 @@ internal sealed partial class Pkcs11SessionCore
         operation.Begin(CKF.CKF_DIGEST, rv, OpDigestInit);
 
         var state = (Core: this, Mechanism: ckMechanism);
-        byte[] digest = CallWithLengthProbe(in state, data, [],
-            static (in s, input, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_Digest(s.Core._sessionId, input, buf, lengthOnly, out len),
-            OpDigest,
-            KnownOutputLength.Of(mechanism.Type),
-            static (in s) => s.Core._pkcs11Library.C_DigestInit(s.Core._sessionId, in s.Mechanism));
+        byte[] digest = CallWithLengthProbe(in state, data, [], DigestCall, OpDigest, KnownOutputLength.Of(mechanism.Type), DigestRestart);
         operation.Completed();
 
         // Absorbed before returning, so the scope that owns the parameter block is still alive.
@@ -162,6 +158,46 @@ internal sealed partial class Pkcs11SessionCore
 
         return digest;
     }
+
+    /// <summary>
+    /// Digests <paramref name="data"/> into <paramref name="destination"/>, as
+    /// <see cref="Digest(Mechanism, ReadOnlySpan{byte})"/> does. Returns <see langword="false"/> only when the
+    /// digest is longer than <paramref name="destination"/>; <paramref name="written"/> is then its length, the
+    /// operation has still been completed, and <paramref name="destination"/> is cleared.
+    /// </summary>
+    internal bool TryDigest(Mechanism mechanism, ReadOnlySpan<byte> data, Span<byte> destination, out int written)
+    {
+        using var _ = AcquireExclusive();
+
+        ArgumentNullException.ThrowIfNull(mechanism);
+
+        Enforce(mechanism, CryptoOperation.Digest);
+
+        Log.SessionTrace(_logger, (ulong)_sessionId, "Digest1");
+
+        using var scope = new SessionParameterScope(this);
+        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
+
+        using var operation = BeginOperation("Digest");
+        CKR rv = _pkcs11Library.C_DigestInit(_sessionId, in ckMechanism);
+        operation.Begin(CKF.CKF_DIGEST, rv, OpDigestInit);
+
+        var state = (Core: this, Mechanism: ckMechanism);
+        bool fits = TryCallInto(in state, data, DigestCall, OpDigest, destination, out written, DigestRestart);
+        operation.Completed();
+
+        mechanism.AbsorbOutput(mechParams);
+
+        return fits;
+    }
+
+    /// <summary><c>C_Digest</c> as a <see cref="ProbedCall{TState}"/>.</summary>
+    private static readonly ProbedCall<(Pkcs11SessionCore Core, CK_MECHANISM Mechanism)> DigestCall =
+        static (in s, input, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_Digest(s.Core._sessionId, input, buf, lengthOnly, out len);
+
+    /// <summary>Starts a digest operation again.</summary>
+    private static readonly ProbeRestart<(Pkcs11SessionCore Core, CK_MECHANISM Mechanism)> DigestRestart =
+        static (in s) => s.Core._pkcs11Library.C_DigestInit(s.Core._sessionId, in s.Mechanism);
 
     /// <summary>
     /// Digests and encrypts data

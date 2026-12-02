@@ -817,6 +817,63 @@ public sealed partial class Pkcs11Key : IDisposable
     }
 
     /// <summary>
+    /// Signs <paramref name="data"/> into <paramref name="destination"/> using the given mechanism, as
+    /// <see cref="Sign"/> does, without allocating the result.
+    /// </summary>
+    /// <param name="mechanism">The signing mechanism.</param>
+    /// <param name="data">The data to sign.</param>
+    /// <param name="destination">Where the signature is written. It must not overlap <paramref name="data"/>.</param>
+    /// <param name="bytesWritten">The length of the signature in <paramref name="destination"/>; 0 when this returns <see langword="false"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> when the signature was written; <see langword="false"/> when it is longer than
+    /// <paramref name="destination"/>. The operation is finished either way, and <paramref name="destination"/> is
+    /// cleared after <see langword="false"/> or an exception.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The signature goes straight into <paramref name="destination"/> in one <c>C_Sign</c> call when it fits: no
+    /// length query and no array. Size it for the key and mechanism (the modulus length for RSA, twice the field
+    /// size for raw ECDSA, the MAC length for an HMAC) to make that one call.
+    /// </para>
+    /// <para>
+    /// A <see langword="false"/> has still signed <paramref name="data"/> once: the module's <c>CKR_BUFFER_TOO_SMALL</c>
+    /// leaves the operation active, so it is finished in a buffer of the size the module asks for, which is zeroized
+    /// and discarded. For a key with <c>CKA_ALWAYS_AUTHENTICATE</c> that is a use of the key, with its context login.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if the key has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="destination"/> overlaps <paramref name="data"/>.</exception>
+    /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
+    /// <exception cref="InvalidOperationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
+    /// and its session has no <see cref="Pkcs11Session.ContextAuthentication"/>, or has the pinpad on a token without
+    /// a protected authentication path, or its PIN callback returned no PIN or a disposed one: refused before
+    /// <c>C_SignInit</c>.</exception>
+    /// <exception cref="Pkcs11AuthenticationException">For a key with <c>CKA_ALWAYS_AUTHENTICATE</c>: the token refused the
+    /// context login's PIN, or refused it before for a context login, for this key or all the token's keys
+    /// (<c>CKR_PIN_INCORRECT</c>, not sent again; see
+    /// <see cref="Pkcs11Slot.ForgetRefusedPins"/>).</exception>
+    /// <exception cref="Pkcs11LoginEndedException">The login this key's private half was found under has ended.</exception>
+    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when the key carries no private handle; otherwise propagated from the underlying <c>C_Sign</c> call.</exception>
+    public bool TrySign(Mechanism mechanism, ReadOnlySpan<byte> data, Span<byte> destination, out int bytesWritten)
+    {
+        // Checked before the PIN callback, so a caller's mistake never costs the user a PIN prompt.
+        ArgumentNullException.ThrowIfNull(mechanism);
+        ThrowIfOverlapping(data, destination, nameof(destination));
+        using ContextLogin? context = PrepareContextLogin();
+        using var use = Use();
+
+        if (PrivateHandle.IsInvalid)
+            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+                "Pkcs11Key.TrySign (no private handle)");
+
+        bool written = _session.Core.TrySign(mechanism, PrivateHandle, data, destination, context, out bytesWritten);
+        if (!written)
+            bytesWritten = 0;
+        return written;
+    }
+
+    /// <summary>
     /// Verifies <paramref name="signature"/> over <paramref name="data"/> using the
     /// given mechanism. A secret key verifies with its own handle. An asymmetric key uses the real
     /// public handle when present, and falls back to managed verification via the synthesized
