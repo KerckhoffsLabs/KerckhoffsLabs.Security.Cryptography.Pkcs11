@@ -217,11 +217,21 @@ public sealed class DSAPkcs11 : DSA
     public override bool TrySignData(
         ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, out int bytesWritten)
     {
-        byte[] sig = SignDataInternal(data, hashAlgorithm);
-        if (sig.Length > destination.Length) { bytesWritten = 0; return false; }
-        sig.CopyTo(destination);
-        bytesWritten = sig.Length;
-        return true;
+        try
+        {
+            // No size check before signing: r‖s is twice q's length, and q is read from the token.
+            Mechanism combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
+            if (_key.SupportsMechanism(combined.Type))
+                return SignatureSpan.TrySign(_key, combined, data, destination, out bytesWritten);
+            byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
+            return SignatureSpan.TrySign(_key, new Mechanism(CKM.CKM_DSA), hash, destination, out bytesWritten);
+        }
+        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
+        {
+            // A context login that cannot be made (no source, a pinpad without a protected authentication
+            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
+            throw new CryptographicException(ex.Message, ex);
+        }
     }
 
     /// <inheritdoc/>
@@ -331,26 +341,6 @@ public sealed class DSAPkcs11 : DSA
         => hashAlgorithm.Name == "SHA224" && _key.SupportsMechanism(CKM.CKM_SHA224, CKF.CKF_DIGEST);
 
     private byte[] DigestOnToken(ReadOnlySpan<byte> data) => _key.Session.Digest(new Mechanism(CKM.CKM_SHA224), data);
-
-    private byte[] SignDataInternal(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm)
-    {
-        try
-        {
-            var combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
-            if (_key.SupportsMechanism(combined.Type))
-                return _key.Sign(combined, data);
-
-            byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
-            var raw = new Mechanism(CKM.CKM_DSA);
-            return _key.Sign(raw, hash);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
-    }
 
     // Every path that hashes on the managed side puts the hash to the session's policy, in the direction
     // of the operation: a combined CKM_DSA_SHA* mechanism carries its hash to the policy, but raw CKM_DSA

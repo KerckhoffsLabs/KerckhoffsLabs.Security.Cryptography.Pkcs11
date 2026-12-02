@@ -105,20 +105,10 @@ public sealed class RSAPkcs11 : RSA
         {
             ArgumentNullException.ThrowIfNull(padding);
             Mechanism mech = SignMechanismFor(hashAlgorithm, padding);
-            if (!data.Overlaps(destination))
-                return _key.TrySign(mech, data, destination, out bytesWritten);
-
-            // The BCL lets the signature overwrite the data it signs; TrySign does not, as the token reads one while
-            // it writes the other. Signed into an array, then copied.
-            byte[] sig = _key.Sign(mech, data);
-            if (sig.Length > destination.Length)
-            {
-                bytesWritten = 0;
+            // An RSA signature is as long as the modulus: a shorter destination is refused before the token signs.
+            if (SignatureSpan.CannotFit((KeySizeValue + 7) / 8, destination, out bytesWritten))
                 return false;
-            }
-            sig.CopyTo(destination);
-            bytesWritten = sig.Length;
-            return true;
+            return SignatureSpan.TrySign(_key, mech, data, destination, out bytesWritten);
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
         {

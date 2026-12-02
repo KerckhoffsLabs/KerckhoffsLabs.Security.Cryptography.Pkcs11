@@ -116,11 +116,24 @@ public sealed class ECDsaPkcs11 : ECDsa
         HashAlgorithmName hashAlgorithm,
         out int bytesWritten)
     {
-        byte[] sig = SignDataInternal(data, hashAlgorithm);
-        if (sig.Length > destination.Length) { bytesWritten = 0; return false; }
-        sig.CopyTo(destination);
-        bytesWritten = sig.Length;
-        return true;
+        try
+        {
+            Mechanism combined = Pkcs11MechanismMap.EcdsaSign(hashAlgorithm);
+            // This overload writes IEEE P1363 (r‖s), exactly twice the group order's length when the curve is known:
+            // a shorter destination is refused before the token signs.
+            if (SignatureSpan.CannotFit(2 * _signatureFieldSize, destination, out bytesWritten))
+                return false;
+            if (_key.SupportsMechanism(combined.Type))
+                return SignatureSpan.TrySign(_key, combined, data, destination, out bytesWritten);
+            byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
+            return SignatureSpan.TrySign(_key, new Mechanism(CKM.CKM_ECDSA), hash, destination, out bytesWritten);
+        }
+        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
+        {
+            // A context login that cannot be made (no source, a pinpad without a protected authentication
+            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
+            throw new CryptographicException(ex.Message, ex);
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -294,25 +307,6 @@ public sealed class ECDsaPkcs11 : ECDsa
 
         byte[]? ieee = _signatureFieldSize == 0 ? null : DssSignatureEncoding.DerToIeeeP1363(signature, _signatureFieldSize);
         return ieee is not null && VerifyHash(hash.ToArray(), ieee);
-    }
-
-    private byte[] SignDataInternal(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm)
-    {
-        try
-        {
-            var combined = Pkcs11MechanismMap.EcdsaSign(hashAlgorithm);
-            if (_key.SupportsMechanism(combined.Type))
-                return _key.Sign(combined, data);
-            byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
-            var raw = new Mechanism(CKM.CKM_ECDSA);
-            return _key.Sign(raw, hash);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
     }
 
     // Submits the hash choice to the wrapped key's session policy, mirroring CryptoPolicy.Recommended's
