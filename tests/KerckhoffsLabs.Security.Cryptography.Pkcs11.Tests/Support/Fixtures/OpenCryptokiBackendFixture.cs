@@ -56,8 +56,8 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// <c>openssl_specific_aes_ctr</c> (<c>usr/lib/common/mech_openssl.c</c>) checks <c>ulCounterBits</c> only, then hands
     /// the counter to OpenSSL's CTR, which counts the whole 16-byte block, without limiting the blocks processed. Two
     /// blocks from FF..FF encrypt and decrypt with <c>CKR_OK</c>, reusing the keystream of a zero counter. PKCS#11 v3.2
-    /// §6.11.3: an overflow of the counter bits is <c>CKR_DATA_LEN_RANGE</c>. Seen in CI (PR #445). Not yet reported
-    /// upstream.
+    /// §6.11.3: an overflow of the counter bits is <c>CKR_DATA_LEN_RANGE</c>. Seen in CI (PR #445). Reported as
+    /// opencryptoki/opencryptoki#1007, which also covers master's deliberate wrap within ulCounterBits.
     /// </summary>
     public const bool OpenCryptokiRefusesAFullWidthCounterOverflow = false;
 
