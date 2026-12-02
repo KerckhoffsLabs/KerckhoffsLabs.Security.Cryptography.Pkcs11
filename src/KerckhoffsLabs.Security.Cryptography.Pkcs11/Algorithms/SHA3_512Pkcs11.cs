@@ -65,6 +65,11 @@ public sealed class SHA3_512Pkcs11 : SHA3_512
     }
 
     /// <inheritdoc/>
+    /// <remarks>The digest goes straight into <paramref name="destination"/>, with no result array.</remarks>
+    protected override bool TryHashFinal(Span<byte> destination, out int bytesWritten)
+        => _input.TryDigestInto(_session, new Mechanism(CKM.CKM_SHA3_512), HashSizeValue / 8, destination, out bytesWritten);
+
+    /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
         if (disposing) _input.Dispose();

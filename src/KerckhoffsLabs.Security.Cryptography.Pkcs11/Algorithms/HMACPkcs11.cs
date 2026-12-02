@@ -98,26 +98,11 @@ public sealed class HMACPkcs11 : HMAC
     /// <see cref="HMAC"/>'s own implementation throws <see cref="PlatformNotSupportedException"/>, which
     /// would make <see cref="HashAlgorithm.TryComputeHash"/> fail where
     /// <see cref="HashAlgorithm.ComputeHash(byte[])"/> works. This restores <see cref="HashAlgorithm"/>'s
-    /// contract over <see cref="HashFinal"/>.
+    /// contract, with the MAC signed straight into <paramref name="destination"/> (<see cref="Pkcs11Key.TrySign"/>):
+    /// no result array.
     /// </remarks>
     protected override bool TryHashFinal(Span<byte> destination, out int bytesWritten)
-    {
-        int hashSizeInBytes = HashSizeValue / 8;
-        if (destination.Length < hashSizeInBytes)
-        {
-            bytesWritten = 0;
-            return false;
-        }
-
-        byte[] mac = HashFinal();
-        if (mac.Length != hashSizeInBytes)
-            throw new CryptographicException(
-                $"The token returned a {mac.Length}-byte HMAC; expected {hashSizeInBytes} bytes.");
-
-        mac.CopyTo(destination);
-        bytesWritten = mac.Length;
-        return true;
-    }
+        => _input.TrySignInto(_key, Pkcs11MechanismMap.Hmac(_hashAlgorithm), HashSizeValue / 8, destination, out bytesWritten);
 
     /// <summary>Not supported: the HMAC key is token-resident, and the MAC is always computed with it.</summary>
     /// <exception cref="NotSupportedException">Always.</exception>

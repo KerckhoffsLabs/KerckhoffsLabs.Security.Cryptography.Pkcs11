@@ -67,8 +67,6 @@ public sealed class BclOverrideCoverageTests
         "Throws NotSupportedException: the adapter offers no CFB mode, as its remarks say.";
     private const string HashState =
         "State the base class keeps for every implementation: the hash size set at construction, the last hash, the block sizes.";
-    private const string HashFinalCopied =
-        "Copies the result of HashFinal, which the adapter overrides.";
     private const string RawRsaUnsupported =
         "Throws NotSupportedException, as for the BCL's own RSA implementations: the obsolete raw RSA operation.";
     private const string RsaEncryptCopied =
@@ -305,7 +303,6 @@ public sealed class BclOverrideCoverageTests
         ["HashAlgorithm.TransformBlock(Byte[], Int32, Int32, Byte[], Int32)"] = HashThroughCore,
         ["HashAlgorithm.TransformFinalBlock(Byte[], Int32, Int32)"] = HashThroughCore,
         ["HashAlgorithm.TryComputeHash(ReadOnlySpan<Byte>, Span<Byte>, out Int32)"] = TryComputeHashSized,
-        ["HashAlgorithm.TryHashFinal(Span<Byte>, out Int32)"] = HashFinalCopied,
         ["HashAlgorithm.get_CanReuseTransform()"] = HashState,
         ["HashAlgorithm.get_CanTransformMultipleBlocks()"] = HashState,
         ["HashAlgorithm.get_Hash()"] = HashState,

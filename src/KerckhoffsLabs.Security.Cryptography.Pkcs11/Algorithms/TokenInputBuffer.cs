@@ -72,6 +72,69 @@ internal sealed class TokenInputBuffer : IDisposable
         while (read > 0);
     }
 
+    /// <summary>
+    /// Digests the collected input on the token straight into <paramref name="destination"/> (no result array), then
+    /// resets: <see cref="HashAlgorithm.TryHashFinal"/> for a hash whose digest is <paramref name="digestSize"/> bytes.
+    /// </summary>
+    /// <returns><see langword="false"/>, with the input kept, when <paramref name="destination"/> is shorter than <paramref name="digestSize"/>.</returns>
+    /// <exception cref="CryptographicException">The token's digest is not <paramref name="digestSize"/> bytes long.</exception>
+    public bool TryDigestInto(Pkcs11Session session, Mechanism mechanism, int digestSize, Span<byte> destination, out int bytesWritten)
+    {
+        if (destination.Length < digestSize)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        try
+        {
+            bool fits = session.TryDigest(mechanism, Written, destination[..digestSize], out bytesWritten);
+            return ExactLength(fits, bytesWritten, digestSize, destination, "digest");
+        }
+        finally
+        {
+            Reset();
+        }
+    }
+
+    /// <summary>
+    /// Signs the collected input on the token straight into <paramref name="destination"/> (no result array), then
+    /// resets: <see cref="HashAlgorithm.TryHashFinal"/> for an HMAC whose MAC is <paramref name="macSize"/> bytes.
+    /// </summary>
+    /// <returns><see langword="false"/>, with the input kept, when <paramref name="destination"/> is shorter than <paramref name="macSize"/>.</returns>
+    /// <exception cref="CryptographicException">The token's MAC is not <paramref name="macSize"/> bytes long.</exception>
+    public bool TrySignInto(Pkcs11Key key, Mechanism mechanism, int macSize, Span<byte> destination, out int bytesWritten)
+    {
+        if (destination.Length < macSize)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        try
+        {
+            bool fits = key.TrySign(mechanism, Written, destination[..macSize], out bytesWritten);
+            return ExactLength(fits, bytesWritten, macSize, destination, "HMAC");
+        }
+        finally
+        {
+            Reset();
+        }
+    }
+
+    // The hash's size is fixed, and a destination of that size was given: anything else from the token is its error,
+    // not a "too small" for the caller to retry. Nothing it wrote is left behind.
+    private static bool ExactLength(bool fits, int written, int expected, Span<byte> destination, string what)
+    {
+        if (fits && written == expected)
+            return true;
+
+        CryptographicOperations.ZeroMemory(destination);
+        throw new CryptographicException(fits
+            ? $"The token returned a {written}-byte {what}; expected {expected} bytes."
+            : $"The token returned a {what} longer than {expected} bytes.");
+    }
+
     /// <summary>Zeroes the collected input and empties the buffer; the array is kept for the next input.</summary>
     public void Reset()
     {
