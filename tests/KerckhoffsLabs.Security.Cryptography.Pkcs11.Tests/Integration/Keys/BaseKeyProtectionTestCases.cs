@@ -1,11 +1,14 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
@@ -146,77 +149,167 @@ internal static class BaseKeyProtectionTestCases
         }
     }
 
-    // === The second key's CKA_ALLOWED_MECHANISMS ================================
+    // === The CKA_ALLOWED_MECHANISMS of a key the parameter names ================
 
     /// <summary>The second key's CKA_ALLOWED_MECHANISMS: "<c>includes it</c>" or "<c>excludes it</c>" (CKM_CONCATENATE_BASE_AND_KEY).</summary>
     public static TheoryData<string> SecondKeyMechanismLists => ["includes it", "excludes it"];
+
+    // The other keys a derivation's parameter names: the salt key of HKDF, and the keys of the four IKE derivations.
+    private static readonly string[] ParameterKeys =
+    [
+        "HKDF_DERIVE, hSaltKey",
+        "HKDF_DATA, hSaltKey",
+        "IKE_PRF_DERIVE, hNewKey",
+        "IKE1_PRF_DERIVE, hKeygxy",
+        "IKE1_PRF_DERIVE, hPrevKey",
+        "IKE1_EXTENDED_DERIVE, hKeygxy",
+        "IKE2_PRF_PLUS_DERIVE, hSeedKey",
+    ];
+
+    /// <summary>
+    /// A key a derivation's parameter names, whose CKA_ALLOWED_MECHANISMS includes or excludes the mechanism:
+    /// "<c>mechanism, key; list</c>".
+    /// </summary>
+    public static TheoryData<string> ParameterKeyMechanismLists =>
+        [.. from key in ParameterKeys from list in (string[])["includes it", "excludes it"] select $"{key}; {list}"];
+
+    // 32 bytes: the base key of HKDF and IKE (a SHA-256 HMAC key for IKE), and the key their parameter names.
+    private static readonly byte[] PrfKeyValue = [.. BaseValue, .. SecondValue];
+    private static readonly byte[] ParameterKeyValue = Convert.FromHexString("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f");
+    private static readonly byte[] HkdfInfo = Convert.FromHexString("f0f1f2f3f4f5f6f7f8f9");
+    private const int PrfOutputLength = 32;
 
     // CKM_CONCATENATE_BASE_AND_KEY uses two keys, and both are used with the mechanism. CKA_ALLOWED_MECHANISMS is
     // "a list of mechanisms allowed to be used with this key" (PKCS#11 v3.2 §4.8, Table 26), so a second key whose
     // list leaves the mechanism out is refused, and one whose list names it is concatenated after the base key
     // (§6.43.4). Reading the list as covering the second key, not only the base key C_DeriveKey names, is our
     // interpretation, as it is pkcs11-check's (https://github.com/mingulov/pkcs11-check, _object_policy.py,
-    // derive_aux, 0.3.1): the spec does not single the second key out either way. The base key's own list names
-    // the mechanism, so only the second key's can stop the derivation; both keys are in the clear, so the
-    // derived value is read and checked. A refusal makes no key (found by label), and is the code §5.1.6 gives a
-    // key not allowed the mechanism, CKR_KEY_FUNCTION_NOT_PERMITTED, or CKR_MECHANISM_INVALID, which C_DeriveKey's
-    // return list names for it (§5.18.5) where it omits the other. A module that refuses
-    // CKA_ALLOWED_MECHANISMS on a generic secret, or does not give it back as set, skips.
-    internal static void Assert_SecondKeysAllowedMechanisms_AreEnforced(IPkcs11Backend backend, string list)
+    // derive_aux, 0.3.1): the spec does not single the second key out either way.
+    internal static void Assert_SecondKeysAllowedMechanisms_AreEnforced(IPkcs11Backend backend, string list) =>
+        AssertParameterKeysAllowedMechanisms(backend, "CONCATENATE_BASE_AND_KEY, second key", list == "includes it");
+
+    // The same rule for the other keys a parameter names, which the mechanism uses as much as the base key: HKDF's
+    // salt key is the extract step's HMAC key (§6.60), and the IKE derivations put the keys they name into the
+    // prf's data (§6.64). Concatenated onto a known base, cut and tested a byte at a time, a key such a derivation
+    // takes whatever its list says can be recovered in full, as the second key of a concatenation could
+    // (FreeHSM GHSA-4prj-44j8-656c, which covered all of them). After FreeHSM's tests/test_derive_aux_allowed.c
+    // (v2.9.0).
+    internal static void Assert_ParameterKeysAllowedMechanisms_AreEnforced(IPkcs11Backend backend, string row)
     {
-        backend.RequireMechanism(CKM.CKM_CONCATENATE_BASE_AND_KEY);
-        bool included = list == "includes it";
-        CKM[] baseAllowed = [CKM.CKM_CONCATENATE_BASE_AND_KEY];
-        CKM[] secondAllowed = included ? [CKM.CKM_CONCATENATE_BASE_AND_KEY] : [CKM.CKM_CONCATENATE_BASE_AND_DATA];
+        string[] parts = row.Split("; ");
+        AssertParameterKeysAllowedMechanisms(backend, parts[0], parts[1] == "includes it");
+    }
+
+    // The base key's own list names the mechanism, so only the other key's list can stop the derivation. The control
+    // derives with that key carrying no list: a module that refuses it skips, since a refusal of the others would show
+    // nothing. A list naming the mechanism is taken: the concatenation and HKDF give the bytes the mechanism defines
+    // (an HKDF_DATA object whose value cannot be read is taken as made), and the IKE derivations a key. A list leaving it out makes no key (found by label), and is refused with the code
+    // §5.1.6 gives a key not allowed the mechanism, CKR_KEY_FUNCTION_NOT_PERMITTED, or CKR_MECHANISM_INVALID, which
+    // C_DeriveKey's return list names for it (§5.18.5) where it omits the other. A module that refuses
+    // CKA_ALLOWED_MECHANISMS on a generic secret, or does not give it back as set, skips.
+    private static void AssertParameterKeysAllowedMechanisms(IPkcs11Backend backend, string key, bool included)
+    {
+        string name = key[..key.IndexOf(',', StringComparison.Ordinal)];
+        CKM mechanism = name switch
+        {
+            "CONCATENATE_BASE_AND_KEY" => CKM.CKM_CONCATENATE_BASE_AND_KEY,
+            "HKDF_DERIVE" => CKM.CKM_HKDF_DERIVE,
+            "HKDF_DATA" => CKM.CKM_HKDF_DATA,
+            "IKE_PRF_DERIVE" => CKM.CKM_IKE_PRF_DERIVE,
+            "IKE1_PRF_DERIVE" => CKM.CKM_IKE1_PRF_DERIVE,
+            "IKE1_EXTENDED_DERIVE" => CKM.CKM_IKE1_EXTENDED_DERIVE,
+            "IKE2_PRF_PLUS_DERIVE" => CKM.CKM_IKE2_PRF_PLUS_DERIVE,
+            _ => throw new ArgumentException($"Unknown parameter key '{key}'.", nameof(key)),
+        };
+        backend.RequireMechanism(mechanism);
+        bool concatenate = mechanism == CKM.CKM_CONCATENATE_BASE_AND_KEY;
+        bool ike = name.StartsWith("IKE", StringComparison.Ordinal);
+        CKM[] baseAllowed = [mechanism];
+        CKM[] keyAllowed = included ? [mechanism] : [CKM.CKM_CONCATENATE_BASE_AND_DATA];
+        string what = concatenate ? "a second key" : $"an {key[(key.IndexOf(", ", StringComparison.Ordinal) + 2)..]}";
 
         using Pkcs11SessionCore session = TestKeys.OpenLoggedInSession(backend);
         using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
-        string label = $"kl-second-key-mechanisms-{Guid.NewGuid():N}";
-        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        string label = $"kl-parameter-key-mechanisms-{Guid.NewGuid():N}";
+        using var attrSecret = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrData = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
         using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
         using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        using var attrValueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, (ulong)PrfOutputLength);
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        // CKM_HKDF_DATA makes a data object (§6.60.4); the others a generic secret that can be read, of the
+        // concatenation's own length or the prf's output.
+        List<ObjectAttribute> readable = mechanism == CKM.CKM_HKDF_DATA
+            ? [attrData, attrToken, attrValueLen, attrLabel]
+            : concatenate
+                ? [attrSecret, attrType, attrToken, attrSensitive, attrExtractable, attrLabel]
+                : [attrSecret, attrType, attrToken, attrSensitive, attrExtractable, attrValueLen, attrLabel];
         var made = new List<ObjectHandle>();
+        using var buffers = new NativeBuffers();
         try
         {
-            ObjectHandle baseKey, second;
+            ObjectHandle baseKey, unlisted, listed, gxy = default;
             try
             {
-                baseKey = Import(session, made, BaseValue, Protection.None, baseAllowed);
-                second = Import(session, made, SecondValue, Protection.None, secondAllowed);
+                baseKey = Import(session, made, concatenate ? BaseValue : PrfKeyValue, Protection.None, baseAllowed,
+                    ike ? CKK.CKK_SHA256_HMAC : CKK.CKK_GENERIC_SECRET);
+                byte[] value = concatenate ? SecondValue : ParameterKeyValue;
+                unlisted = Import(session, made, value, Protection.None);
+                listed = Import(session, made, value, Protection.None, keyAllowed);
+                if (key == "IKE1_PRF_DERIVE, hPrevKey")
+                    gxy = Import(session, made, SecondValue, Protection.None);
             }
             catch (Pkcs11Exception ex)
             {
                 Assert.Skip($"The module refuses CKA_ALLOWED_MECHANISMS on a generic secret ({ex.ReturnValue}).");
                 return;
             }
-            using (var read = session.GetAttributeValue(second, [CKA.CKA_ALLOWED_MECHANISMS]))
+            using (var read = session.GetAttributeValue(listed, [CKA.CKA_ALLOWED_MECHANISMS]))
             {
-                if (read[0].CannotBeRead || !read[0].GetValueAsCkmArray().SequenceEqual(secondAllowed))
-                    Assert.Skip("The module does not give the second key's CKA_ALLOWED_MECHANISMS back as set.");
+                if (read[0].CannotBeRead || !read[0].GetValueAsCkmArray().SequenceEqual(keyAllowed))
+                    Assert.Skip($"The module does not give {what}'s CKA_ALLOWED_MECHANISMS back as set.");
             }
 
-            Mechanism mechanism = Parameters(CKM.CKM_CONCATENATE_BASE_AND_KEY, IntPtr.Zero, second);
-            List<ObjectAttribute> readable = [attrClass, attrType, attrToken, attrSensitive, attrExtractable, attrLabel];
+            try
+            {
+                made.Add(session.DeriveKey(ParameterKeyMechanism(buffers, key, mechanism, unlisted, gxy), baseKey, readable));
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"{key}: the module refuses the derivation with {what} that has no CKA_ALLOWED_MECHANISMS ({ex.ReturnValue}), so a refusal shows nothing.");
+                return;
+            }
+
+            Mechanism derive = ParameterKeyMechanism(buffers, key, mechanism, listed, gxy);
             if (included)
             {
-                ObjectHandle derived = session.DeriveKey(mechanism, baseKey, readable);
+                ObjectHandle derived = session.DeriveKey(derive, baseKey, readable);
                 made.Add(derived);
-                using var value = session.GetAttributeValue(derived, [CKA.CKA_VALUE]);
-                Assert.Equal(Convert.ToHexString([.. BaseValue, .. SecondValue]), Convert.ToHexString(value[0].GetValueAsByteArray()));
+                byte[]? expected = concatenate
+                    ? [.. BaseValue, .. SecondValue]
+                    : ike ? null : HKDF.DeriveKey(HashAlgorithmName.SHA256, PrfKeyValue, PrfOutputLength, ParameterKeyValue, HkdfInfo);
+                if (expected is not null)
+                {
+                    // A data object's value may be kept from reading (FreeHSM's is): its derivation is checked by
+                    // the key the same parameter makes for CKM_HKDF_DERIVE.
+                    using var value = session.GetAttributeValue(derived, [CKA.CKA_VALUE]);
+                    if (!(mechanism == CKM.CKM_HKDF_DATA && value[0].CannotBeRead))
+                        Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(value[0].GetValueAsByteArray()));
+                }
                 return;
             }
 
             ObjectHandle? refusedKey = null;
-            var refusal = Record.Exception(() => refusedKey = session.DeriveKey(mechanism, baseKey, readable));
+            var refusal = Record.Exception(() => refusedKey = session.DeriveKey(derive, baseKey, readable));
             if (refusedKey is { } handle)
                 made.Add(handle);
             Assert.True(refusal is Pkcs11Exception { ReturnValue: CKR.CKR_KEY_FUNCTION_NOT_PERMITTED or CKR.CKR_MECHANISM_INVALID },
-                "C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY) with a second key whose CKA_ALLOWED_MECHANISMS leaves the mechanism " +
+                $"C_DeriveKey(CKM_{name}) with {what} whose CKA_ALLOWED_MECHANISMS leaves the mechanism " +
                 $"out {(refusal is Pkcs11Exception p ? $"returned {p.ReturnValue}" : refusal is null ? "made a key" : $"threw {refusal.GetType().Name}")}.");
-            Assert.Empty(session.FindAllObjects([attrLabel]));
+            // The control's key carries the label too.
+            Assert.Single(session.FindAllObjects([attrLabel]));
         }
         finally
         {
@@ -224,6 +317,82 @@ internal static class BaseKeyProtectionTestCases
                 session.DestroyObject(handle);
             TestKeys.LogoutIfRequired(backend, session);
         }
+    }
+
+    // The parameter naming parameterKey: the concatenation's second key; HKDF (extract and expand, SHA-256) salted
+    // with it (CKF_HKDF_SALT_KEY); IKE_PRF_DERIVE rekeying with it as the new g^ir; IKE1_PRF_DERIVE with it as g^xy
+    // for SKEYID_d, or as SKEYID_d for SKEYID_a after the clear gxy; IKE1_EXTENDED_DERIVE and IKE2_PRF_PLUS_DERIVE
+    // with it before their data. Each prf is HMAC-SHA256. The buffers are the caller's to keep until the call returns.
+    private static Mechanism ParameterKeyMechanism(NativeBuffers buffers, string key, CKM mechanism, ObjectHandle parameterKey, ObjectHandle gxy)
+    {
+        var handle = (NativeCULong)parameterKey.ObjectId;
+        var prf = (NativeCULong)(ulong)CKM.CKM_SHA256_HMAC;
+        byte[] ni = [.. Enumerable.Range(0, 16).Select(i => (byte)(i * 3))];
+        byte[] nr = [.. Enumerable.Range(0, 16).Select(i => (byte)(0xf0 - i))];
+        byte[] cookie = [.. Enumerable.Range(0, 8).Select(i => (byte)(0x11 * i))];
+        byte[] extra = [.. Enumerable.Range(0, 8).Select(i => (byte)i)];
+        return mechanism switch
+        {
+            CKM.CKM_CONCATENATE_BASE_AND_KEY => Parameters(mechanism, IntPtr.Zero, parameterKey),
+            CKM.CKM_HKDF_DERIVE or CKM.CKM_HKDF_DATA => RawParameter.From(mechanism, new CK_HKDF_PARAMS
+            {
+                Extract = 1,
+                Expand = 1,
+                PrfHashMechanism = (NativeCULong)(ulong)CKM.CKM_SHA256,
+                SaltType = (NativeCULong)(ulong)HkdfSaltType.Key,
+                SaltKey = handle,
+                Info = buffers.Of(HkdfInfo),
+                InfoLen = (NativeCULong)(ulong)HkdfInfo.Length,
+            }),
+            CKM.CKM_IKE_PRF_DERIVE => RawParameter.From(mechanism, new CK_IKE_PRF_DERIVE_PARAMS
+            {
+                PrfMechanism = prf,
+                Rekey = 1,
+                Ni = buffers.Of(ni),
+                NiLen = (NativeCULong)(ulong)ni.Length,
+                Nr = buffers.Of(nr),
+                NrLen = (NativeCULong)(ulong)nr.Length,
+                NewKey = handle,
+            }),
+            CKM.CKM_IKE1_PRF_DERIVE => key.EndsWith("hPrevKey", StringComparison.Ordinal)
+                ? RawParameter.From(mechanism, new CK_IKE1_PRF_DERIVE_PARAMS
+                {
+                    PrfMechanism = prf,
+                    HasPrevKey = 1,
+                    Keygxy = (NativeCULong)gxy.ObjectId,
+                    PrevKey = handle,
+                    CkyI = buffers.Of(cookie),
+                    CkyILen = (NativeCULong)(ulong)cookie.Length,
+                    CkyR = buffers.Of(extra),
+                    CkyRLen = (NativeCULong)(ulong)extra.Length,
+                    KeyNumber = 1,
+                })
+                : RawParameter.From(mechanism, new CK_IKE1_PRF_DERIVE_PARAMS
+                {
+                    PrfMechanism = prf,
+                    Keygxy = handle,
+                    CkyI = buffers.Of(cookie),
+                    CkyILen = (NativeCULong)(ulong)cookie.Length,
+                    CkyR = buffers.Of(extra),
+                    CkyRLen = (NativeCULong)(ulong)extra.Length,
+                }),
+            CKM.CKM_IKE1_EXTENDED_DERIVE => RawParameter.From(mechanism, new CK_IKE1_EXTENDED_DERIVE_PARAMS
+            {
+                PrfMechanism = prf,
+                HasKeygxy = 1,
+                Keygxy = handle,
+                ExtraData = buffers.Of(extra),
+                ExtraDataLen = (NativeCULong)(ulong)extra.Length,
+            }),
+            _ => RawParameter.From(mechanism, new CK_IKE2_PRF_PLUS_DERIVE_PARAMS
+            {
+                PrfMechanism = prf,
+                HasSeedKey = 1,
+                SeedKey = handle,
+                SeedData = buffers.Of(extra),
+                SeedDataLen = (NativeCULong)(ulong)extra.Length,
+            }),
+        };
     }
 
     // === One byte of a protected key ===========================================
@@ -343,13 +512,14 @@ internal static class BaseKeyProtectionTestCases
         public static Protection None => new(false, false);
     }
 
-    // A generic secret that may derive, with the protection given, and the mechanisms it is allowed when
-    // allowed is not null.
+    // A secret key that may derive, a generic secret unless keyType says otherwise, with the protection given, and
+    // the mechanisms it is allowed when allowed is not null.
     private static ObjectHandle Import(
-        Pkcs11SessionCore session, List<ObjectHandle> made, byte[] value, Protection protection, IReadOnlyList<CKM>? allowed = null)
+        Pkcs11SessionCore session, List<ObjectHandle> made, byte[] value, Protection protection, IReadOnlyList<CKM>? allowed = null,
+        CKK keyType = CKK.CKK_GENERIC_SECRET)
     {
         using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
-        using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, keyType);
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, protection.Sensitive);
         using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, !protection.Unextractable);

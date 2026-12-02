@@ -34,6 +34,15 @@ public sealed class BaseKeyProtectionTests_Nss(NssBackendFixture backend)
     }
 
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeyMechanismLists), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeysAllowedMechanisms_AreEnforced(string row)
+    {
+        if (row.EndsWith("excludes it", StringComparison.Ordinal) && !NssBackendFixture.NssChecksTheSecondKeysAllowedMechanisms)
+            Assert.Skip("NSS ignores the CKA_ALLOWED_MECHANISMS of the keys a derivation's parameter names (NssBackendFixture.NssChecksTheSecondKeysAllowedMechanisms).");
+        BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(BaseKeyProtectionTestCases.OneByteDerivations), MemberType = typeof(BaseKeyProtectionTestCases))]
     public void OneByteKeyFromAProtectedKey_GivesNoByteAway(string derivation)
     {
