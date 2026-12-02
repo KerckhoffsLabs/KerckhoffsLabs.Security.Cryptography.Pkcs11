@@ -19,6 +19,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Benchmarks.Benchmarks;
 /// <see cref="Pkcs11Slot.OpenSession"/> (read-write, as the raw one) + Dispose. No login is held, so Dispose
 /// only closes.</item>
 /// </list>
+/// <see cref="Noop_SessionAmongLive"/> runs them with other sessions held open, which every open and close used to
+/// sweep (CP-020).
 /// </summary>
 [MemoryDiagnoser]
 [ExceptionDiagnoser]
@@ -30,6 +32,11 @@ public abstract unsafe class SessionBenchmarks
 
     /// <summary>The library's logger factory; none by default, so the rows measure the library without logging.</summary>
     protected virtual ILoggerFactory? LoggerFactory => null;
+
+    /// <summary>Sessions held open (not logged in) beside the measured ones; none by default.</summary>
+    protected virtual int HeldSessions => 0;
+
+    private readonly List<Pkcs11Session> _held = [];
 
     private BenchFixture _f = null!;
     private SecurePin _pin = null!;
@@ -47,12 +54,17 @@ public abstract unsafe class SessionBenchmarks
         pin.CopyTo(_pinBytes, 0);
         _pPin = Pinned.Ptr(_pinBytes);
         _label = BenchEnvironment.TokenLabel;
+        Pkcs11Slot slot = _f.Library.GetSlotByTokenLabel(_label);
+        for (int i = 0; i < HeldSessions; i++)
+            _held.Add(slot.OpenSession(SessionAccess.ReadOnly));
         if (Raw_OpenLoginClose() != Ck.CKR_OK) throw new InvalidOperationException("raw open/login failed");
     }
 
     [GlobalCleanup]
     public void Cleanup()
     {
+        foreach (Pkcs11Session session in _held)
+            session.Dispose();
         _pin.Dispose();
         _f.Dispose();
     }
@@ -94,6 +106,20 @@ public abstract unsafe class SessionBenchmarks
 public class Noop_Session : SessionBenchmarks
 {
     protected override Backend Backend => Backend.Noop;
+}
+
+/// <summary>
+/// <see cref="Noop_Session"/> with <see cref="Held"/> other sessions open on the slot: what an open and close costs
+/// as the number of live sessions grows.
+/// </summary>
+public class Noop_SessionAmongLive : SessionBenchmarks
+{
+    [Params(0, 100, 1000)]
+    public int Held { get; set; }
+
+    protected override Backend Backend => Backend.Noop;
+
+    protected override int HeldSessions => Held;
 }
 
 /// <summary>

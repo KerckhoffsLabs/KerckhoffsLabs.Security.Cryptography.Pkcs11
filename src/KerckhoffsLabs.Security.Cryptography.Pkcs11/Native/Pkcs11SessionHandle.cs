@@ -67,9 +67,12 @@ internal sealed class Pkcs11SessionHandle : SafeHandle
             // A use that holds off C_Finalize: the module is not finalized under an open session.
             _module.AddUse(ref _moduleRefAdded);
             // Tracked so Pkcs11Library.Dispose can close it before asking for C_Finalize.
-            _module.Track(this);
+            _trackingId = _module.Track(this);
         }
     }
+
+    /// <summary>This handle's entry in its module's session tracker; see <see cref="Pkcs11ModuleHandle.Track"/>.</summary>
+    private readonly long _trackingId;
 
     /// <summary>The underlying PKCS#11 session handle.</summary>
     public NativeCULong SessionId => _sessionId;
@@ -125,7 +128,7 @@ internal sealed class Pkcs11SessionHandle : SafeHandle
             {
                 // Prune the tracker entry so it does not grow for long-running consumers that open
                 // and close many sessions.
-                _module.Untrack(this);
+                _module.Untrack(_trackingId);
             }
         }
         finally
