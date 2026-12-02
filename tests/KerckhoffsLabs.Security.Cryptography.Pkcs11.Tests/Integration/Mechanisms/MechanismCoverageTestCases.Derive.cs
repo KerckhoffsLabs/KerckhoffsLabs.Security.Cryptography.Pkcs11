@@ -27,11 +27,13 @@ internal static partial class MechanismCoverageTestCases
 
     // Derives from a generic base secret and compares the derived key with the expected value through an HMAC.
     private static void AssertDerivesFromGenericSecret(IPkcs11Backend backend, byte[] baseValue, Func<NativeBuffers, Mechanism> mechanism,
-        byte[] expected, string what, string? notTakenBecause = null)
+        byte[] expected, string what, string? notTakenBecause = null, bool baseInTheClear = false)
     {
         WithSession(backend, session =>
         {
-            ObjectHandle baseKey = CreateSecret(session, CKK.CKK_GENERIC_SECRET, baseValue, CKA.CKA_DERIVE);
+            ObjectHandle baseKey = baseInTheClear
+                ? CreateClearSecret(session, CKK.CKK_GENERIC_SECRET, baseValue, CKA.CKA_DERIVE)
+                : CreateSecret(session, CKK.CKK_GENERIC_SECRET, baseValue, CKA.CKA_DERIVE);
             try
             {
                 using var buffers = new NativeBuffers();
@@ -175,7 +177,7 @@ internal static partial class MechanismCoverageTestCases
 
     // CKM_CONCATENATE_BASE_AND_DATA, CKM_CONCATENATE_DATA_AND_BASE and CKM_XOR_BASE_AND_DATA take a
     // CK_KEY_DERIVATION_STRING_DATA (PKCS#11 v3.2). XOR gives as many bytes as the shorter of the
-    // two.
+    // two, so its base key is in the clear (see CreateClearSecret).
     internal static void Assert_StringDataDerivation(IPkcs11Backend backend, CKM mechanism)
     {
         backend.RequireMechanisms(mechanism, CKM.CKM_SHA256_HMAC);
@@ -186,12 +188,14 @@ internal static partial class MechanismCoverageTestCases
             CKM.CKM_XOR_BASE_AND_DATA => [.. BaseSecret.Zip(ShortData, (a, b) => (byte)(a ^ b))],
             _ => throw new ArgumentOutOfRangeException(nameof(mechanism)),
         };
-        AssertDerivesFromGenericSecret(backend, BaseSecret, buffers => StringData(mechanism, buffers, ShortData), expected, $"{mechanism}");
+        AssertDerivesFromGenericSecret(backend, BaseSecret, buffers => StringData(mechanism, buffers, ShortData), expected, $"{mechanism}",
+            baseInTheClear: mechanism == CKM.CKM_XOR_BASE_AND_DATA);
     }
 
     // CKM_EXTRACT_KEY_FROM_KEY takes a CK_EXTRACT_PARAMS, the bit of the base key that is the derived key's first
     // bit, counting from the most significant bit of the first byte and wrapping around the end (PKCS#11
     // v3.2). The first row is the specification's own example: 0x329F84A9 from bit 21, two bytes, is 0x9526.
+    // The base key is in the clear: three rows extract fewer bytes than it holds (see CreateClearSecret).
     public static TheoryData<string, int, int> Extractions => new()
     {
         { "329F84A9", 21, 2 },
@@ -219,6 +223,6 @@ internal static partial class MechanismCoverageTestCases
         if (bit == 21 && baseHex == "329F84A9")
             Assert.Equal([0x95, 0x26], expected); // the reference reproduces the specification's example
         AssertDerivesFromGenericSecret(backend, baseValue, _ => new Mechanism(CKM.CKM_EXTRACT_KEY_FROM_KEY, NativeULong((ulong)bit)),
-            expected, $"CKM_EXTRACT_KEY_FROM_KEY from bit {bit}");
+            expected, $"CKM_EXTRACT_KEY_FROM_KEY from bit {bit}", baseInTheClear: true);
     }
 }

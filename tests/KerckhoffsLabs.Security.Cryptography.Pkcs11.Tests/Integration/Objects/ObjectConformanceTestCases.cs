@@ -269,6 +269,91 @@ internal static class ObjectConformanceTestCases
         });
     }
 
+    // A copy keeps the original's CKA_ALLOWED_MECHANISMS (§5.7.2: only the attributes its template names change),
+    // the list itself and not only the fact there is one: the copy runs the mechanism the list names, to the
+    // original's ciphertext, and is refused the one it leaves out, as the original is. FreeHSM before 2.9.0 kept
+    // only a flag saying the source had a list, so the copy refused every mechanism (afchine1337/freehsm#44). A
+    // module that refuses CKA_ALLOWED_MECHANISMS on a key skips; one whose original is not refused the mechanism
+    // left out skips the copy's refusal, which would then show nothing.
+    internal static void Assert_CopyObject_KeepsTheAllowedMechanisms(IPkcs11Backend backend)
+    {
+#pragma warning disable KLPKCS11009 // CBC is the case's tool, under an AllowInsecure lease
+        backend.RequireMechanisms(CKM.CKM_AES_CBC_PAD, CKM.CKM_AES_CBC);
+#pragma warning restore KLPKCS11009
+        byte[] value = RandomNumberGenerator.GetBytes(16);
+        byte[] iv = RandomNumberGenerator.GetBytes(16);
+        byte[] plaintext = RandomNumberGenerator.GetBytes(32);
+        CKM[] allowed = [CKM.CKM_AES_CBC_PAD];
+
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // unpadded CBC; the list is the token's to enforce
+            using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+            using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+            using var attrAllowed = new ObjectAttribute(CKA.CKA_ALLOWED_MECHANISMS, allowed);
+
+            ObjectHandle original;
+            try
+            {
+                original = session.CreateObject([attrClass, attrKeyType, attrToken, attrValue, attrEncrypt, attrAllowed]);
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"The module refuses CKA_ALLOWED_MECHANISMS on a key ({ex.ReturnValue}).");
+                return;
+            }
+
+            ObjectHandle? copy = null;
+            try
+            {
+                using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM2 refuses an empty template
+                copy = session.CopyObject(original, [copyLabel]);
+                using (var read = session.GetAttributeValue(copy.Value, [CKA.CKA_ALLOWED_MECHANISMS]))
+                {
+                    Assert.False(read[0].CannotBeRead, "The copy gives no CKA_ALLOWED_MECHANISMS.");
+                    Assert.Equal(allowed, read[0].GetValueAsCkmArray());
+                }
+
+#pragma warning disable KLPKCS11009 // CBC is the case's tool, under the AllowInsecure lease above
+                var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
+                byte[] expected = session.Encrypt(cbcPad, original, plaintext);
+                byte[] fromCopy = TakenByCopy(() => session.Encrypt(cbcPad, copy.Value, plaintext));
+                Assert.Equal(expected, fromCopy);
+
+                var cbc = new Mechanism(CKM.CKM_AES_CBC, iv);
+#pragma warning restore KLPKCS11009
+                if (Record.Exception(() => session.Encrypt(cbc, original, plaintext)) is not Pkcs11Exception)
+                    Assert.Skip("The module lets the original run a mechanism its CKA_ALLOWED_MECHANISMS leaves out.");
+                var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => session.Encrypt(cbc, copy.Value, plaintext));
+                Assert.True(refusal.ReturnValue is CKR.CKR_MECHANISM_INVALID or CKR.CKR_KEY_FUNCTION_NOT_PERMITTED,
+                    $"The copy was refused a mechanism its list leaves out with {refusal.ReturnValue}.");
+            }
+            finally
+            {
+                if (copy is { } handle)
+                    session.DestroyObject(handle);
+                session.DestroyObject(original);
+            }
+        });
+    }
+
+    // The copy's encryption under the mechanism its list names; a refusal means the list was lost.
+    private static byte[] TakenByCopy(Func<byte[]> encrypt)
+    {
+        try
+        {
+            return encrypt();
+        }
+        catch (Pkcs11Exception ex)
+        {
+            Assert.Fail($"The copy was refused the mechanism its CKA_ALLOWED_MECHANISMS names ({ex.ReturnValue}): it kept no list, or not the original's.");
+            throw;
+        }
+    }
+
     /// <summary>The changes a copy may not make: "<c>CKA_ALLOWED_MECHANISMS, wider|narrower</c>", "<c>CKA_SENSITIVE to false</c>".</summary>
     public static TheoryData<string> CopyChangesNotAllowed =>
         ["CKA_ALLOWED_MECHANISMS, wider", "CKA_ALLOWED_MECHANISMS, narrower", "CKA_SENSITIVE to false"];

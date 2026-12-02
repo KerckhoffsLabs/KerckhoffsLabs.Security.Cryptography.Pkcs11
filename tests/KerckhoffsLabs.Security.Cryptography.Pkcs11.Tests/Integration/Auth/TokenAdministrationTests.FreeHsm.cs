@@ -20,7 +20,9 @@ public sealed class TokenAdministrationTests_FreeHsm(FreeHsmBackendFixture backe
     public void ConcurrentSetPin_ThroughTheLibrary_OneWins() =>
         TokenAdministrationTestCases.Assert_ConcurrentSetPin_ThroughTheLibrary_OneWins(_backend);
 
-    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.AtomicSetPinAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.AtomicSetPinAvailable))]
+    // FreeHSM installs the new PIN over the old one it verified from 2.9.0 (afchine1337/freehsm#46); in 2.8.0
+    // concurrent calls from the same old PIN could all answer CKR_OK.
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void ConcurrentSetPin_AtTheModule_Linearizes() =>
         TokenAdministrationTestCases.Assert_ConcurrentSetPin_AtTheModule_Linearizes(_backend);
 }
