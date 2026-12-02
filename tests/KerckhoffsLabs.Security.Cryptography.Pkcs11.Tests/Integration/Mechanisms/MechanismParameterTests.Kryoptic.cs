@@ -19,6 +19,10 @@ public sealed class MechanismParameterTests_Kryoptic(KryopticBackendFixture back
     [Fact(SkipUnless = nameof(KryopticBackendFixture.AesCtrCounterOverflowAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic refuses the message that uses the last AES-CTR counter value")]
     public void AesCtr_CounterOverflow_IsDataLenRange() => MechanismParameterTestCases.Assert_AesCtr_CounterOverflow_IsDataLenRange(_backend);
 
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.AesCtrFullWidthCounterOverflowAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic carries a 128-bit AES-CTR counter past FF..FF into 00..00 (KryopticBackendFixture.KryopticRefusesAFullWidthCounterOverflow)")]
+    [MemberData(nameof(MechanismParameterTestCases.AesCtrDirections), MemberType = typeof(MechanismParameterTestCases))]
+    public void AesCtr_FullWidthCounterOverflow_IsDataLenRange(string direction) => MechanismParameterTestCases.Assert_AesCtr_FullWidthCounterOverflow_IsDataLenRange(_backend, direction);
+
     [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     [MemberData(nameof(MechanismParameterTestCases.MacGeneralLengthsOutOfRange), MemberType = typeof(MechanismParameterTestCases))]
     public void MacGeneral_LengthOutOfRange_IsMechanismParamInvalid(string row) => MechanismParameterTestCases.Assert_MacGeneral_LengthOutOfRange_IsMechanismParamInvalid(_backend, row);

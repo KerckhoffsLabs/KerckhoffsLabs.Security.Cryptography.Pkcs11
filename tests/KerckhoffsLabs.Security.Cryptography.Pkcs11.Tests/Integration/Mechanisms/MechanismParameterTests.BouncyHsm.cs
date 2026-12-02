@@ -40,6 +40,15 @@ public sealed class MechanismParameterTests_BouncyHsm(BouncyHsmBackendFixture ba
     }
 
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.AesCtrDirections), MemberType = typeof(MechanismParameterTestCases))]
+    public void AesCtr_FullWidthCounterOverflow_IsDataLenRange(string direction)
+    {
+        if (!BouncyHsmBackendFixture.BouncyHsmRefusesAesCtrCounterOverflow)
+            Assert.Skip("BouncyHsm encrypts an AES-CTR message past the end of its counter instead of refusing it");
+        MechanismParameterTestCases.Assert_AesCtr_FullWidthCounterOverflow_IsDataLenRange(_backend, direction);
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [MemberData(nameof(MechanismParameterTestCases.MacGeneralLengthsOutOfRange), MemberType = typeof(MechanismParameterTestCases))]
     public void MacGeneral_LengthOutOfRange_IsMechanismParamInvalid(string row)
     {

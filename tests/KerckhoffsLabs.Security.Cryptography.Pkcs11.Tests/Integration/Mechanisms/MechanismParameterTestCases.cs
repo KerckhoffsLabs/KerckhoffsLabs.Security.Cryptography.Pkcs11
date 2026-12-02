@@ -269,6 +269,57 @@ internal static class MechanismParameterTestCases
         });
     }
 
+    /// <summary>The direction of the full-width counter case: "<c>C_Encrypt</c>" or "<c>C_Decrypt</c>".</summary>
+    public static TheoryData<string> AesCtrDirections => ["C_Encrypt", "C_Decrypt"];
+
+    // The same rule (§6.11.3) at the counter's full width: a 128-bit counter at its maximum, with two blocks. Every
+    // way of counting wraps here, so CKR_DATA_LEN_RANGE is the only answer; a module that hands CTR to a library
+    // whose counter is the whole 16-byte block wraps it to zero and reuses the keystream, which the 2-bit case above
+    // does not see. The control runs two blocks from FF..FD, which reach FF..FE without carrying, so a 128-bit
+    // counter near its top works and matches the BCL's CTR; it stops short of the last counter value, which Kryoptic
+    // refuses (KryopticBackendFixture.KryopticEncryptsTheLastCounterValue). The refusal ends the operation (§5.2):
+    // the next init succeeds. Decryption counts the same way, and may answer with C_Decrypt's own length code. After pkcs11-check's test_ctr_counter_overflow
+    // (https://github.com/mingulov/pkcs11-check, ckr/test_ckr_encrypt.py, 0.3.2).
+    internal static void Assert_AesCtr_FullWidthCounterOverflow_IsDataLenRange(IPkcs11Backend backend, string direction)
+    {
+        bool encrypt = direction == "C_Encrypt";
+        backend.RequireMechanismFlags(CKM.CKM_AES_CTR, f => encrypt ? f.Encrypt : f.Decrypt, encrypt ? "CKF_ENCRYPT" : "CKF_DECRYPT");
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+            ObjectHandle key = TestKeys.CreateAes256Key(session, rawKey);
+            try
+            {
+                string init = encrypt ? "C_EncryptInit" : "C_DecryptInit";
+                KeyedInit keyedInit = encrypt ? lowLevel.C_EncryptInit : lowLevel.C_DecryptInit;
+                CKR Run(byte[] input, byte[] output, out NativeCULong written) => encrypt
+                    ? lowLevel.C_Encrypt(sid, input, output, lengthOnly: false, out written)
+                    : lowLevel.C_Decrypt(sid, input, output, lengthOnly: false, out written);
+
+                byte[] belowTop = [.. Enumerable.Repeat((byte)0xff, 15), 0xfd];
+                byte[] top = [.. Enumerable.Repeat((byte)0xff, 16)];
+                byte[] twoBlocks = RandomNumberGenerator.GetBytes(32);
+                byte[] output = new byte[32];
+
+                AssertOk(Init(keyedInit, sid, Ctr(128, belowTop), key), $"{init}(CKM_AES_CTR) with a 128-bit counter at FF..FD");
+                AssertOk(Run(twoBlocks, output, out NativeCULong written), $"{direction} of two blocks from FF..FD");
+                Assert.Equal(AesCtr(rawKey, belowTop, twoBlocks), output.AsSpan(0, (int)(ulong)written).ToArray());
+
+                AssertOk(Init(keyedInit, sid, Ctr(128, top), key), $"{init}(CKM_AES_CTR) with a 128-bit counter at FF..FF");
+                // C_Decrypt's return list (§5.10.2) has CKR_ENCRYPTED_DATA_LEN_RANGE, not the CKR_DATA_LEN_RANGE §6.11.3
+                // names, so decryption may answer either (SoftHSM2 answers the former).
+                CKR rv = Run(twoBlocks, output, out _);
+                Assert.True(rv == CKR.CKR_DATA_LEN_RANGE || (!encrypt && rv == CKR.CKR_ENCRYPTED_DATA_LEN_RANGE),
+                    $"{direction} of two blocks under a 128-bit counter at its maximum returned {rv}.");
+
+                AssertOk(Init(keyedInit, sid, Ctr(128, belowTop), key), $"{init}(CKM_AES_CTR) after the refusal");
+                AssertOk(Run(twoBlocks, output, out written), $"{direction} of two blocks after the refusal");
+                Assert.Equal(AesCtr(rawKey, belowTop, twoBlocks), output.AsSpan(0, (int)(ulong)written).ToArray());
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
     // === General-length MACs ================================================
 
     // RFC 4493 §4's AES-128 key and 64-byte message, whose CMAC is 51f0bebf7e3b9d92fc49741779363cfe.

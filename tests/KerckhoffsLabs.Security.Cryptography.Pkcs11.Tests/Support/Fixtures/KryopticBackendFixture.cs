@@ -203,6 +203,18 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     public static bool AesCtrCounterOverflowAvailable => KryopticAvailable && KryopticEncryptsTheLastCounterValue;
 
     /// <summary>
+    /// False while <c>CKM_AES_CTR</c> with <c>ulCounterBits</c> 128 has no block limit: <c>src/ossl/aes.rs</c> computes
+    /// <c>maxblocks</c> only for a narrower counter and leaves it 0 (no limit) at 128, so OpenSSL's CTR carries the
+    /// whole 16-byte block from FF..FF to 00..00 and reuses the keystream of a zero counter. Two blocks from FF..FF
+    /// encrypt and decrypt with <c>CKR_OK</c>. PKCS#11 v3.2 §6.11.3: an overflow of the counter bits is
+    /// <c>CKR_DATA_LEN_RANGE</c>. Found by pkcs11-check 0.3.2's test_ctr_counter_overflow. Not yet reported upstream.
+    /// </summary>
+    public const bool KryopticRefusesAFullWidthCounterOverflow = false;
+
+    /// <summary>Gate for the full-width AES-CTR counter overflow case: see <see cref="KryopticRefusesAFullWidthCounterOverflow"/>.</summary>
+    public static bool AesCtrFullWidthCounterOverflowAvailable => KryopticAvailable && KryopticRefusesAFullWidthCounterOverflow;
+
+    /// <summary>
     /// False while <c>C_SignInit(CKM_SHA256_RSA_PKCS_PSS)</c> with an <c>sLen</c> of 2^32 + 32 answers
     /// <c>CKR_GENERAL_ERROR</c>; a <c>hashAlg</c> other than the mechanism's is refused as it should be. PKCS#11 v3.2
     /// §6.1.15 (sLen at most k* - 2 - hLen) and §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
