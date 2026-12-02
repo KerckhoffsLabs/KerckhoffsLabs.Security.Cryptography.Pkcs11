@@ -254,8 +254,8 @@ public sealed class ECDsaPkcs11 : ECDsa
         try
         {
             ArgumentNullException.ThrowIfNull(hash);
-            var mech = new Mechanism(CKM.CKM_ECDSA);
-            return _key.Sign(mech, hash);
+            // r‖s, exactly twice the group order's length on a known curve: one C_Sign, no length query.
+            return SignatureSpan.Sign(_key, new Mechanism(CKM.CKM_ECDSA), hash, 2 * _signatureFieldSize);
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
         {

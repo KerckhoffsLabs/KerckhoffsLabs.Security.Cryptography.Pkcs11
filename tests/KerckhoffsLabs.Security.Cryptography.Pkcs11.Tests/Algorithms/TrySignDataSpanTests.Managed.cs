@@ -67,6 +67,48 @@ public sealed class TrySignDataSpanTests_Managed
         Assert.True(rsa.VerifyData(Data, buffer, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
     }
 
+    // CP-023: the array-returning signs know the signature's length from the key, so they sign into an array of that
+    // length in one C_Sign, with no length query before it.
+    [Fact]
+    public void Rsa_SignDataAndSignHash_MakeOneSignCallEach_AndVerify()
+    {
+        var token = new ManagedSoftToken();
+        using var library = token.Load();
+        using var session = ManagedToken.OpenSession(library);
+        using var key = session.GenerateRsaSigningKeyPair(modulusBits: 2048);
+        using var rsa = new RSAPkcs11(key);
+        byte[] hash = SHA256.HashData(Data);
+        int signs = token.CallCount("C_Sign");
+
+        byte[] fromData = rsa.SignData(Data, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        Assert.Equal(signs + 1, token.CallCount("C_Sign"));
+        byte[] fromHash = rsa.SignHash(hash, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        Assert.Equal(signs + 2, token.CallCount("C_Sign"));
+
+        Assert.Equal(256, fromData.Length);
+        Assert.Equal(256, fromHash.Length);
+        Assert.True(rsa.VerifyData(Data, fromData, HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+        Assert.True(rsa.VerifyHash(hash, fromHash, HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+    }
+
+    [Fact]
+    public void Ecdsa_SignHash_MakesOneSignCall_AndVerifies()
+    {
+        var token = new ManagedSoftToken();
+        using var library = token.Load();
+        using var session = ManagedToken.OpenSession(library);
+        using var key = session.GenerateEcSigningKeyPair(Pkcs11ECCurve.NamedCurves.NistP256);
+        using var ecdsa = new ECDsaPkcs11(key);
+        byte[] hash = SHA256.HashData(Data);
+        int signs = token.CallCount("C_Sign");
+
+        byte[] signature = ecdsa.SignHash(hash);
+
+        Assert.Equal(signs + 1, token.CallCount("C_Sign"));
+        Assert.Equal(64, signature.Length);
+        Assert.True(ecdsa.VerifyHash(hash, signature));
+    }
+
     [Fact]
     public void Ecdsa_IntoTooShortADestination_ReturnsFalse_WithoutSigning()
     {
