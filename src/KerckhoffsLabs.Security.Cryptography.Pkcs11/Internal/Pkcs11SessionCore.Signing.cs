@@ -51,32 +51,8 @@ internal sealed partial class Pkcs11SessionCore
         Enforce(mechanism, CryptoOperation.Sign);
         EnforceKeyStrength(keyHandle, KeyStrengthSource.ExistingKey, CryptoOperation.Sign);
 
-        Log.SessionTrace(_logger, (ulong)_sessionId, "Sign");
-
-        CheckContextLogin(context);
-
-        using var scope = new SessionParameterScope(this);
-        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
-
-        using var operation = BeginOperation("Sign");
-        CKR rv = _pkcs11Library.C_SignInit(_sessionId, in ckMechanism, (NativeCULong)keyHandle.ObjectId);
-        operation.Begin(CKF.CKF_SIGN, rv, OpSignInit);
-        bool fits;
-        try
-        {
-            AuthenticateContext(context);
-            var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
-            fits = TryCallInto(in state, data, SignCall, OpSign, destination, out written, SignRestart);
-        }
-        catch
-        {
-            CryptographicOperations.ZeroMemory(destination);
-            throw;
-        }
-        operation.Completed();
-
-        mechanism.AbsorbOutput(mechParams);
-
+        bool fits = SignAfterPolicyCheck(mechanism, keyHandle, data, context, destination, intoDestination: true, out OutputResult result);
+        written = result.Written;
         return fits;
     }
 
@@ -125,6 +101,19 @@ internal sealed partial class Pkcs11SessionCore
 
     private byte[] SignAfterPolicyCheck(Mechanism mechanism, ObjectHandle keyHandle, ReadOnlySpan<byte> data, ContextLogin? context)
     {
+        SignAfterPolicyCheck(mechanism, keyHandle, data, context, default, intoDestination: false, out OutputResult result);
+        return result.Array!;
+    }
+
+    /// <summary>
+    /// One <c>C_SignInit</c> and <c>C_Sign</c>, after the policy has passed: into <paramref name="destination"/> when
+    /// <paramref name="intoDestination"/> (see <see cref="TryCallInto"/>), otherwise into an array sized as the
+    /// mechanism allows (see <see cref="CallWithLengthProbe"/>).
+    /// </summary>
+    /// <returns><see langword="false"/> when the signature does not fit <paramref name="destination"/>.</returns>
+    private bool SignAfterPolicyCheck(Mechanism mechanism, ObjectHandle keyHandle, ReadOnlySpan<byte> data, ContextLogin? context,
+        Span<byte> destination, bool intoDestination, out OutputResult result)
+    {
         Log.SessionTrace(_logger, (ulong)_sessionId, "Sign");
 
         CheckContextLogin(context);
@@ -135,17 +124,26 @@ internal sealed partial class Pkcs11SessionCore
         using var operation = BeginOperation("Sign");
         CKR rv = _pkcs11Library.C_SignInit(_sessionId, in ckMechanism, (NativeCULong)keyHandle.ObjectId);
         operation.Begin(CKF.CKF_SIGN, rv, OpSignInit);
-        AuthenticateContext(context);
-
-        var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
-        byte[] signature = CallWithLengthProbe(in state, data, [], SignCall, OpSign,
-            KnownOutputLength.OfSignature(mechanism.Type), SignRestart);
+        bool fits;
+        try
+        {
+            AuthenticateContext(context);
+            var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
+            var how = new OutputCall<(Pkcs11SessionCore Core, CK_MECHANISM Mechanism, NativeCULong Key, ContextLogin? Context)>(
+                SignCall, SignRestart, OpSign, KnownOutputLength.OfSignature(mechanism.Type));
+            fits = FinishOutput(in state, data, in how, destination, intoDestination, out result);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(destination);
+            throw;
+        }
         operation.Completed();
 
         // Absorbed before returning, so the scope that owns the parameter block is still alive.
         mechanism.AbsorbOutput(mechParams);
 
-        return signature;
+        return fits;
     }
 
     /// <summary>
