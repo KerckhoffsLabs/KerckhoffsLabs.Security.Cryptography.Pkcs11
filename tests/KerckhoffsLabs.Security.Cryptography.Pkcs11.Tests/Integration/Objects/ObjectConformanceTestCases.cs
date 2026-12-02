@@ -310,8 +310,9 @@ internal static class ObjectConformanceTestCases
             try
             {
                 using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM2 refuses an empty template
-                copy = session.CopyObject(original, [copyLabel]);
-                using (var read = session.GetAttributeValue(copy.Value, [CKA.CKA_ALLOWED_MECHANISMS]))
+                ObjectHandle copied = session.CopyObject(original, [copyLabel]);
+                copy = copied;
+                using (var read = session.GetAttributeValue(copied, [CKA.CKA_ALLOWED_MECHANISMS]))
                 {
                     Assert.False(read[0].CannotBeRead, "The copy gives no CKA_ALLOWED_MECHANISMS.");
                     Assert.Equal(allowed, read[0].GetValueAsCkmArray());
@@ -320,14 +321,14 @@ internal static class ObjectConformanceTestCases
 #pragma warning disable KLPKCS11009 // CBC is the case's tool, under the AllowInsecure lease above
                 var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
                 byte[] expected = session.Encrypt(cbcPad, original, plaintext);
-                byte[] fromCopy = TakenByCopy(() => session.Encrypt(cbcPad, copy.Value, plaintext));
+                byte[] fromCopy = TakenByCopy(() => session.Encrypt(cbcPad, copied, plaintext));
                 Assert.Equal(expected, fromCopy);
 
                 var cbc = new Mechanism(CKM.CKM_AES_CBC, iv);
 #pragma warning restore KLPKCS11009
                 if (Record.Exception(() => session.Encrypt(cbc, original, plaintext)) is not Pkcs11Exception)
                     Assert.Skip("The module lets the original run a mechanism its CKA_ALLOWED_MECHANISMS leaves out.");
-                var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => session.Encrypt(cbc, copy.Value, plaintext));
+                var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => session.Encrypt(cbc, copied, plaintext));
                 Assert.True(refusal.ReturnValue is CKR.CKR_MECHANISM_INVALID or CKR.CKR_KEY_FUNCTION_NOT_PERMITTED,
                     $"The copy was refused a mechanism its list leaves out with {refusal.ReturnValue}.");
             }
