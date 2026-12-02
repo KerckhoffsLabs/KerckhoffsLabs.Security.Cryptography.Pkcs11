@@ -26,6 +26,10 @@ public sealed class MechanismParameterTests_OpenCryptoki(OpenCryptokiBackendFixt
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.AesCtrCounterOverflowAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "opencryptoki refuses an AES-CTR counter that is not a whole number of bytes")]
     public void AesCtr_CounterOverflow_IsDataLenRange() => MechanismParameterTestCases.Assert_AesCtr_CounterOverflow_IsDataLenRange(_backend);
 
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.AesCtrFullWidthCounterOverflowAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "opencryptoki carries a 128-bit AES-CTR counter past FF..FF into 00..00 (OpenCryptokiBackendFixture.OpenCryptokiRefusesAFullWidthCounterOverflow)")]
+    [MemberData(nameof(MechanismParameterTestCases.AesCtrDirections), MemberType = typeof(MechanismParameterTestCases))]
+    public void AesCtr_FullWidthCounterOverflow_IsDataLenRange(string direction) => MechanismParameterTestCases.Assert_AesCtr_FullWidthCounterOverflow_IsDataLenRange(_backend, direction);
+
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(MechanismParameterTestCases.MacGeneralLengthsOutOfRange), MemberType = typeof(MechanismParameterTestCases))]
     public void MacGeneral_LengthOutOfRange_IsMechanismParamInvalid(string row) => MechanismParameterTestCases.Assert_MacGeneral_LengthOutOfRange_IsMechanismParamInvalid(_backend, row);
