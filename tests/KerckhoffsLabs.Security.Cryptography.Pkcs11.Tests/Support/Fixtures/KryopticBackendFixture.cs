@@ -207,7 +207,7 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <c>maxblocks</c> only for a narrower counter and leaves it 0 (no limit) at 128, so OpenSSL's CTR carries the
     /// whole 16-byte block from FF..FF to 00..00 and reuses the keystream of a zero counter. Two blocks from FF..FF
     /// encrypt and decrypt with <c>CKR_OK</c>. PKCS#11 v3.2 §6.11.3: an overflow of the counter bits is
-    /// <c>CKR_DATA_LEN_RANGE</c>. Found by pkcs11-check 0.3.2's test_ctr_counter_overflow. Not yet reported upstream.
+    /// <c>CKR_DATA_LEN_RANGE</c>. Found by pkcs11-check 0.3.2's test_ctr_counter_overflow. Reported as latchset/kryoptic#617.
     /// </summary>
     public const bool KryopticRefusesAFullWidthCounterOverflow = false;
 
