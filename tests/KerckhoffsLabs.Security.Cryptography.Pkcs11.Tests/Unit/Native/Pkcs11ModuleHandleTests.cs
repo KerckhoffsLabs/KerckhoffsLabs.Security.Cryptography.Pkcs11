@@ -200,6 +200,76 @@ public sealed class Pkcs11ModuleHandleTests
         lowLevel.Dispose();
     }
 
+    // Each session keeps its own tracking id: closing one untracks that one, whatever order they close in.
+    [Fact]
+    public void Tracker_UntracksOnlyTheSessionThatClosed()
+    {
+        using var module = new RecordingModule();
+        LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
+        var first = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore());
+        var second = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore());
+        var third = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore());
+        Assert.Equal(3, lowLevel.Module.TrackedSessionCount);
+
+        second.Dispose();
+        Assert.Equal(2, lowLevel.Module.TrackedSessionCount);
+        second.Dispose();
+        Assert.Equal(2, lowLevel.Module.TrackedSessionCount);
+
+        lowLevel.Module.CloseAllTrackedSessions();
+        Assert.True(first.IsClosed);
+        Assert.True(third.IsClosed);
+        Assert.Equal(3, module.CallCount("C_CloseSession"));
+        Assert.Equal(0, lowLevel.Module.TrackedSessionCount);
+        lowLevel.Dispose();
+    }
+
+    // An anchor keeps a login every load shares: closing all tracked sessions leaves it open and tracked, and it
+    // untracks itself when it closes later.
+    [Fact]
+    public void CloseAllTrackedSessions_LeavesAnAnchorOpenAndTracked()
+    {
+        using var module = new RecordingModule();
+        LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
+        var anchor = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore(), isAnchor: true);
+        var plain = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore());
+
+        lowLevel.Module.CloseAllTrackedSessions();
+
+        Assert.True(plain.IsClosed);
+        Assert.False(anchor.IsClosed);
+        Assert.Equal(1, lowLevel.Module.TrackedSessionCount);
+
+        anchor.Dispose();
+        Assert.Equal(0, lowLevel.Module.TrackedSessionCount);
+        Assert.Equal(2, module.CallCount("C_CloseSession"));
+        lowLevel.Dispose();
+    }
+
+    // A session nobody disposed: its finalizer closes it and takes its entry out of the tracker, so the tracker does
+    // not grow with abandoned sessions now that no open or close sweeps it.
+    [Fact]
+    public void AbandonedSession_IsUntrackedByItsFinalizer()
+    {
+        using var module = new RecordingModule();
+        LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
+        Abandon(lowLevel, module);
+
+        for (int i = 0; i < 10 && module.CallCount("C_CloseSession") == 0; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.Equal(1, module.CallCount("C_CloseSession"));
+        Assert.Equal(0, lowLevel.Module.TrackedSessionCount);
+        lowLevel.Dispose();
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void Abandon(LowLevelPkcs11Library lowLevel, RecordingModule module)
+        => _ = new Pkcs11SessionHandle(lowLevel, module.OpenSessionCore());
+
     // A module without C_CloseSession: a session's release finds the slot empty and reports it unsupported
     // instead of throwing, and still gives its use of the module back, so the module can be finalized.
     [Fact]

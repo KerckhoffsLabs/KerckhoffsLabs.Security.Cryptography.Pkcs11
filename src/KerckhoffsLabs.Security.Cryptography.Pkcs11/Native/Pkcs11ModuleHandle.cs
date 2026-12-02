@@ -73,8 +73,11 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
 
     private readonly Lock _sessionsLock = new();
 
-    // Weak, so a session the caller disposed (or abandoned) is not kept alive by the tracker.
-    private readonly List<WeakReference<Pkcs11SessionHandle>> _sessions = [];
+    // Weak, so a session the caller disposed (or abandoned) is not kept alive by the tracker. Keyed by a tracking
+    // id the handle keeps, so tracking and untracking one is O(1) under the lock rather than a sweep of every entry:
+    // an abandoned session's entry goes when its finalizer releases it and untracks it, as a disposed one's does.
+    private readonly Dictionary<long, WeakReference<Pkcs11SessionHandle>> _sessions = [];
+    private long _nextTrackingId;
 
     // Uses that hold off C_Finalize: calls in flight (bar a blocking wait) and open sessions.
     private int _finalizeHolds;
@@ -368,27 +371,39 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
         {
             lock (_sessionsLock)
             {
-                _sessions.RemoveAll(wr => !wr.TryGetTarget(out _));
-                return _sessions.Count;
+                int live = 0;
+                foreach (WeakReference<Pkcs11SessionHandle> entry in _sessions.Values)
+                {
+                    if (entry.TryGetTarget(out _))
+                        live++;
+                }
+
+                return live;
             }
         }
     }
 
     /// <summary>Tracks <paramref name="session"/> so <see cref="CloseAllTrackedSessions"/> can close it.</summary>
-    internal void Track(Pkcs11SessionHandle session)
+    /// <returns>The id to hand back to <see cref="Untrack"/>.</returns>
+    internal long Track(Pkcs11SessionHandle session)
     {
+        var entry = new WeakReference<Pkcs11SessionHandle>(session);
         lock (_sessionsLock)
         {
-            _sessions.RemoveAll(wr => !wr.TryGetTarget(out _));
-            _sessions.Add(new WeakReference<Pkcs11SessionHandle>(session));
+            long id = ++_nextTrackingId;
+            _sessions.Add(id, entry);
+            return id;
         }
     }
 
-    /// <summary>Stops tracking <paramref name="session"/>, after it has closed.</summary>
-    internal void Untrack(Pkcs11SessionHandle session)
+    /// <summary>
+    /// Stops tracking the session <see cref="Track"/> gave <paramref name="trackingId"/>, after it has closed. An id
+    /// <see cref="CloseAllTrackedSessions"/> already removed is a no-op, from any thread, the finalizer's included.
+    /// </summary>
+    internal void Untrack(long trackingId)
     {
         lock (_sessionsLock)
-            _sessions.RemoveAll(wr => !wr.TryGetTarget(out var h) || ReferenceEquals(h, session));
+            _sessions.Remove(trackingId);
     }
 
     /// <summary>
@@ -404,18 +419,37 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
     /// </remarks>
     internal void CloseAllTrackedSessions()
     {
-        Pkcs11SessionHandle[] live;
+        List<Pkcs11SessionHandle> live = [];
         lock (_sessionsLock)
         {
-            _sessions.RemoveAll(wr => !wr.TryGetTarget(out _));
-            live = [.. _sessions.Select(wr => wr.TryGetTarget(out var h) ? h : null).OfType<Pkcs11SessionHandle>().Where(h => !h.IsAnchor)];
-            _sessions.RemoveAll(wr => wr.TryGetTarget(out var h) && !h.IsAnchor);
+            List<long>? closing = null;
+            foreach ((long id, WeakReference<Pkcs11SessionHandle> entry) in _sessions)
+            {
+                if (!entry.TryGetTarget(out Pkcs11SessionHandle? session))
+                {
+                    (closing ??= []).Add(id);
+                }
+                else if (!session.IsAnchor)
+                {
+                    (closing ??= []).Add(id);
+                    live.Add(session);
+                }
+            }
+
+            if (closing is not null)
+            {
+                foreach (long id in closing)
+                    _sessions.Remove(id);
+            }
         }
 
         // A session's release never throws: a C_CloseSession that fails, or throws, is reported by its
         // ReleaseHandle returning false, which Dispose ignores. So one bad handle cannot keep the others open.
-        foreach (var session in live.Where(s => !s.IsClosed && !s.IsInvalid))
-            session.Dispose();
+        foreach (Pkcs11SessionHandle session in live)
+        {
+            if (!session.IsClosed && !session.IsInvalid)
+                session.Dispose();
+        }
     }
 
     /// <summary>
