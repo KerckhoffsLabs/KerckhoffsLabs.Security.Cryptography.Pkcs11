@@ -11,15 +11,22 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Internal;
 /// The span-destination sign and digest, <c>TrySign</c> and <c>TryDigest</c>. A destination the output fits takes it
 /// in one call, with no length query. One it does not fit gets <see langword="false"/>, but only after the operation
 /// is finished, so the session is free for the next one, and with nothing left in the destination. The modules here
-/// misbehave the ways real ones do on <c>CKR_BUFFER_TOO_SMALL</c>: NSS ends the operation, opencryptoki leaves the
-/// length unreported, and a module may ask for more room than it writes.
+/// misbehave the ways real ones do on <c>CKR_BUFFER_TOO_SMALL</c>: NSS ends the operation, and for an RSA signature
+/// reports a length it never set; opencryptoki leaves the length unreported; and a module may ask for more room than
+/// it writes.
 /// </summary>
 [Collection(FakeModuleCollection.Name)]
 public sealed class SignDigestTryTests
 {
     private const int Produced = 48;
 
-    public static TheoryData<Quirk> Quirks => [Quirk.None, Quirk.EndsOperation, Quirk.LeavesLengthUnreported];
+    public static TheoryData<Quirk> Quirks => [Quirk.None, Quirk.EndsOperation, Quirk.LeavesLengthUnreported, Quirk.ReportsAnUnsetLength];
+
+    /// <summary>
+    /// Lengths NSS has reported for a signature that did not fit: what was on its stack (NssBackendFixture.
+    /// NssReportsTheRsaSignatureLengthOnAShortBuffer). 2411981160 was seen in CI; it is past <see cref="Array.MaxLength"/>.
+    /// </summary>
+    public static TheoryData<ulong> UnsetLengths => [0UL, 0x01010101UL, 0x41414141UL, 2411981160UL, 0xFFFFFFFFUL];
 
     [Fact]
     public void TrySign_IntoADestinationItFits_MakesOneCall()
@@ -101,6 +108,26 @@ public sealed class SignDigestTryTests
         Assert.False(module.Active);
     }
 
+    // The length a short-buffer answer carries is not used: NSS leaves it unset, and whatever it holds, large enough
+    // to refuse or to allocate a gigabyte for, the length-only call that follows gives the right one.
+    [Theory]
+    [MemberData(nameof(UnsetLengths))]
+    public void TrySign_WhenTheModuleReportsAnUnsetLength_ReturnsFalse_WithTheLengthItNeeds(ulong unset)
+    {
+        using var module = new OutputModule { Quirk = Quirk.ReportsAnUnsetLength, UnsetLength = unset };
+        using var session = module.CreateSession();
+        byte[] destination = new byte[Produced - 1];
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(session.TrySign(Hmac(), new ObjectHandle(1), "data"u8, destination, context: null, out int written));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(Produced, written);
+        Assert.All(destination, b => Assert.Equal(0, b));
+        Assert.False(module.Active);
+        Assert.True(allocated < 1 << 20, $"TrySign allocated {allocated} bytes for a {Produced}-byte signature.");
+    }
+
     // A module can write into the output before it fails; none of it is left in the destination.
     [Fact]
     public void TrySign_WhenTheModuleFailsAfterWriting_ClearsTheDestination()
@@ -138,6 +165,12 @@ public sealed class SignDigestTryTests
 
         /// <summary>Answers <c>CKR_BUFFER_TOO_SMALL</c> without updating the length (opencryptoki).</summary>
         LeavesLengthUnreported,
+
+        /// <summary>
+        /// Ends the operation on <c>CKR_BUFFER_TOO_SMALL</c> and reports a length it never set (NSS's RSA
+        /// <c>C_Sign</c>): <see cref="OutputModule.UnsetLength"/>.
+        /// </summary>
+        ReportsAnUnsetLength,
     }
 
     /// <summary>
@@ -157,6 +190,9 @@ public sealed class SignDigestTryTests
         public int? ReportsOnSuccess { get; init; }
 
         public bool Active { get; private set; }
+
+        /// <summary>What <see cref="Quirk.ReportsAnUnsetLength"/> reports.</summary>
+        public ulong UnsetLength { get; init; }
 
         protected override CKR C_DigestInit(NativeCULong session, CK_MECHANISM mechanism) => Begin();
         protected override CKR C_SignInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key) => Begin();
@@ -192,9 +228,11 @@ public sealed class SignDigestTryTests
             }
             if (output.Span.Length < Needs)
             {
-                if (Quirk != Quirk.LeavesLengthUnreported)
+                if (Quirk == Quirk.ReportsAnUnsetLength)
+                    length = (NativeCULong)UnsetLength;
+                else if (Quirk != Quirk.LeavesLengthUnreported)
                     length = (NativeCULong)(ulong)Needs;
-                if (Quirk == Quirk.EndsOperation)
+                if (Quirk is Quirk.EndsOperation or Quirk.ReportsAnUnsetLength)
                     Active = false;
                 return CKR.CKR_BUFFER_TOO_SMALL;
             }
