@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using KerckhoffsLabs.Runtime.InteropServices;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
@@ -51,6 +53,12 @@ public sealed class AllocationBudgetTests
         { "HMAC-SHA256 TrySign", false, 136 },     // 120 B
         { "SHA-256 TryDigest", true, 96 },         // 88 B
         { "SHA-256 TryDigest", false, 96 },        // 88 B
+        // The BCL adapters: ComputeHash returns an array (and HashAlgorithm keeps a copy as HashValue); TryComputeHash
+        // writes into the caller's span through TryDigest/TrySign, with neither (−112 B).
+        { "SHA256Pkcs11.ComputeHash 32 B", false, 264 },      // 240 B
+        { "SHA256Pkcs11.TryComputeHash 32 B", false, 144 },   // 128 B
+        { "HMACPkcs11.ComputeHash 32 B", false, 304 },        // 272 B
+        { "HMACPkcs11.TryComputeHash 32 B", false, 176 },     // 160 B
         { "GenerateRandom(span) 32 B", true, 0 },  // 0 B: no headroom, nothing to grow into
     };
 
@@ -70,6 +78,8 @@ public sealed class AllocationBudgetTests
         var hmacSha256 = new Mechanism(CKM.CKM_SHA256_HMAC);
         var sha256 = new Mechanism(CKM.CKM_SHA256);
         byte[] random = new byte[32];
+        using var sha256Adapter = new SHA256Pkcs11(session);
+        using var hmacAdapter = new HMACPkcs11(hmac, HashAlgorithmName.SHA256);
         byte[] output = new byte[32];
 
         Action operation = path switch
@@ -77,6 +87,10 @@ public sealed class AllocationBudgetTests
             "HMAC-SHA256 sign" => () => hmac.Sign(hmacSha256, Data),
             "AES-GCM encrypt 32 B" => () => aes.Encrypt(gcm, Data),
             "SHA-256 digest" => () => session.Digest(sha256, Data),
+            "SHA256Pkcs11.ComputeHash 32 B" => () => sha256Adapter.ComputeHash(Data),
+            "SHA256Pkcs11.TryComputeHash 32 B" => () => sha256Adapter.TryComputeHash(Data, output, out _),
+            "HMACPkcs11.ComputeHash 32 B" => () => hmacAdapter.ComputeHash(Data),
+            "HMACPkcs11.TryComputeHash 32 B" => () => hmacAdapter.TryComputeHash(Data, output, out _),
             "HMAC-SHA256 TrySign" => () => hmac.TrySign(hmacSha256, Data, output, out _),
             "SHA-256 TryDigest" => () => session.TryDigest(sha256, Data, output, out _),
             "GenerateRandom(span) 32 B" => () => session.GenerateRandom(random),
