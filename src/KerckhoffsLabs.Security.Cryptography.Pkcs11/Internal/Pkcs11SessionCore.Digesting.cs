@@ -55,29 +55,8 @@ internal sealed partial class Pkcs11SessionCore
     /// <returns>Digest bytes (length depends on the mechanism — 32 for SHA-256, 48 for SHA-384, 64 for SHA-512).</returns>
     public byte[] Digest(Mechanism mechanism, ReadOnlySpan<byte> data)
     {
-        using var _ = AcquireExclusive();
-
-        ArgumentNullException.ThrowIfNull(mechanism);
-
-        Enforce(mechanism, CryptoOperation.Digest);
-
-        Log.SessionTrace(_logger, (ulong)_sessionId, "Digest1");
-
-        using var scope = new SessionParameterScope(this);
-        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
-
-        using var operation = BeginOperation("Digest");
-        CKR rv = _pkcs11Library.C_DigestInit(_sessionId, in ckMechanism);
-        operation.Begin(CKF.CKF_DIGEST, rv, OpDigestInit);
-
-        var state = (Core: this, Mechanism: ckMechanism);
-        byte[] digest = CallWithLengthProbe(in state, data, [], DigestCall, OpDigest, KnownOutputLength.Of(mechanism.Type), DigestRestart);
-        operation.Completed();
-
-        // Absorbed before returning, so the scope that owns the parameter block is still alive.
-        mechanism.AbsorbOutput(mechParams);
-
-        return digest;
+        DigestSinglePart(mechanism, data, default, intoDestination: false, out OutputResult result);
+        return result.Array!;
     }
 
     /// <summary>
@@ -167,6 +146,18 @@ internal sealed partial class Pkcs11SessionCore
     /// </summary>
     internal bool TryDigest(Mechanism mechanism, ReadOnlySpan<byte> data, Span<byte> destination, out int written)
     {
+        bool fits = DigestSinglePart(mechanism, data, destination, intoDestination: true, out OutputResult result);
+        written = result.Written;
+        return fits;
+    }
+
+    /// <summary>
+    /// One <c>C_DigestInit</c> and <c>C_Digest</c>: into <paramref name="destination"/> when
+    /// <paramref name="intoDestination"/>, otherwise into an array.
+    /// </summary>
+    private bool DigestSinglePart(Mechanism mechanism, ReadOnlySpan<byte> data, Span<byte> destination, bool intoDestination,
+        out OutputResult result)
+    {
         using var _ = AcquireExclusive();
 
         ArgumentNullException.ThrowIfNull(mechanism);
@@ -183,9 +174,11 @@ internal sealed partial class Pkcs11SessionCore
         operation.Begin(CKF.CKF_DIGEST, rv, OpDigestInit);
 
         var state = (Core: this, Mechanism: ckMechanism);
-        bool fits = TryCallInto(in state, data, DigestCall, OpDigest, destination, out written, DigestRestart);
+        var how = new OutputCall<(Pkcs11SessionCore Core, CK_MECHANISM Mechanism)>(DigestCall, DigestRestart, OpDigest, KnownOutputLength.Of(mechanism.Type));
+        bool fits = FinishOutput(in state, data, in how, destination, intoDestination, out result);
         operation.Completed();
 
+        // Absorbed before returning, so the scope that owns the parameter block is still alive.
         mechanism.AbsorbOutput(mechParams);
 
         return fits;

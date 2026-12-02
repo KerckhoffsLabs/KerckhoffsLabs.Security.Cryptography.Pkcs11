@@ -189,6 +189,37 @@ internal sealed partial class Pkcs11SessionCore
         return Filled(buffer, rv, reported, operation);
     }
 
+    /// <summary>A single-part output: its length in the caller's buffer, or the array it was returned in.</summary>
+    private readonly record struct OutputResult(int Written, byte[]? Array);
+
+    /// <summary>
+    /// How a single-part operation's output is produced: the call into the module, the restart for a module that ends
+    /// the operation on <c>CKR_BUFFER_TOO_SMALL</c>, the function's name for errors, and the length the mechanism
+    /// fixes, if it does.
+    /// </summary>
+    private readonly record struct OutputCall<TState>(ProbedCall<TState> Call, ProbeRestart<TState> Restart, string Operation, int? Guess);
+
+    /// <summary>
+    /// Finishes a single-part operation's output: into <paramref name="destination"/> through <see cref="TryCallInto"/>
+    /// when <paramref name="intoDestination"/>, otherwise into an array through <see cref="CallWithLengthProbe"/>,
+    /// sized from the guess when the mechanism fixes the length.
+    /// </summary>
+    /// <returns><see langword="false"/> only when the output does not fit <paramref name="destination"/>.</returns>
+    private bool FinishOutput<TState>(in TState state, ReadOnlySpan<byte> input, in OutputCall<TState> how,
+        Span<byte> destination, bool intoDestination, out OutputResult result)
+    {
+        if (intoDestination)
+        {
+            bool fits = TryCallInto(in state, input, how.Call, how.Operation, destination, out int written, how.Restart);
+            result = new OutputResult(written, null);
+            return fits;
+        }
+
+        byte[] output = CallWithLengthProbe(in state, input, [], how.Call, how.Operation, how.Guess, how.Restart);
+        result = new OutputResult(output.Length, output);
+        return true;
+    }
+
     /// <summary>
     /// <see cref="CallWithLengthProbe"/>'s counterpart for a caller's buffer: one call straight into
     /// <paramref name="destination"/>, and no length query when the output fits.
