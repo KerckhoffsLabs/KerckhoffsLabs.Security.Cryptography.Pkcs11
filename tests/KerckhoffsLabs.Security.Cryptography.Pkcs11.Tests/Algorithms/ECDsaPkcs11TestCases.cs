@@ -653,7 +653,11 @@ internal static class ECDsaPkcs11TestCases
             Assert.Equal(info.FieldSizeBits, ec.KeySize);
             byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"ecdsa on {curve}"));
 
-            Assert.Equal(2 * SignatureFieldSize(curve), ec.SignHash(hash).Length);
+            // The IEEE P1363 sign goes into an array sized from the order, not the field, so r‖s must be the
+            // order's width and verify: a signature cut to the field's width would fail here.
+            byte[] p1363 = ec.SignHash(hash);
+            Assert.Equal(2 * SignatureFieldSize(curve), p1363.Length);
+            Assert.True(ec.VerifyHash(hash, p1363));
 
             byte[] der = ec.SignHash(hash, DSASignatureFormat.Rfc3279DerSequence);
             Assert.True(ec.VerifyHash(hash, der, DSASignatureFormat.Rfc3279DerSequence));
@@ -662,7 +666,9 @@ internal static class ECDsaPkcs11TestCases
             byte[] derData = ec.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
             Assert.True(ec.VerifyData(data, derData, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
 
-            // Under the BCL too, where the platform implements the curve (macOS has neither).
+            // Under the BCL too, where the platform implements the curve (macOS has neither). DER only: the BCL
+            // sizes IEEE P1363 from the field (56 bytes on secp224k1, 40 on secp160r1), one byte short of an r or
+            // s that needs the order's width, so it refuses the order-width signature this library produces.
             using ECDsa? bcl = TryCreateBcl(ec.ExportParameters(includePrivateParameters: false));
             if (bcl is not null)
                 Assert.True(bcl.VerifyHash(hash, der, DSASignatureFormat.Rfc3279DerSequence));
