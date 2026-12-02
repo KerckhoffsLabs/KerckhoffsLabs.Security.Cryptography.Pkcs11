@@ -166,6 +166,64 @@ public sealed class ContextAuthenticationTests : IDisposable
         Assert.Equal([_module.ExpectedPin, _module.ExpectedPin], _module.ContextPins);
     }
 
+    [Fact]
+    public void TrySign_AlwaysAuthenticateKey_SendsContextLoginBetweenInitAndSign()
+    {
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        login.ContextAuthentication = RightPin();
+        using Pkcs11Session session = login.OpenSession();
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
+        _module.ClearCallLog();
+
+        byte[] destination = new byte[LoginTokenModule.SignatureLength];
+        Assert.True(key.TrySign(Ecdsa, "data"u8, destination, out int written));
+
+        Assert.Equal(LoginTokenModule.SignatureLength, written);
+        Assert.Equal(["C_SignInit", LoginTokenModule.ContextLogin, "C_Sign"], _module.CallLog);
+        Assert.Equal([_module.ExpectedPin], _module.ContextPins);
+    }
+
+    // Too small a destination: the signature is still made (one use of the key, one context login) to finish the
+    // operation, then discarded.
+    [Fact]
+    public void TrySign_DestinationTooSmall_ReturnsFalse_AfterOneContextLogin()
+    {
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        login.ContextAuthentication = RightPin();
+        using Pkcs11Session session = login.OpenSession();
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
+        _module.ClearCallLog();
+
+        byte[] destination = new byte[LoginTokenModule.SignatureLength - 1];
+        Assert.False(key.TrySign(Ecdsa, "data"u8, destination, out int written));
+
+        Assert.Equal(0, written);
+        Assert.All(destination, b => Assert.Equal(0, b));
+        AssertContextLoginBetween(_module.CallLog, "C_SignInit", "C_Sign");
+        Assert.True(key.TrySign(Ecdsa, "data"u8, new byte[LoginTokenModule.SignatureLength], out _));
+    }
+
+    // A null mechanism or an overlapping destination is the caller's mistake: refused before the PIN callback.
+    [Fact]
+    public void TrySign_CallerMistakes_RefusedBeforeThePinCallback()
+    {
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        using Pkcs11Session session = login.OpenSession();
+        int asked = 0;
+        session.ContextAuthentication = ContextAuthentication.FromPinSource(_ =>
+        {
+            asked++;
+            return new SecurePin(_module.ExpectedPin);
+        });
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
+        byte[] buffer = new byte[64];
+
+        Assert.Throws<ArgumentNullException>(() => key.TrySign(null!, buffer.AsSpan(0, 32), buffer.AsSpan(32), out _));
+        Assert.Throws<ArgumentException>(() => key.TrySign(Ecdsa, buffer.AsSpan(0, 32), buffer.AsSpan(16, 32), out _));
+
+        Assert.Equal(0, asked);
+    }
+
     // A null mechanism or an overlapping destination is the caller's mistake: refused before the PIN callback.
     [Fact]
     public void TryDecrypt_CallerMistakes_RefusedBeforeThePinCallback()

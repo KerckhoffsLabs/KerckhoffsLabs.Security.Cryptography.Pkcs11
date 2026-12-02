@@ -34,6 +34,70 @@ internal sealed partial class Pkcs11SessionCore
     }
 
     /// <summary>
+    /// Signs <paramref name="data"/> into <paramref name="destination"/>, as <see cref="Sign"/> does. Returns
+    /// <see langword="false"/> only when the signature is longer than <paramref name="destination"/>;
+    /// <paramref name="written"/> is then its length, the operation has still been completed, and
+    /// <paramref name="destination"/> is cleared.
+    /// </summary>
+    /// <remarks>
+    /// The signature goes straight into <paramref name="destination"/>: no length query and no array when it fits.
+    /// </remarks>
+    internal bool TrySign(Mechanism mechanism, ObjectHandle keyHandle, ReadOnlySpan<byte> data, Span<byte> destination,
+        ContextLogin? context, out int written)
+    {
+        using var _ = AcquireExclusive();
+
+        ArgumentNullException.ThrowIfNull(mechanism);
+        Enforce(mechanism, CryptoOperation.Sign);
+        EnforceKeyStrength(keyHandle, KeyStrengthSource.ExistingKey, CryptoOperation.Sign);
+
+        Log.SessionTrace(_logger, (ulong)_sessionId, "Sign");
+
+        CheckContextLogin(context);
+
+        using var scope = new SessionParameterScope(this);
+        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
+
+        using var operation = BeginOperation("Sign");
+        CKR rv = _pkcs11Library.C_SignInit(_sessionId, in ckMechanism, (NativeCULong)keyHandle.ObjectId);
+        operation.Begin(CKF.CKF_SIGN, rv, OpSignInit);
+        bool fits;
+        try
+        {
+            AuthenticateContext(context);
+            var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
+            fits = TryCallInto(in state, data, [], SignCall, OpSign, destination, out written, SignRestart);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(destination);
+            throw;
+        }
+        operation.Completed();
+
+        mechanism.AbsorbOutput(mechParams);
+
+        return fits;
+    }
+
+    /// <summary><c>C_Sign</c> as a <see cref="ProbedCall{TState}"/>.</summary>
+    private static readonly ProbedCall<(Pkcs11SessionCore Core, CK_MECHANISM Mechanism, NativeCULong Key, ContextLogin? Context)> SignCall =
+        static (in s, input, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_Sign(s.Core._sessionId, input, buf, lengthOnly, out len);
+
+    /// <summary>
+    /// Starts a sign operation again. A restarted operation is a new use of the key: it is authenticated again,
+    /// with the same PIN.
+    /// </summary>
+    private static readonly ProbeRestart<(Pkcs11SessionCore Core, CK_MECHANISM Mechanism, NativeCULong Key, ContextLogin? Context)> SignRestart =
+        static (in s) =>
+        {
+            CKR restarted = s.Core._pkcs11Library.C_SignInit(s.Core._sessionId, in s.Mechanism, s.Key);
+            if (restarted == CKR.CKR_OK)
+                s.Core.AuthenticateContext(s.Context);
+            return restarted;
+        };
+
+    /// <summary>
     /// Signs a digest the caller computed with RSASSA-PKCS1-v1_5: raw <c>CKM_RSA_PKCS</c> over the
     /// DigestInfo this method encodes, which the policy judges as the combined mechanism for
     /// <paramref name="hash"/> (<c>CKM_SHA256_RSA_PKCS</c> for SHA-256), the scheme the operation is.
@@ -74,18 +138,8 @@ internal sealed partial class Pkcs11SessionCore
         AuthenticateContext(context);
 
         var state = (Core: this, Mechanism: ckMechanism, Key: (NativeCULong)keyHandle.ObjectId, Context: context);
-        byte[] signature = CallWithLengthProbe(in state, data, [],
-            static (in s, input, _, buf, lengthOnly, out len) => s.Core._pkcs11Library.C_Sign(s.Core._sessionId, input, buf, lengthOnly, out len),
-            OpSign,
-            KnownOutputLength.OfSignature(mechanism.Type),
-            static (in s) =>
-            {
-                // A restarted operation is a new use of the key: it is authenticated again, with the same PIN.
-                CKR restarted = s.Core._pkcs11Library.C_SignInit(s.Core._sessionId, in s.Mechanism, s.Key);
-                if (restarted == CKR.CKR_OK)
-                    s.Core.AuthenticateContext(s.Context);
-                return restarted;
-            });
+        byte[] signature = CallWithLengthProbe(in state, data, [], SignCall, OpSign,
+            KnownOutputLength.OfSignature(mechanism.Type), SignRestart);
         operation.Completed();
 
         // Absorbed before returning, so the scope that owns the parameter block is still alive.

@@ -46,6 +46,11 @@ public sealed class AllocationBudgetTests
         // Keyless: the policy reads no key, so both cost the same.
         { "SHA-256 digest", true, 160 },           // 144 B
         { "SHA-256 digest", false, 160 },          // 144 B
+        // The span forms write the result into the caller's buffer: no result array (−56 B for 32 bytes).
+        { "HMAC-SHA256 TrySign", true, 464 },      // 424 B
+        { "HMAC-SHA256 TrySign", false, 136 },     // 120 B
+        { "SHA-256 TryDigest", true, 96 },         // 88 B
+        { "SHA-256 TryDigest", false, 96 },        // 88 B
         { "GenerateRandom(span) 32 B", true, 0 },  // 0 B: no headroom, nothing to grow into
     };
 
@@ -65,12 +70,15 @@ public sealed class AllocationBudgetTests
         var hmacSha256 = new Mechanism(CKM.CKM_SHA256_HMAC);
         var sha256 = new Mechanism(CKM.CKM_SHA256);
         byte[] random = new byte[32];
+        byte[] output = new byte[32];
 
         Action operation = path switch
         {
             "HMAC-SHA256 sign" => () => hmac.Sign(hmacSha256, Data),
             "AES-GCM encrypt 32 B" => () => aes.Encrypt(gcm, Data),
             "SHA-256 digest" => () => session.Digest(sha256, Data),
+            "HMAC-SHA256 TrySign" => () => hmac.TrySign(hmacSha256, Data, output, out _),
+            "SHA-256 TryDigest" => () => session.TryDigest(sha256, Data, output, out _),
             "GenerateRandom(span) 32 B" => () => session.GenerateRandom(random),
             _ => throw new ArgumentOutOfRangeException(nameof(path), path, null),
         };

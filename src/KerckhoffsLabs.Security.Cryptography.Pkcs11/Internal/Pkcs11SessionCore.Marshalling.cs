@@ -189,6 +189,99 @@ internal sealed partial class Pkcs11SessionCore
         return Filled(buffer, rv, reported, operation);
     }
 
+    /// <summary>
+    /// <see cref="CallWithLengthProbe"/>'s counterpart for a caller's buffer: one call straight into
+    /// <paramref name="destination"/>, and no length query when the output fits.
+    /// </summary>
+    /// <remarks>
+    /// A <c>CKR_BUFFER_TOO_SMALL</c> leaves the operation active (PKCS#11 v3.2 §5.2), so it is finished in a buffer
+    /// of the size the module asks for, which is then zeroized: the session is free for the next operation, and the
+    /// output's real length decides. It is copied into <paramref name="destination"/> when it fits after all (a
+    /// module may ask for more room than it uses); otherwise this returns <see langword="false"/> with
+    /// <paramref name="written"/> set to the length needed. A module that does not report that length
+    /// (opencryptoki) is asked for it, and one that ended the operation on <c>CKR_BUFFER_TOO_SMALL</c> (NSS) is
+    /// started again through <paramref name="restart"/>, as in <see cref="CallWithLengthProbe"/>.
+    /// <para>
+    /// <paramref name="destination"/> is cleared whenever it does not receive the output, so after
+    /// <see langword="false"/> or an exception it holds nothing a module wrote.
+    /// </para>
+    /// </remarks>
+    /// <returns><see langword="false"/> when the output is longer than <paramref name="destination"/>.</returns>
+    private bool TryCallInto<TState>(in TState state, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second,
+        ProbedCall<TState> call, string operation, Span<byte> destination, out int written, ProbeRestart<TState>? restart = null)
+    {
+        CKR rv = call(in state, first, second, destination, lengthOnly: false, out NativeCULong length);
+        try
+        {
+            if (rv == CKR.CKR_OK)
+            {
+                written = ReportedLength.Written(length, destination.Length, operation);
+                return true;
+            }
+
+            if (rv != CKR.CKR_BUFFER_TOO_SMALL)
+                ThrowIfError(rv, operation);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(destination);
+            throw;
+        }
+
+        CryptographicOperations.ZeroMemory(destination);
+        if ((ulong)length <= (ulong)destination.Length)
+            length = QueryLength(in state, first, second, call, operation, restart);
+
+        byte[] output = new byte[ReportedLength.ForAllocation(length, operation)];
+        try
+        {
+            rv = call(in state, first, second, output, lengthOnly: false, out length);
+            if (rv == CKR.CKR_OPERATION_NOT_INITIALIZED && restart is not null)
+            {
+                CryptographicOperations.ZeroMemory(output);
+                ThrowIfError(restart(in state), operation);
+                output = new byte[ReportedLength.ForAllocation(QueryLength(in state, first, second, call, operation, restart: null), operation)];
+                rv = call(in state, first, second, output, lengthOnly: false, out length);
+            }
+            else if (rv == CKR.CKR_BUFFER_TOO_SMALL)
+            {
+                CryptographicOperations.ZeroMemory(output);
+                output = new byte[ReportedLength.ForAllocation(length, operation)];
+                rv = call(in state, first, second, output, lengthOnly: false, out length);
+            }
+
+            ThrowIfError(rv, operation);
+            written = ReportedLength.Written(length, output.Length, operation);
+            if (written > destination.Length)
+                return false;
+
+            output.AsSpan(0, written).CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(output);
+        }
+    }
+
+    /// <summary>
+    /// The output length of an active operation, from a length-only call; for a module that ended the operation
+    /// (<c>CKR_OPERATION_NOT_INITIALIZED</c>), after starting it again through <paramref name="restart"/>.
+    /// </summary>
+    private NativeCULong QueryLength<TState>(in TState state, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second,
+        ProbedCall<TState> call, string operation, ProbeRestart<TState>? restart)
+    {
+        CKR rv = call(in state, first, second, default, lengthOnly: true, out NativeCULong length);
+        if (rv == CKR.CKR_OPERATION_NOT_INITIALIZED && restart is not null)
+        {
+            ThrowIfError(restart(in state), operation);
+            rv = call(in state, first, second, default, lengthOnly: true, out length);
+        }
+
+        ThrowIfError(rv, operation);
+        return length;
+    }
+
     /// <summary><c>C_DigestFinal</c> as a <see cref="ProbedCall{TState}"/> on the session itself.</summary>
     private static readonly ProbedCall<Pkcs11SessionCore> DigestFinalCall =
         static (in core, _, _, buffer, lengthOnly, out length) => core._pkcs11Library.C_DigestFinal(core._sessionId, buffer, lengthOnly, out length);

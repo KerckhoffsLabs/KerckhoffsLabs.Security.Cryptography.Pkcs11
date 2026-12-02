@@ -104,7 +104,12 @@ public sealed class RSAPkcs11 : RSA
         try
         {
             ArgumentNullException.ThrowIfNull(padding);
-            var mech = SignMechanismFor(hashAlgorithm, padding);
+            Mechanism mech = SignMechanismFor(hashAlgorithm, padding);
+            if (!data.Overlaps(destination))
+                return _key.TrySign(mech, data, destination, out bytesWritten);
+
+            // The BCL lets the signature overwrite the data it signs; TrySign does not, as the token reads one while
+            // it writes the other. Signed into an array, then copied.
             byte[] sig = _key.Sign(mech, data);
             if (sig.Length > destination.Length)
             {

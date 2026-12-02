@@ -1448,6 +1448,43 @@ public sealed partial class Pkcs11Session : IDisposable
     }
 
     /// <summary>
+    /// Computes a one-shot digest over <paramref name="data"/> into <paramref name="destination"/>, as
+    /// <see cref="Digest(Mechanism, ReadOnlySpan{byte})"/> does, without allocating the result.
+    /// </summary>
+    /// <param name="mechanism">Digest mechanism (e.g. <see cref="Mechanism"/> wrapping <see cref="CKM.CKM_SHA256"/>).</param>
+    /// <param name="data">The data to digest.</param>
+    /// <param name="destination">Where the digest is written. It must not overlap <paramref name="data"/>.</param>
+    /// <param name="bytesWritten">The length of the digest in <paramref name="destination"/>; 0 when this returns <see langword="false"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> when the digest was written; <see langword="false"/> when it is longer than
+    /// <paramref name="destination"/>. The operation is finished either way, and <paramref name="destination"/> is
+    /// cleared after <see langword="false"/> or an exception.
+    /// </returns>
+    /// <remarks>
+    /// The digest goes straight into <paramref name="destination"/> in one <c>C_Digest</c> call when it fits. When it
+    /// does not, the module's <c>CKR_BUFFER_TOO_SMALL</c> leaves the operation active, so it is finished in a
+    /// buffer of the size the module asks for, which is zeroized and discarded: <paramref name="data"/> has still been
+    /// digested once.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if the session has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="destination"/> overlaps <paramref name="data"/>.</exception>
+    /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is a broken digest (e.g. <see cref="CKM.CKM_MD5"/> or <see cref="CKM.CKM_SHA_1"/>) and the session's <see cref="Policy"/> refuses it.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Digest</c> call.</exception>
+    public bool TryDigest(Mechanism mechanism, ReadOnlySpan<byte> data, Span<byte> destination, out int bytesWritten)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(mechanism);
+        if (data.Overlaps(destination))
+            throw new ArgumentException("The destination must not overlap the input.", nameof(destination));
+
+        bool written = _core.TryDigest(mechanism, data, destination, out bytesWritten);
+        if (!written)
+            bytesWritten = 0;
+        return written;
+    }
+
+    /// <summary>
     /// Hydrates an existing object handle into a Pkcs11Key (used after operations that
     /// produce a new on-token object — Unwrap, Derive). Call it under the lease the operation ran in, so the key
     /// is tied to the login state the object was made under.
