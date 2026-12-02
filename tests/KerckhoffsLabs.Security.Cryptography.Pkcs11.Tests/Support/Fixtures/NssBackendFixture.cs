@@ -239,6 +239,8 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// checked. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key", which we
     /// read as covering both keys of the derivation (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced).
     /// Not yet reported upstream. NssQuirkTests.SecondKeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
+    /// The same holds for the other keys a derivation's parameter names that the module takes, HKDF's salt key and the keys of the four IKE derivations
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced): only the base key's list is read.
     /// </summary>
     public const bool NssChecksTheSecondKeysAllowedMechanisms = false;
 

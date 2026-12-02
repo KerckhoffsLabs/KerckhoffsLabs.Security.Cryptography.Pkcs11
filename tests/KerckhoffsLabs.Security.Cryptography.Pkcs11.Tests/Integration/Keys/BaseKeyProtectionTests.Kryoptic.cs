@@ -22,6 +22,15 @@ public sealed class BaseKeyProtectionTests_Kryoptic(KryopticBackendFixture backe
     }
 
     [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeyMechanismLists), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeysAllowedMechanisms_AreEnforced(string row)
+    {
+        if (row.EndsWith("excludes it", StringComparison.Ordinal) && !KryopticBackendFixture.KryopticChecksTheSecondKeysAllowedMechanisms)
+            Assert.Skip("Kryoptic ignores the CKA_ALLOWED_MECHANISMS of the keys a derivation's parameter names (KryopticBackendFixture.KryopticChecksTheSecondKeysAllowedMechanisms).");
+        BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     [MemberData(nameof(BaseKeyProtectionTestCases.OneByteDerivations), MemberType = typeof(BaseKeyProtectionTestCases))]
     public void OneByteKeyFromAProtectedKey_GivesNoByteAway(string derivation)
     {

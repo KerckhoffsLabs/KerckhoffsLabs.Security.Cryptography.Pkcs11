@@ -283,6 +283,8 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// checked. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key", which we
     /// read as covering both keys of the derivation (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced).
     /// Not yet reported upstream. BouncyHsmQuirkTests.SecondKeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
+    /// The same holds for the other keys a derivation's parameter names that the module takes, HKDF's salt key
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced): only the base key's list is read.
     /// </summary>
     public const bool BouncyHsmChecksTheSecondKeysAllowedMechanisms = false;
 

@@ -27,6 +27,15 @@ public sealed class BaseKeyProtectionTests_BouncyHsm(BouncyHsmBackendFixture bac
     }
 
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeyMechanismLists), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeysAllowedMechanisms_AreEnforced(string row)
+    {
+        if (row.EndsWith("excludes it", StringComparison.Ordinal) && !BouncyHsmBackendFixture.BouncyHsmChecksTheSecondKeysAllowedMechanisms)
+            Assert.Skip("BouncyHsm ignores the CKA_ALLOWED_MECHANISMS of the keys a derivation's parameter names (BouncyHsmBackendFixture.BouncyHsmChecksTheSecondKeysAllowedMechanisms).");
+        BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [MemberData(nameof(BaseKeyProtectionTestCases.OneByteDerivations), MemberType = typeof(BaseKeyProtectionTestCases))]
     public void OneByteKeyFromAProtectedKey_GivesNoByteAway(string derivation)
     {

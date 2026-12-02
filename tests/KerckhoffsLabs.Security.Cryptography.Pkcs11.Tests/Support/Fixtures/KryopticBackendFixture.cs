@@ -225,6 +225,8 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// a second key whose list leaves the mechanism out is concatenated anyway, and only the base key's list is
     /// checked. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key",
     /// which we read as covering both keys of the derivation (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced).
+    /// The same holds for the other keys a derivation's parameter names that the module takes, HKDF's salt key and the keys of the four IKE derivations
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced): only the base key's list is read.
     /// </summary>
     public const bool KryopticChecksTheSecondKeysAllowedMechanisms = false;
 
