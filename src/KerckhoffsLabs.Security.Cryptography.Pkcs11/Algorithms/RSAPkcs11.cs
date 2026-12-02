@@ -66,6 +66,9 @@ public sealed class RSAPkcs11 : RSA
         }
     }
 
+    // An RSA signature's length: the modulus in bytes, or 0 when the key's size could not be read.
+    private int ModulusLength => (KeySizeValue + 7) / 8;
+
     // A token-resident key has exactly one size — it can't be resized — so LegalKeySizesValue
     // reports that single size rather than a generic range the token may not actually support.
     private static int? TryReadKeySizeBits(Pkcs11Key key)
@@ -106,7 +109,7 @@ public sealed class RSAPkcs11 : RSA
             ArgumentNullException.ThrowIfNull(padding);
             Mechanism mech = SignMechanismFor(hashAlgorithm, padding);
             // An RSA signature is as long as the modulus: a shorter destination is refused before the token signs.
-            if (SignatureSpan.CannotFit((KeySizeValue + 7) / 8, destination, out bytesWritten))
+            if (SignatureSpan.CannotFit(ModulusLength, destination, out bytesWritten))
                 return false;
             return SignatureSpan.TrySign(_key, mech, data, destination, out bytesWritten);
         }
@@ -146,7 +149,7 @@ public sealed class RSAPkcs11 : RSA
                 throw new ArgumentOutOfRangeException(nameof(offset));
 
             var mech = SignMechanismFor(hashAlgorithm, padding);
-            return _key.Sign(mech, data.AsSpan(offset, count));
+            return SignatureSpan.Sign(_key, mech, data.AsSpan(offset, count), ModulusLength);
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
         {
@@ -258,7 +261,7 @@ public sealed class RSAPkcs11 : RSA
 
             return padding == RSASignaturePadding.Pkcs1
                 ? _key.SignPkcs1Digest(hashAlgorithm, hash)
-                : _key.Sign(PssDigestMechanism(hashAlgorithm, padding), hash);
+                : SignatureSpan.Sign(_key, PssDigestMechanism(hashAlgorithm, padding), hash, ModulusLength);
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
         {

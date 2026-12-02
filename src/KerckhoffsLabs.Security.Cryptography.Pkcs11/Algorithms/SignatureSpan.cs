@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 
 /// <summary>
@@ -27,6 +29,32 @@ internal static class SignatureSpan
         signature.CopyTo(destination);
         bytesWritten = signature.Length;
         return true;
+    }
+
+    /// <summary>
+    /// Signs <paramref name="input"/> into a new array of <paramref name="signatureLength"/> bytes, the length the key
+    /// fixes (an RSA modulus; ECDSA r‖s on a known curve): one <c>C_Sign</c>, with no length query before it. With no
+    /// fixed length (0), <see cref="Pkcs11Key.Sign"/> sizes it as usual.
+    /// </summary>
+    /// <remarks>
+    /// A shorter signature is returned at its own length, as <see cref="Pkcs11Key.Sign"/> would. A longer one cannot
+    /// come from a conforming token; should one, the operation is finished and discarded, and signed again through
+    /// <see cref="Pkcs11Key.Sign"/>, which sizes it from the token.
+    /// </remarks>
+    internal static byte[] Sign(Pkcs11Key key, Mechanism mechanism, ReadOnlySpan<byte> input, int signatureLength)
+    {
+        if (signatureLength <= 0)
+            return key.Sign(mechanism, input);
+
+        byte[] signature = new byte[signatureLength];
+        if (!key.TrySign(mechanism, input, signature, out int written))
+            return key.Sign(mechanism, input);
+        if (written == signatureLength)
+            return signature;
+
+        byte[] shorter = signature.AsSpan(0, written).ToArray();
+        CryptographicOperations.ZeroMemory(signature);
+        return shorter;
     }
 
     /// <summary>
