@@ -2,8 +2,8 @@
   "$comment": "Size budgets, checked in CI by benchmarks/check-budgets.sh. Deterministic metrics only, measured by CI on ubuntu-latest with the pinned SDK (global.json): a local build differs (paths, toolchain), so update a budget from the value the CI job summary reports, in the change that moves it, and say why. A metric fails when it grows more than maxGrowthPercent over its budget; null means not seeded yet (reported only). Cold-start milliseconds and the public-API counts are reported, never gated: the PublicAPI analyzer owns surface growth.",
   "maxGrowthPercent": 2,
   "metrics": {
-    "aot-smoke-linux-x64-bytes": 3654352,
-    "library-il-bytes": 991744,
-    "coldstart-jit-methods": 1107
+    "aot-smoke-linux-x64-bytes": 3342320,
+    "library-il-bytes": 1008640,
+    "coldstart-jit-methods": 982
   }
 }
