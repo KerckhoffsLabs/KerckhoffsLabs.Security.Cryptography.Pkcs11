@@ -273,8 +273,8 @@ internal static class ObjectConformanceTestCases
     // the list itself and not only the fact there is one: the copy runs the mechanism the list names, to the
     // original's ciphertext, and is refused the one it leaves out, as the original is. FreeHSM before 2.9.0 kept
     // only a flag saying the source had a list, so the copy refused every mechanism (afchine1337/freehsm#44). A
-    // module that refuses CKA_ALLOWED_MECHANISMS on a key skips; one whose original is not refused the mechanism
-    // left out skips the copy's refusal, which would then show nothing.
+    // module that refuses CKA_ALLOWED_MECHANISMS on a key, or does not give the original's back as set, skips; one
+    // whose original is not refused the mechanism left out skips the copy's refusal, which would then show nothing.
     internal static void Assert_CopyObject_KeepsTheAllowedMechanisms(IPkcs11Backend backend)
     {
 #pragma warning disable KLPKCS11009 // CBC is the case's tool, under an AllowInsecure lease
@@ -309,6 +309,13 @@ internal static class ObjectConformanceTestCases
             ObjectHandle? copy = null;
             try
             {
+                using (var read = session.GetAttributeValue(original, [CKA.CKA_ALLOWED_MECHANISMS]))
+                {
+                    // SoftHSM 2.5 takes the attribute and reads back [0]: it predates CKA_ALLOWED_MECHANISMS.
+                    if (read[0].CannotBeRead || !read[0].GetValueAsCkmArray().SequenceEqual(allowed))
+                        Assert.Skip("The module does not give the original's CKA_ALLOWED_MECHANISMS back as set.");
+                }
+
                 using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM2 refuses an empty template
                 ObjectHandle copied = session.CopyObject(original, [copyLabel]);
                 copy = copied;
