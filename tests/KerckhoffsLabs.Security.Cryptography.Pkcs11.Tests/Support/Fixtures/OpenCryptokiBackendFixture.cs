@@ -46,7 +46,7 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// §6.11.2 takes any <c>0 &lt; ulCounterBits ≤ 128</c>, and §6.11.3 uses a 2-bit counter as its example.
     /// Confirmed by CI run 41050102152 (<c>CKR_MECHANISM_PARAM_INVALID</c>).
     /// </summary>
-    public const bool OpenCryptokiTakesACounterOfAnyWidth = false;
+    public const bool OpenCryptokiTakesACounterOfAnyWidth = true;
 
     /// <summary>Gate for the AES-CTR counter overflow case: see <see cref="OpenCryptokiTakesACounterOfAnyWidth"/>.</summary>
     public static bool AesCtrCounterOverflowAvailable => OpenCryptokiAvailable && OpenCryptokiTakesACounterOfAnyWidth;
@@ -59,7 +59,7 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// §6.11.3: an overflow of the counter bits is <c>CKR_DATA_LEN_RANGE</c>. Seen in CI (PR #445). Reported as
     /// opencryptoki/opencryptoki#1007, which also covers master's deliberate wrap within ulCounterBits.
     /// </summary>
-    public const bool OpenCryptokiRefusesAFullWidthCounterOverflow = false;
+    public const bool OpenCryptokiRefusesAFullWidthCounterOverflow = true;
 
     /// <summary>Gate for the full-width AES-CTR counter overflow case: see <see cref="OpenCryptokiRefusesAFullWidthCounterOverflow"/>.</summary>
     public static bool AesCtrFullWidthCounterOverflowAvailable => OpenCryptokiAvailable && OpenCryptokiRefusesAFullWidthCounterOverflow;
@@ -71,7 +71,7 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// SP 800-38A and RFC 3686 define it, a stream cipher whose last block may be partial, and sets no input length.
     /// Confirmed by CI run 41050102152 (<c>CKR_DATA_LEN_RANGE</c> for 56 bytes).
     /// </summary>
-    public const bool OpenCryptokiTakesAPartialCtrBlock = false;
+    public const bool OpenCryptokiTakesAPartialCtrBlock = true;
 
     /// <summary>Gate for the AES-CTR length query case: see <see cref="OpenCryptokiTakesAPartialCtrBlock"/>.</summary>
     public static bool AesCtrPartialBlockAvailable => OpenCryptokiAvailable && OpenCryptokiTakesAPartialCtrBlock;
