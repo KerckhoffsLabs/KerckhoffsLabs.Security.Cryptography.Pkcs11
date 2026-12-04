@@ -320,6 +320,44 @@ internal static class MechanismParameterTestCases
         });
     }
 
+    // THROWAWAY (PR #1005 check): multi-part form of the full-width case. One block from FF..FF uses the last counter
+    // value; a following update shorter than a block must be refused at that update, not buffered until Final, and
+    // the refusal ends the operation (the next init succeeds). A length-only update in between returns CKR_OK.
+    internal static void Assert_AesCtr_FullWidthCounterOverflow_MultiPart_IsDataLenRange(IPkcs11Backend backend, string direction)
+    {
+        bool encrypt = direction == "C_Encrypt";
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+            ObjectHandle key = TestKeys.CreateAes256Key(session, rawKey);
+            try
+            {
+                KeyedInit keyedInit = encrypt ? lowLevel.C_EncryptInit : lowLevel.C_DecryptInit;
+                CKR Update(byte[] input, byte[] output, bool lengthOnly, out NativeCULong written) => encrypt
+                    ? lowLevel.C_EncryptUpdate(sid, input, output, lengthOnly, out written)
+                    : lowLevel.C_DecryptUpdate(sid, input, output, lengthOnly, out written);
+                byte[] top = [.. Enumerable.Repeat((byte)0xff, 16)];
+                byte[] block = RandomNumberGenerator.GetBytes(16);
+                byte[] output = new byte[32];
+
+                AssertOk(Init(keyedInit, sid, Ctr(128, top), key), "init at FF..FF");
+                AssertOk(Update(block, output, false, out NativeCULong written), $"{direction}Update of one block from FF..FF");
+                Assert.Equal(AesCtr(rawKey, top, block), output.AsSpan(0, (int)(ulong)written).ToArray());
+
+                AssertOk(Update([0x42], output, true, out _), $"length-only {direction}Update of one byte after the last counter value");
+
+                CKR rv = Update([0x42], output, false, out _);
+                Assert.True(rv == CKR.CKR_DATA_LEN_RANGE || (!encrypt && rv == CKR.CKR_ENCRYPTED_DATA_LEN_RANGE),
+                    $"{direction}Update of one byte after the last counter value returned {rv}.");
+
+                AssertOk(Init(keyedInit, sid, Ctr(128, top), key), "init after the refusal");
+                AssertOk(Update(block, output, false, out written), $"{direction}Update after the refusal");
+                Assert.Equal(AesCtr(rawKey, top, block), output.AsSpan(0, (int)(ulong)written).ToArray());
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
     // === General-length MACs ================================================
 
     // RFC 4493 §4's AES-128 key and 64-byte message, whose CMAC is 51f0bebf7e3b9d92fc49741779363cfe.
