@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 85, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 42 (16 partly resolved) | Low: 38 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 86, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 42 (16 partly resolved) | Low: 39 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -961,6 +961,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report them (Mozilla Bugzilla, opencryptoki/opencryptoki). The NSS gates have quirk tests that fail once fixed; the opencryptoki ones, like the fixture's others, have none, so check them on each `vendor/opencryptoki` bump.
 - **Breaks public API?** No
 - **Raised by:** Mechanism-coverage tests (CI run 43527188047)
+
+### [BL-190] `Algorithms/` still uses two internal constant classes, `DiagnosticIds` and `Oids`, until it is its own assembly
+- **Area:** .NET API Design
+- **Severity:** Low
+- **Effort:** M
+- **Location:** `src/KerckhoffsLabs.Security.Cryptography.Pkcs11/DiagnosticIds.cs` and `Common/Oids.cs` (both `internal static`); used by `Algorithms/DESPkcs11.cs`, `DSAPkcs11.cs`, `MD5Pkcs11.cs`, `Pkcs11CertificateExtensions.cs`, `RC2Pkcs11.cs`, `Rfc2898DeriveBytesPkcs11.cs`, `SHA1Pkcs11.cs` and `TripleDESPkcs11.cs`; guarded by `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Unit/Architecture/AlgorithmsInternalConstantTests.cs`
+- **Problem:** `Algorithms/` is meant to build from the library's public API only, and `AlgorithmsPublicSurfaceTests` enforces that for every type and member, but it cannot see constants: the compiler copies their values into the caller. Compiled on its own, `Algorithms/` fails only on these two classes: eight files use `DiagnosticIds` in their `[Obsolete]` attributes, and `Pkcs11CertificateExtensions.cs` uses five `Oids` constants (`KeyAlgorithms.RsaEncryption`, `RsaSsaPss`, `EcPublicKey`, `Dsa`, and `Extensions.KeyUsage`). The maintainer decided on 2026-11-24 that both stay internal until the project is split, with no other exception. Until then `AlgorithmsInternalConstantTests` allows exactly those uses, fails on a new one, and fails on an allowed one that is gone.
+- **Proposed action:** Move `Algorithms/` into its own assembly with no `InternalsVisibleTo` from the core. Give `DiagnosticIds` and `Oids` a home both assemblies can use: public types, or one internal source file compiled into each. Then delete `AlgorithmsInternalConstantTests`, since the compiler enforces the rule from then on.
+- **Breaks public API?** Depends on the split: a new assembly (and, if it ships separately, a new package) moves the `Algorithms` types; making `DiagnosticIds` or `Oids` public adds members. Shared source changes neither.
+- **Raised by:** Public-API inventory of `Algorithms/` on fc05034b (2026-11-28 review panel, decision 4); the deferral is in #398 and #400
 
 ## PKCS#11 v3.2 Coverage Matrix
 
