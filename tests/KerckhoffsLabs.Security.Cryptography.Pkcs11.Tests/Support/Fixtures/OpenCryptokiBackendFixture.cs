@@ -241,6 +241,30 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the empty HMAC verify case: see <see cref="OpenCryptokiVerifiesAnEmptyHmacStream"/>.</summary>
     public static bool EmptyHmacStreamVerifyAvailable => OpenCryptokiAvailable && OpenCryptokiVerifiesAnEmptyHmacStream;
 
+    // A second load of the module, held for the life of the test process and never disposed, so that opencryptoki's
+    // C_Finalize never runs while the process does. C_Finalize frees the OSSL_LIB_CTX the module made at C_Initialize
+    // (usr/lib/api/api_interface.c, OSSL_LIB_CTX_free in C_Finalize, which skips it only when called from the
+    // library's destructor). Every thread that ran a token operation drawing on OpenSSL's RAND (key generation and
+    // signing, for example) holds a thread-stop handler for that context, and OSSL_LIB_CTX_free runs only the calling
+    // thread's (OPENSSL_thread_stop_ex(3)). When another such thread retires later in the run, its handler reads the freed
+    // context (init_thread_destructor, init_thread_stop, rand_delete_thread_state, CRYPTO_THREAD_get_local) and the
+    // test host dies with SIGSEGV, as CI run 49546512046 did about 20 s, a thread-pool thread's idle timeout, after the
+    // opencryptoki collection finished. Keeping the library loaded is not enough (the free is in C_Finalize, not in an
+    // unload). With this load the fixture's Dispose still logs out and closes its sessions, and hands the module's
+    // C_Finalize to this load; at process exit opencryptoki's destructor finalizes the module and leaks the context.
+    private static Pkcs11Library? s_keptInitialized;
+
+    /// <summary>Loads <paramref name="libraryPath"/> once more for the process and never disposes that load (see
+    /// <see cref="s_keptInitialized"/>). The first fixture's call keeps it; a racing one disposes its own extra load.</summary>
+    private static void KeepInitialized(string libraryPath)
+    {
+        if (Volatile.Read(ref s_keptInitialized) is not null)
+            return;
+        Pkcs11Library kept = Pkcs11Library.Load(libraryPath);
+        if (Interlocked.CompareExchange(ref s_keptInitialized, kept, null) is not null)
+            kept.Dispose();
+    }
+
     public OpenCryptokiBackendFixture()
     {
         string? libPath = Settings.OpenCryptokiLibraryPath;
@@ -254,6 +278,9 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
         Library = Pkcs11Library.Load(libPath);
         try
         {
+            // After the fixture's own load, which stays the one that initialized the module.
+            KeepInitialized(libPath);
+
             Pkcs11Slot found = Library.GetSlotList().FirstOrDefault(s => s.GetTokenInfo().Label == TokenLabel)
                 ?? throw new InvalidOperationException(
                     $"opencryptoki token '{TokenLabel}' did not appear in the slot list.");
