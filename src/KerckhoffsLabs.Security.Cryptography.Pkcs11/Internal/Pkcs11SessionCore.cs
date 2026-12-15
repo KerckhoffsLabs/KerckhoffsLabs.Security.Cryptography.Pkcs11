@@ -723,17 +723,24 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     }
 
     /// <summary>
-    /// Enforces the policy for a message-based operation. Its per-message parameters, which carry an
-    /// AEAD's tag length, never reach the mechanism <c>C_Message[En|De]cryptInit</c> receives, so a
-    /// mechanism without parameters of its own is judged with them: a parameter rule then sees the
-    /// call exactly as the single-part API would show it.
+    /// The mechanism <c>C_Message[En|De]cryptInit</c> receives for a message-based operation: the caller's, or,
+    /// when it has no parameter of its own, the mechanism with the per-message parameter. PKCS#11 v3.0 passes the
+    /// mechanism parameter to the Init as well as to each message (the AES-GCM, AES-CCM and ChaCha20-Poly1305
+    /// message procedures: "The mechanism parameter is passed to all three of these functions"), and a module may
+    /// refuse an Init without one (FreeHSM answers <c>CKR_MECHANISM_PARAM_INVALID</c>).
+    /// </summary>
+    private static Mechanism MessageInitMechanism(Mechanism mechanism, MechanismParameters messageParams) =>
+        mechanism.Parameters is null && !mechanism.HasRawParameter
+            ? new Mechanism(mechanism.Type, messageParams)
+            : mechanism;
+
+    /// <summary>
+    /// Enforces the policy for a message-based operation on the mechanism its Init receives
+    /// (<see cref="MessageInitMechanism"/>): a parameter rule then sees the per-message parameters, which carry an
+    /// AEAD's tag length, exactly as the single-part API would show them.
     /// </summary>
     private void EnforceMessage(Mechanism mechanism, MechanismParameters messageParams, CryptoOperation operation) =>
-        Enforce(
-            mechanism.Parameters is null && !mechanism.HasRawParameter
-                ? new Mechanism(mechanism.Type, messageParams)
-                : mechanism,
-            operation);
+        Enforce(MessageInitMechanism(mechanism, messageParams), operation);
 
     /// <summary>
     /// Replaces the effective policy until the returned lease is disposed. Logged. Refused when the

@@ -819,4 +819,133 @@ internal static class OperationContractTestCases
             throw; // Assert.Skip always throws; xunit.v3.assert 4.0.1 lacks [DoesNotReturn].
         }
     }
+
+    // === The v3.0 message functions and the v3.2 signature-first verification ======================================
+
+    private static MechanismFlags FlagsOf(IPkcs11Backend backend, CKM mechanism)
+        => backend.Library.GetSlotList().First(s => (NativeCULong)s.SlotId.Value == backend.SlotId).GetMechanismInfo(mechanism).MechanismFlags;
+
+    // The message-based encryption functions (PKCS#11 v3.0 §5.9, §5.11) through the session's MessageEncrypt and
+    // MessageDecrypt: CKM_AES_GCM advertises CKF_MESSAGE_ENCRYPT and CKF_MESSAGE_DECRYPT; two messages, each with its
+    // own IV and AAD, come out as the runtime's AES-GCM, ciphertext and tag, and decrypt back; a tampered tag is
+    // refused and gives no plaintext. For a backend that implements the message functions: FreeHSM from 2.10.0.
+    internal static void Assert_MessageEncrypt_AesGcm_MatchesBcl(IPkcs11Backend backend)
+    {
+        backend.RequireMechanism(CKM.CKM_AES_GCM);
+        MechanismFlags flags = FlagsOf(backend, CKM.CKM_AES_GCM);
+        Assert.True(flags.MessageEncrypt && flags.MessageDecrypt, "CKM_AES_GCM advertises no CKF_MESSAGE_ENCRYPT and CKF_MESSAGE_DECRYPT.");
+        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+
+        WithSession(backend, (_, _, session) =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // the IVs are the case's, not the token's
+            ObjectHandle key = TestKeys.CreateAes256Key(session, rawKey);
+            try
+            {
+                using var aes = new AesGcm(rawKey, 16);
+                var gcm = new Mechanism(CKM.CKM_AES_GCM);
+                foreach (int length in new[] { 1, 45 })
+                {
+                    byte[] iv = RandomNumberGenerator.GetBytes(12);
+                    byte[] aad = RandomNumberGenerator.GetBytes(length + 3);
+                    byte[] plaintext = RandomNumberGenerator.GetBytes(length);
+                    byte[] expected = new byte[length];
+                    byte[] expectedTag = new byte[16];
+                    aes.Encrypt(iv, plaintext, expected, expectedTag, aad);
+
+                    var encrypting = CkmGcmMessageParams.ForEncrypt(iv, tagBytes: 16);
+                    byte[] ciphertext = session.MessageEncrypt(gcm, key, encrypting, aad, plaintext);
+                    byte[] tag = new byte[16];
+                    encrypting.CopyTagTo(tag);
+                    Assert.Equal(expected, ciphertext);
+                    Assert.Equal(expectedTag, tag);
+
+                    Assert.Equal(plaintext, session.MessageDecrypt(gcm, key, CkmGcmMessageParams.ForDecrypt(iv, tag), aad, ciphertext));
+                    tag[0] ^= 0x01;
+                    var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => session.MessageDecrypt(gcm, key, CkmGcmMessageParams.ForDecrypt(iv, tag), aad, ciphertext));
+                    Assert.True(refusal.ReturnValue is CKR.CKR_AEAD_DECRYPT_FAILED or CKR.CKR_ENCRYPTED_DATA_INVALID,
+                        $"C_DecryptMessage of a tampered tag returned {refusal.ReturnValue}.");
+                }
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
+    // The message-based signing functions (PKCS#11 v3.0 §5.14, §5.16): CKM_SHA256_HMAC advertises CKF_MESSAGE_SIGN and
+    // CKF_MESSAGE_VERIFY; one C_MessageSignInit signs two messages through C_SignMessage, each the runtime's HMAC, and
+    // one C_MessageVerifyInit verifies them through C_VerifyMessage and refuses a tampered one with
+    // CKR_SIGNATURE_INVALID. HMAC takes no per-message parameter (NULL, 0). For a backend that implements the message
+    // functions: FreeHSM from 2.10.0.
+    internal static void Assert_SignMessage_Hmac_MatchesBcl(IPkcs11Backend backend)
+    {
+        backend.RequireMechanism(CKM.CKM_SHA256_HMAC);
+        MechanismFlags flags = FlagsOf(backend, CKM.CKM_SHA256_HMAC);
+        Assert.True(flags.MessageSign && flags.MessageVerify, "CKM_SHA256_HMAC advertises no CKF_MESSAGE_SIGN and CKF_MESSAGE_VERIFY.");
+        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+        byte[][] messages = [Message, [.. Message.Reverse()]];
+
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            ObjectHandle key = TestKeys.CreateGenericSecretKey(session, rawKey);
+            try
+            {
+                var hmac = new Mechanism(CKM.CKM_SHA256_HMAC);
+                AssertOk(Init(lowLevel.C_MessageSignInit, sid, hmac, key), "C_MessageSignInit");
+                var macs = new List<byte[]>();
+                foreach (byte[] message in messages)
+                {
+                    byte[] mac = new byte[32];
+                    AssertOk(lowLevel.C_SignMessage(sid, IntPtr.Zero, (NativeCULong)0UL, message, mac, lengthOnly: false, out NativeCULong length), "C_SignMessage");
+                    Assert.Equal(32UL, (ulong)length);
+                    Assert.Equal(HMACSHA256.HashData(rawKey, message), mac);
+                    macs.Add(mac);
+                }
+                AssertOk(lowLevel.C_MessageSignFinal(sid), "C_MessageSignFinal");
+
+                AssertOk(Init(lowLevel.C_MessageVerifyInit, sid, hmac, key), "C_MessageVerifyInit");
+                for (int i = 0; i < messages.Length; i++)
+                    AssertOk(lowLevel.C_VerifyMessage(sid, IntPtr.Zero, (NativeCULong)0UL, messages[i], macs[i]), $"C_VerifyMessage of message {i + 1}");
+                byte[] tampered = [.. macs[0]];
+                tampered[0] ^= 0x01;
+                CKR rv = lowLevel.C_VerifyMessage(sid, IntPtr.Zero, (NativeCULong)0UL, messages[0], tampered);
+                Assert.True(rv == CKR.CKR_SIGNATURE_INVALID, $"C_VerifyMessage of a tampered MAC returned {rv}.");
+                AssertOk(lowLevel.C_MessageVerifyFinal(sid), "C_MessageVerifyFinal");
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
+    // Verification with the signature given first (PKCS#11 v3.2 §5.15.7 to §5.15.10) through the session's
+    // VerifySignature: an ECDSA P-256 signature the token made verifies over its data in one part
+    // (C_VerifySignature) and streamed (C_VerifySignatureUpdate, C_VerifySignatureFinal), and over other data does
+    // not. For a backend that implements the v3.2 functions: FreeHSM from 2.10.0.
+    internal static void Assert_VerifySignature_TakesTheSignatureFirst(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_EC_KEY_PAIR_GEN, CKM.CKM_ECDSA_SHA256);
+        WithSession(backend, (_, _, session) =>
+        {
+            (ObjectHandle publicKey, ObjectHandle privateKey) = TestKeys.GenerateEcP256KeyPair(session);
+            try
+            {
+                var ecdsa = new Mechanism(CKM.CKM_ECDSA_SHA256);
+                byte[] signature = session.Sign(ecdsa, privateKey, Message);
+                byte[] other = [.. Message];
+                other[^1] ^= 0x01;
+
+                Assert.True(session.VerifySignature(ecdsa, publicKey, signature, Message), "C_VerifySignature refused the token's own signature.");
+                using (var stream = new MemoryStream(Message))
+                    Assert.True(session.VerifySignature(ecdsa, publicKey, signature, stream, bufferLength: 7),
+                        "C_VerifySignatureFinal refused the token's own signature, streamed.");
+                Assert.False(session.VerifySignature(ecdsa, publicKey, signature, other), "C_VerifySignature took the signature over other data.");
+                using (var stream = new MemoryStream(other))
+                    Assert.False(session.VerifySignature(ecdsa, publicKey, signature, stream, bufferLength: 7),
+                        "C_VerifySignatureFinal took the signature over other data, streamed.");
+            }
+            finally
+            {
+                session.DestroyObject(privateKey);
+                session.DestroyObject(publicKey);
+            }
+        });
+    }
 }

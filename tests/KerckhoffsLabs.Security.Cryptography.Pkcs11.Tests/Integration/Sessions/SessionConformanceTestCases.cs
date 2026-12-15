@@ -882,6 +882,86 @@ internal static class SessionConformanceTestCases
         Assert.Empty(session.FindAllObjects([attrLabel]));
     }
 
+    // "A R/W Public Session has read/write access to all public objects" (PKCS#11 v3.2 §5.6), token objects among
+    // them: with nobody logged in, it makes a public token data object and a public AES token key that is not
+    // sensitive, which another session not logged in finds and reads, and which are still the same objects once
+    // the user logs in: found by label, the data object's value and the key's encryption as made. The user destroys
+    // them. FreeHSM made public token objects without a login from 2.10.0 (afchine1337/freehsm#45, the second part):
+    // it keeps them in the token file's public section until the next login takes them into its store.
+    internal static void Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(IPkcs11Backend backend)
+    {
+        if (!backend.RequiresUserLogin || !backend.SupportsTokenObjects)
+            Assert.Skip("The backend has no login, or no token objects.");
+        backend.RequireMechanism(CKM.CKM_AES_CBC_PAD);
+        byte[] dataValue = RandomNumberGenerator.GetBytes(8);
+        byte[] keyValue = RandomNumberGenerator.GetBytes(32);
+        byte[] iv = RandomNumberGenerator.GetBytes(16);
+        byte[] plaintext = RandomNumberGenerator.GetBytes(40);
+        byte[] expected;
+        using (var aes = Aes.Create())
+        {
+            aes.Key = keyValue;
+            expected = aes.EncryptCbc(plaintext, iv, PaddingMode.PKCS7);
+        }
+#pragma warning disable KLPKCS11009 // CBC is the case's tool, under an AllowInsecure lease
+        var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
+#pragma warning restore KLPKCS11009
+
+        string label = $"kl-public-token-{Guid.NewGuid():N}";
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, true);
+        using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, false);
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        using var dataClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
+        using var attrDataValue = new ObjectAttribute(CKA.CKA_VALUE, dataValue);
+        using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+        using var attrKeyValue = new ObjectAttribute(CKA.CKA_VALUE, keyValue);
+        using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        LogOutTheToken(lowLevel, backend.SlotId);
+        try
+        {
+            using (var maker = Slot(backend).OpenSessionCore())
+            {
+                maker.CreateObject([dataClass, attrToken, attrPrivate, attrLabel, attrDataValue]);
+                using var insecure = maker.UsePolicy(CryptoPolicy.AllowInsecure); // a key that is not sensitive
+                maker.CreateObject([keyClass, keyType, attrToken, attrPrivate, attrLabel, attrKeyValue, attrSensitive, attrEncrypt]);
+            }
+
+            using (var anonymous = Slot(backend).OpenSessionCore())
+                AssertTheObjects(anonymous, "Another session not logged in");
+
+            using var user = TestKeys.OpenLoggedInSession(backend);
+            try { AssertTheObjects(user, "After the user's login, a session"); }
+            finally { TestKeys.LogoutIfRequired(backend, user); }
+        }
+        finally
+        {
+            using var user = TestKeys.OpenLoggedInSession(backend);
+            foreach (ObjectHandle handle in user.FindAllObjects([attrLabel]))
+                user.DestroyObject(handle);
+            TestKeys.LogoutIfRequired(backend, user);
+        }
+
+        void AssertTheObjects(Pkcs11SessionCore session, string who)
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // CBC-PAD
+            using var attrData = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
+            using var attrKey = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            ObjectHandle data = Assert.Single(session.FindAllObjects([attrData, attrLabel]));
+            ObjectHandle key = Assert.Single(session.FindAllObjects([attrKey, attrLabel]));
+            using (var read = session.GetAttributeValue(data, [CKA.CKA_VALUE, CKA.CKA_TOKEN, CKA.CKA_PRIVATE]))
+            {
+                Assert.True(read[0].GetValueAsByteArray().AsSpan().SequenceEqual(dataValue), $"{who} reads another value from the data object.");
+                Assert.True(read[1].GetValueAsBool(), $"{who} finds a data object that is not a token object.");
+                Assert.False(read[2].GetValueAsBool(), $"{who} finds a private data object.");
+            }
+            Assert.True(session.Encrypt(cbcPad, key, plaintext).AsSpan().SequenceEqual(expected), $"{who} encrypts under the key to another ciphertext.");
+        }
+    }
+
     // The SO reaches none of the user's private objects: a search finds none, and every handle the SO cannot see
     // answers C_GetAttributeValue, C_WrapKey (under an RSA public key the SO imported with CKA_WRAP), C_DeriveKey
     // (HKDF, the handle as the base key), C_CopyObject and C_DestroyObject exactly as a handle that does not exist

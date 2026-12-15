@@ -183,4 +183,13 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void EcPublicKey_IsFoundByItsParamsAndByItsPoint() => ObjectConformanceTestCases.Assert_EcPublicKey_IsFoundByItsParamsAndByItsPoint(_backend);
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void CopyObject_KeepsTheUsage() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheUsage(_backend);
+
+    // SoftHSM2 refuses a wrong CKA_CHECK_VALUE with CKR_ATTRIBUTE_VALUE_INVALID and keeps the object it made. No
+    // DsaDomainParameters_AreMadeAndGenerated: SoftHSM2 hands CKM_DSA_PARAMETER_GEN's template, CKA_PRIME_BITS with
+    // it, on to its own C_CreateObject, which refuses that attribute (CKR_ATTRIBUTE_TYPE_INVALID).
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void CheckValue_IdentifiesTheValue() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend, leavesAnObjectBehind: true);
 }

@@ -132,6 +132,65 @@ internal static class AlgorithmConformanceTestCases
         return read[0].GetValueAsByteArray();
     }
 
+    // === DSA ===================================================================
+
+    // CKM_DSA signs a digest of 20, 28, 32, 48 or 64 bytes, the lengths PKCS#11 v3.2 gives its input (Table 59), and
+    // refuses another with CKR_DATA_LEN_RANGE in C_Sign and in C_Verify rather than cut it to the subprime, which
+    // would sign or verify something other than what was asked. A key pair over the 2048/256 parameters of
+    // DSAPkcs11TestCases; the 32-byte digest's signature verifies on the token. Through the raw C_Sign and C_Verify,
+    // so the answers are the module's. FreeHSM signed a digest of any length before 2.10.0.
+    internal static void Assert_Dsa_DigestOfAnotherLength_IsDataLenRange(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_DSA_KEY_PAIR_GEN, CKM.CKM_DSA);
+        byte[] digest = SHA256.HashData(Message);
+        byte[] odd = [.. digest, 0x5A]; // 33 bytes
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // DSA is not approved
+            using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+            using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+            using var prime = new ObjectAttribute(CKA.CKA_PRIME, DSAPkcs11TestCases.P);
+            using var subprime = new ObjectAttribute(CKA.CKA_SUBPRIME, DSAPkcs11TestCases.Q);
+            using var generator = new ObjectAttribute(CKA.CKA_BASE, DSAPkcs11TestCases.G);
+            session.GenerateKeyPair(new Mechanism(CKM.CKM_DSA_KEY_PAIR_GEN), [token, verify, prime, subprime, generator], [token, sign],
+                out ObjectHandle publicKey, out ObjectHandle privateKey);
+            try
+            {
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                using var scope = new MechanismParameterScope();
+                CK_MECHANISM dsa = new Mechanism(CKM.CKM_DSA).Marshal(scope, out _);
+                byte[] signature = new byte[64];
+
+                CKR rv = lowLevel.C_SignInit(sid, in dsa, (NativeCULong)privateKey.ObjectId);
+                Assert.True(rv == CKR.CKR_OK, $"C_SignInit(CKM_DSA) returned {rv}.");
+                rv = lowLevel.C_Sign(sid, digest, signature, lengthOnly: false, out NativeCULong length);
+                Assert.True(rv == CKR.CKR_OK && (ulong)length == 64, $"C_Sign(CKM_DSA) of a 32-byte digest returned {rv} ({(ulong)length} bytes).");
+
+                rv = lowLevel.C_VerifyInit(sid, in dsa, (NativeCULong)publicKey.ObjectId);
+                Assert.True(rv == CKR.CKR_OK, $"C_VerifyInit(CKM_DSA) returned {rv}.");
+                rv = lowLevel.C_Verify(sid, digest, signature);
+                Assert.True(rv == CKR.CKR_OK, $"C_Verify(CKM_DSA) of the 32-byte digest's signature returned {rv}.");
+
+                rv = lowLevel.C_SignInit(sid, in dsa, (NativeCULong)privateKey.ObjectId);
+                Assert.True(rv == CKR.CKR_OK, $"C_SignInit(CKM_DSA) returned {rv}.");
+                rv = lowLevel.C_Sign(sid, odd, signature, lengthOnly: false, out _);
+                Assert.True(rv == CKR.CKR_DATA_LEN_RANGE, $"C_Sign(CKM_DSA) of a 33-byte digest returned {rv}.");
+
+                rv = lowLevel.C_VerifyInit(sid, in dsa, (NativeCULong)publicKey.ObjectId);
+                Assert.True(rv == CKR.CKR_OK, $"C_VerifyInit(CKM_DSA) returned {rv}.");
+                rv = lowLevel.C_Verify(sid, odd, signature);
+                Assert.True(rv == CKR.CKR_DATA_LEN_RANGE, $"C_Verify(CKM_DSA) of a 33-byte digest returned {rv}.");
+            }
+            finally
+            {
+                session.DestroyObject(privateKey);
+                session.DestroyObject(publicKey);
+            }
+        });
+    }
+
     // === RSA-PSS ================================================================
 
     private static readonly (int Salt, CKG Mgf)[] PssSaltsAndMasks =

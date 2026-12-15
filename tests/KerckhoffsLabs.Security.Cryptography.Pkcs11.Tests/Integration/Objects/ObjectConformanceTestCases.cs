@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
@@ -9,6 +10,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
@@ -346,6 +348,87 @@ internal static class ObjectConformanceTestCases
                 session.DestroyObject(original);
             }
         });
+    }
+
+    // The seven usage attributes of a key (PKCS#11 v3.2 §4.8, Table 26).
+    private static readonly CKA[] UsageAttributes =
+        [CKA.CKA_ENCRYPT, CKA.CKA_DECRYPT, CKA.CKA_SIGN, CKA.CKA_VERIFY, CKA.CKA_WRAP, CKA.CKA_UNWRAP, CKA.CKA_DERIVE];
+
+    // A copy keeps the original's usage attributes (§5.7.2: only the attributes its template names change) and is
+    // held to them: an AES key made to encrypt and nothing else reads back the same seven attributes in its copy,
+    // the copy encrypts as the original does, and C_DecryptInit refuses the copy as it refuses the original, with
+    // CKR_KEY_FUNCTION_NOT_PERMITTED (§5.1.6). Through the raw C_DecryptInit, so the refusal is the module's. FreeHSM
+    // 1.5.0 to 2.9.0 made the copy without the usage it records, so the copy read back its class's defaults and
+    // decrypted, signed, wrapped, unwrapped and derived whatever its source was made to refuse (GHSA-6934-3j67-mvh3).
+    // A module that lets the original decrypt skips the copy's refusal, which would then show nothing.
+    internal static void Assert_CopyObject_KeepsTheUsage(IPkcs11Backend backend)
+    {
+#pragma warning disable KLPKCS11009 // CBC-PAD is the case's tool, under an AllowInsecure lease
+        backend.RequireMechanisms(CKM.CKM_AES_KEY_GEN, CKM.CKM_AES_CBC_PAD);
+        byte[] iv = RandomNumberGenerator.GetBytes(16);
+        byte[] plaintext = RandomNumberGenerator.GetBytes(40);
+        var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
+#pragma warning restore KLPKCS11009
+
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // CBC-PAD; the usage is the token's to enforce
+            ObjectHandle original;
+            using (var encrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true))
+            using (var decrypt = new ObjectAttribute(CKA.CKA_DECRYPT, false))
+            using (var sign = new ObjectAttribute(CKA.CKA_SIGN, false))
+            using (var verify = new ObjectAttribute(CKA.CKA_VERIFY, false))
+            using (var wrap = new ObjectAttribute(CKA.CKA_WRAP, false))
+            using (var unwrap = new ObjectAttribute(CKA.CKA_UNWRAP, false))
+            using (var derive = new ObjectAttribute(CKA.CKA_DERIVE, false))
+            {
+                // The seven UsageAttributes, encrypt only.
+                original = GenerateAesKey(session, [encrypt, decrypt, sign, verify, wrap, unwrap, derive]);
+            }
+
+            ObjectHandle? copy = null;
+            try
+            {
+                using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM2 refuses an empty template
+                ObjectHandle copied = session.CopyObject(original, [copyLabel]);
+                copy = copied;
+                using (var expected = session.GetAttributeValue(original, UsageAttributes))
+                using (var read = session.GetAttributeValue(copied, UsageAttributes))
+                {
+                    for (int i = 0; i < UsageAttributes.Length; i++)
+                    {
+                        Assert.True(expected[i].GetValueAsBool() == (UsageAttributes[i] == CKA.CKA_ENCRYPT),
+                            $"The original reads back {UsageAttributes[i]} = {expected[i].GetValueAsBool()}.");
+                        Assert.True(read[i].GetValueAsBool() == expected[i].GetValueAsBool(),
+                            $"The copy reads back {UsageAttributes[i]} = {read[i].GetValueAsBool()}; the original, {expected[i].GetValueAsBool()}.");
+                    }
+                }
+
+                Assert.Equal(session.Encrypt(cbcPad, original, plaintext), session.Encrypt(cbcPad, copied, plaintext));
+
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                if (DecryptInit(lowLevel, sid, cbcPad, original) is not CKR.CKR_KEY_FUNCTION_NOT_PERMITTED and var byOriginal)
+                    Assert.Skip($"The module answers C_DecryptInit under the original, made CKA_DECRYPT = FALSE, with {byOriginal}.");
+                CKR byCopy = DecryptInit(lowLevel, sid, cbcPad, copied);
+                Assert.True(byCopy == CKR.CKR_KEY_FUNCTION_NOT_PERMITTED,
+                    $"C_DecryptInit under the copy of a key made CKA_DECRYPT = FALSE returned {byCopy}.");
+            }
+            finally
+            {
+                if (copy is { } handle)
+                    session.DestroyObject(handle);
+                session.DestroyObject(original);
+            }
+        });
+    }
+
+    // C_DecryptInit through the raw dispatch. An operation it starts is left to the session, which the case closes.
+    private static CKR DecryptInit(LowLevelPkcs11Library lowLevel, NativeCULong sid, Mechanism mechanism, ObjectHandle key)
+    {
+        using var scope = new MechanismParameterScope();
+        CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+        return lowLevel.C_DecryptInit(sid, in mech, (NativeCULong)key.ObjectId);
     }
 
     // The copy's encryption under the mechanism its list names; a refusal means the list was lost.
@@ -1997,4 +2080,156 @@ internal static class ObjectConformanceTestCases
             }
         });
     }
+
+    // === CKA_CHECK_VALUE =======================================================
+
+    // CKA_CHECK_VALUE identifies a key or a certificate without giving its value (PKCS#11 v3.2 §4.6.2, §4.10): the
+    // first three bytes of the ECB encryption of a zero block under an AES key, of the SHA-1 of a generic secret's
+    // CKA_VALUE, and of the SHA-1 of an X.509 certificate's CKA_VALUE. The module computes it, and gives it for a
+    // sensitive key too. A template that gives the right one is taken; one that gives another is refused with
+    // CKR_ATTRIBUTE_VALUE_INVALID and makes nothing; leavesAnObjectBehind records a backend whose refusal still
+    // makes the object. The generic secret is 32 bytes: three bytes of the SHA-1 of a short one would tell too much
+    // of it, and FreeHSM gives none under 16. FreeHSM gives the attribute from 2.10.0.
+    internal static void Assert_CheckValue_IdentifiesTheValue(IPkcs11Backend backend, bool leavesAnObjectBehind = false)
+    {
+        byte[] aesValue = RandomNumberGenerator.GetBytes(32);
+        byte[] secretValue = RandomNumberGenerator.GetBytes(32);
+        byte[] aesCheck;
+        using (var aes = Aes.Create())
+        {
+            aes.Key = aesValue;
+            aesCheck = aes.EncryptEcb(new byte[16], PaddingMode.None)[..3];
+        }
+        byte[] secretCheck = SHA1.HashData(secretValue)[..3];
+        using var rsa = RSA.Create(2048);
+        using X509Certificate2 certificate = new CertificateRequest("CN=kl check value", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        byte[] der = certificate.RawData;
+        byte[] certificateCheck = SHA1.HashData(der)[..3];
+
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // keys imported with their value
+            string label = $"kl-check-value-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrSecret = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrAes = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+            using var attrGeneric = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+            using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+            using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+            using var attrSign = new ObjectAttribute(CKA.CKA_SIGN, true);
+            using var attrAesValue = new ObjectAttribute(CKA.CKA_VALUE, aesValue);
+            using var attrSecretValue = new ObjectAttribute(CKA.CKA_VALUE, secretValue);
+            using var attrCertificate = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE);
+            using var attrX509 = new ObjectAttribute(CKA.CKA_CERTIFICATE_TYPE, (ulong)CKC.CKC_X_509);
+            using var attrSubject = new ObjectAttribute(CKA.CKA_SUBJECT, certificate.SubjectName.RawData);
+            using var attrDer = new ObjectAttribute(CKA.CKA_VALUE, der);
+            using var attrRightCheck = new ObjectAttribute(CKA.CKA_CHECK_VALUE, aesCheck);
+            byte[] wrong = [.. aesCheck];
+            wrong[0] ^= 0x01;
+            using var attrWrongCheck = new ObjectAttribute(CKA.CKA_CHECK_VALUE, wrong);
+            List<ObjectAttribute> aesKey = [attrSecret, attrAes, attrToken, attrLabel, attrSensitive, attrEncrypt, attrAesValue];
+
+            var made = new List<ObjectHandle>();
+            try
+            {
+                made.Add(session.CreateObject(aesKey));
+                made.Add(session.CreateObject([attrSecret, attrGeneric, attrToken, attrLabel, attrSensitive, attrSign, attrSecretValue]));
+                made.Add(session.CreateObject([attrCertificate, attrX509, attrToken, attrLabel, attrSubject, attrDer]));
+                (string What, byte[] Expected)[] cases = [("AES key", aesCheck), ("generic secret", secretCheck), ("X.509 certificate", certificateCheck)];
+                for (int i = 0; i < cases.Length; i++)
+                {
+                    using var read = session.GetAttributeValue(made[i], [CKA.CKA_CHECK_VALUE]);
+                    Assert.False(read[0].CannotBeRead, $"The {cases[i].What} gives no CKA_CHECK_VALUE.");
+                    Assert.True(read[0].GetValueAsByteArray().AsSpan().SequenceEqual(cases[i].Expected),
+                        $"The {cases[i].What}'s CKA_CHECK_VALUE is {Convert.ToHexString(read[0].GetValueAsByteArray())}; it is {Convert.ToHexString(cases[i].Expected)}.");
+                }
+
+                made.Add(session.CreateObject([.. aesKey, attrRightCheck]));
+                var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => made.Add(session.CreateObject([.. aesKey, attrWrongCheck])));
+                Assert.Equal(CKR.CKR_ATTRIBUTE_VALUE_INVALID, refusal.ReturnValue);
+                Assert.Equal(made.Count + (leavesAnObjectBehind ? 1 : 0), session.FindAllObjects([attrLabel]).Count);
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in session.FindAllObjects([attrLabel]))
+                    session.DestroyObject(handle);
+            }
+        });
+    }
+
+    // === Domain parameters =====================================================
+
+    // CKO_DOMAIN_PARAMETERS (PKCS#11 v3.2 §4.12): DSA domain parameters made with C_CreateObject are found by class
+    // and read back as given; CKM_DSA_PARAMETER_GEN makes 2048-bit ones from CKA_PRIME_BITS, and a DSA key pair
+    // generated over the parameters it made signs a SHA-256 digest under CKM_DSA that the runtime verifies under the
+    // public key. FreeHSM has domain parameter objects and their generation from 2.10.0.
+#pragma warning disable KLPKCS11009 // DSA is the case's subject, under an AllowInsecure lease
+    internal static void Assert_DsaDomainParameters_AreMadeAndGenerated(IPkcs11Backend backend)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsWindows(), "The runtime's DSA cannot check a 2048-bit signature here.");
+        backend.RequireMechanisms(CKM.CKM_DSA_PARAMETER_GEN, CKM.CKM_DSA_KEY_PAIR_GEN, CKM.CKM_DSA);
+        byte[] digest = SHA256.HashData("domain parameters"u8);
+
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // DSA is not approved
+            string label = $"kl-domain-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrDomain = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DOMAIN_PARAMETERS);
+            using var attrDsa = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_DSA);
+            using var attrPrime = new ObjectAttribute(CKA.CKA_PRIME, DSAPkcs11TestCases.P);
+            using var attrSubprime = new ObjectAttribute(CKA.CKA_SUBPRIME, DSAPkcs11TestCases.Q);
+            using var attrBase = new ObjectAttribute(CKA.CKA_BASE, DSAPkcs11TestCases.G);
+            using var attrPrimeBits = new ObjectAttribute(CKA.CKA_PRIME_BITS, 2048UL);
+
+            var made = new List<ObjectHandle>();
+            try
+            {
+                ObjectHandle created = session.CreateObject([attrDomain, attrDsa, attrToken, attrLabel, attrPrime, attrSubprime, attrBase]);
+                made.Add(created);
+                using (var attrClassOnly = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DOMAIN_PARAMETERS))
+                    Assert.Single(session.FindAllObjects([attrClassOnly, attrLabel]));
+                using (var read = session.GetAttributeValue(created, [CKA.CKA_PRIME, CKA.CKA_SUBPRIME, CKA.CKA_BASE]))
+                {
+                    Assert.Equal(DSAPkcs11TestCases.P, read[0].GetValueAsByteArray());
+                    Assert.Equal(DSAPkcs11TestCases.Q, read[1].GetValueAsByteArray());
+                    Assert.Equal(DSAPkcs11TestCases.G, read[2].GetValueAsByteArray());
+                }
+
+                ObjectHandle generated = session.GenerateKey(new Mechanism(CKM.CKM_DSA_PARAMETER_GEN), [attrDomain, attrDsa, attrToken, attrLabel, attrPrimeBits]);
+                made.Add(generated);
+                byte[] p, q, g;
+                using (var read = session.GetAttributeValue(generated, [CKA.CKA_PRIME, CKA.CKA_SUBPRIME, CKA.CKA_BASE]))
+                    (p, q, g) = (read[0].GetValueAsByteArray(), read[1].GetValueAsByteArray(), read[2].GetValueAsByteArray());
+                Assert.Equal(256, p.Length);
+                Assert.True(q.Length is 28 or 32, $"The generated subprime is {q.Length} bytes.");
+
+                using var attrGenPrime = new ObjectAttribute(CKA.CKA_PRIME, p);
+                using var attrGenSubprime = new ObjectAttribute(CKA.CKA_SUBPRIME, q);
+                using var attrGenBase = new ObjectAttribute(CKA.CKA_BASE, g);
+                using var attrVerify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+                using var attrSign = new ObjectAttribute(CKA.CKA_SIGN, true);
+                session.GenerateKeyPair(new Mechanism(CKM.CKM_DSA_KEY_PAIR_GEN),
+                    [attrToken, attrLabel, attrVerify, attrGenPrime, attrGenSubprime, attrGenBase],
+                    [attrToken, attrLabel, attrSign], out ObjectHandle publicKey, out ObjectHandle privateKey);
+                made.Add(publicKey);
+                made.Add(privateKey);
+                byte[] signature = session.Sign(new Mechanism(CKM.CKM_DSA), privateKey, digest);
+
+                using var dsa = DSA.Create();
+                dsa.ImportParameters(new DSAParameters { P = p, Q = q, G = g, Y = Read(session, publicKey, CKA.CKA_VALUE) });
+                Assert.True(dsa.VerifySignature(digest, signature, DSASignatureFormat.IeeeP1363FixedFieldConcatenation),
+                    "The signature of the key pair over the generated parameters does not verify under the runtime.");
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in made)
+                    session.DestroyObject(handle);
+            }
+        });
+    }
+#pragma warning restore KLPKCS11009
 }
