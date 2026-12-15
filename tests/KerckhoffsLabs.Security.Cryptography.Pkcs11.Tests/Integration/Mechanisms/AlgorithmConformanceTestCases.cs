@@ -1608,4 +1608,61 @@ internal static class AlgorithmConformanceTestCases
             finally { session.DestroyObject(mac); session.DestroyObject(aes); }
         });
     }
+
+    // A saved signing state belongs to its key: restored with another key as hAuthenticationKey, it is refused with
+    // CKR_KEY_CHANGED (PKCS#11 v3.2 §5.6.7, and §5.1.6: "the key supplied ... is not the same key that was being used
+    // in the original saved session"); restored with its own key, it ends the signature it saved, and that signature
+    // verifies over both parts. An ECDSA-with-SHA-256 signature over P-256, saved after its first part, in the session
+    // that saved it. A module that does not save a signing state (CKR_STATE_UNSAVEABLE, or CKR_FUNCTION_NOT_SUPPORTED
+    // without C_GetOperationState) skips. continuesARestoredSignature false records a module that takes the restore but
+    // then fails the signature it restored: only the refusal and the restore are asserted.
+    internal static void Assert_SignState_RestoredWithAnotherKey_IsKeyChanged(IPkcs11Backend backend, bool continuesARestoredSignature = true)
+    {
+        backend.RequireMechanisms(CKM.CKM_ECDSA_SHA256, CKM.CKM_EC_KEY_PAIR_GEN);
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        WithSession(backend, session =>
+        {
+            var sid = (NativeCULong)session.SessionId;
+            var (pub, priv) = TestKeys.GenerateEcP256KeyPair(session);
+            var (otherPub, otherPriv) = TestKeys.GenerateEcP256KeyPair(session);
+            byte[] signature = new byte[256];
+            try
+            {
+                using var scope = new MechanismParameterScope();
+                CK_MECHANISM mech = new Mechanism(CKM.CKM_ECDSA_SHA256).Marshal(scope, out _);
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_SignInit(sid, in mech, (NativeCULong)priv.ObjectId));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_SignUpdate(sid, Message.AsSpan(0, 10)));
+                CKR rv = lowLevel.C_GetOperationState(sid, default, lengthOnly: true, out NativeCULong length);
+                if (rv is CKR.CKR_FUNCTION_NOT_SUPPORTED or CKR.CKR_STATE_UNSAVEABLE)
+                {
+                    _ = lowLevel.C_SignFinal(sid, signature, lengthOnly: false, out _); // ends the operation
+                    Assert.Skip($"The module does not save a signing state ({rv}).");
+                }
+                Assert.Equal(CKR.CKR_OK, rv);
+                byte[] state = new byte[(int)(ulong)length];
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_GetOperationState(sid, state, lengthOnly: false, out length));
+                state = state[..(int)(ulong)length];
+
+                CKR other = lowLevel.C_SetOperationState(sid, state, default, (NativeCULong)otherPriv.ObjectId);
+                Assert.True(other == CKR.CKR_KEY_CHANGED,
+                    $"C_SetOperationState of a signing state with another signing key returned {other}.");
+
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_SetOperationState(sid, state, default, (NativeCULong)priv.ObjectId));
+                if (!continuesARestoredSignature)
+                {
+                    _ = lowLevel.C_SignFinal(sid, signature, lengthOnly: false, out _); // ends the operation, if anything is left of it
+                    return;
+                }
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_SignUpdate(sid, Message.AsSpan(10)));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_SignFinal(sid, signature, lengthOnly: false, out NativeCULong signatureLength));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_VerifyInit(sid, in mech, (NativeCULong)pub.ObjectId));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Verify(sid, Message, signature.AsSpan(0, (int)(ulong)signatureLength)));
+            }
+            finally
+            {
+                foreach (ObjectHandle key in new[] { otherPriv, otherPub, priv, pub })
+                    session.DestroyObject(key);
+            }
+        });
+    }
 }

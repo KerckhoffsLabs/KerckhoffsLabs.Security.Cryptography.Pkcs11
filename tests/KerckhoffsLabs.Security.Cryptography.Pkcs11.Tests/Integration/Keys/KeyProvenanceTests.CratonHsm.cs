@@ -8,27 +8,27 @@ public sealed class KeyProvenanceTests_CratonHsm(CratonHsmBackendFixture backend
 {
     private readonly CratonHsmBackendFixture _backend = backend;
 
-    // Craton HSM keeps no CKA_LOCAL; see CratonHsmBackendFixture.SupportsLocalAttribute.
-    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.LocalAttributeAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.LocalAttributeAvailable))]
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void GeneratedSecretKey_IsLocal() => KeyProvenanceTestCases.Assert_GeneratedSecretKey_IsLocal(_backend);
 
-    // Craton HSM keeps no CKA_LOCAL; see CratonHsmBackendFixture.SupportsLocalAttribute.
-    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.LocalAttributeAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.LocalAttributeAvailable))]
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void GeneratedKeyPair_IsLocal() => KeyProvenanceTestCases.Assert_GeneratedKeyPair_IsLocal(_backend);
 
-    // Craton HSM keeps no CKA_LOCAL; see CratonHsmBackendFixture.SupportsLocalAttribute.
-    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.LocalAttributeAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.LocalAttributeAvailable))]
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void ImportedSecretKey_IsNotLocal() => KeyProvenanceTestCases.Assert_ImportedSecretKey_IsNotLocal(_backend);
 
-    // Craton HSM keeps no CKA_LOCAL; see CratonHsmBackendFixture.SupportsLocalAttribute.
-    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.LocalAttributeAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.LocalAttributeAvailable))]
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void CopyOfAKey_KeepsCkaLocal() => KeyProvenanceTestCases.Assert_CopyOfAKey_KeepsCkaLocal(_backend);
 
-    // Craton HSM keeps no CKA_LOCAL; see CratonHsmBackendFixture.SupportsLocalAttribute.
-    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.LocalAttributeAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.LocalAttributeAvailable))]
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void Pbkdf2Key_RecordsItsGeneration() => KeyProvenanceTestCases.Assert_Pbkdf2Key_RecordsItsGeneration(_backend);
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(KeyProvenanceTestCases.DerivationMechanisms), MemberType = typeof(KeyProvenanceTestCases))]
-    public void DerivedKey_TakesItsHistoryFromTheBase(string derivation) => KeyProvenanceTestCases.Assert_DerivedKey_TakesItsHistoryFromTheBase(_backend, derivation);
+    public void DerivedKey_TakesItsHistoryFromTheBase(string derivation)
+    {
+        if (!CratonHsmBackendFixture.CratonHsmGivesADerivedKeyItsBasesHistory)
+            Assert.Skip("Craton HSM reports a derived key's CKA_ALWAYS_SENSITIVE and CKA_NEVER_EXTRACTABLE FALSE whatever its base");
+        KeyProvenanceTestCases.Assert_DerivedKey_TakesItsHistoryFromTheBase(_backend, derivation);
+    }
 }

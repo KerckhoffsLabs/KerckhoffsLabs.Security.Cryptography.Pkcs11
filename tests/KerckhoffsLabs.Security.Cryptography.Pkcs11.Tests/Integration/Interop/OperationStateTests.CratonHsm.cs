@@ -29,16 +29,7 @@ public sealed class OperationStateTests_CratonHsm(CratonHsmBackendFixture backen
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.KeysOfTheWrongType), MemberType = typeof(OperationStateTestCases))]
-    public void KeyOfTheWrongType_IsRefused(string misuse)
-    {
-        if (misuse == "ECDH derive from an AES key" && !CratonHsmBackendFixture.CratonHsmChecksTheDeriveBaseKeyType)
-            Assert.Skip("Craton HSM derives an ECDH key from an AES key");
-        if (misuse is "ECDSA sign with an AES key" or "ECDSA verify with an AES key" or "AES-CBC encrypt with an EC public key"
-            or "RSA verify-recover with an AES key"
-            && !CratonHsmBackendFixture.CratonHsmChecksTheKeyTypeOfAnInit)
-            Assert.Skip("Craton HSM takes a key of the wrong type that has the usage (CratonHsmBackendFixture.CratonHsmChecksTheKeyTypeOfAnInit)");
-        OperationStateTestCases.Assert_KeyOfTheWrongType_IsRefused(_backend, misuse);
-    }
+    public void KeyOfTheWrongType_IsRefused(string misuse) => OperationStateTestCases.Assert_KeyOfTheWrongType_IsRefused(_backend, misuse);
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.UsesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
@@ -64,7 +55,12 @@ public sealed class OperationStateTests_CratonHsm(CratonHsmBackendFixture backen
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.NonKeyObjectsAsKeys), MemberType = typeof(OperationStateTestCases))]
-    public void NonKeyObject_IsRefusedAsAKey(string misuse) => OperationStateTestCases.Assert_NonKeyObject_IsRefusedAsAKey(_backend, misuse);
+    public void NonKeyObject_IsRefusedAsAKey(string misuse)
+    {
+        if ((misuse.StartsWith("C_WrapKey", StringComparison.Ordinal) || misuse.StartsWith("C_UnwrapKey", StringComparison.Ordinal)) && !CratonHsmBackendFixture.CratonHsmNamesTheWrappingKeyInARefusal)
+            Assert.Skip("Craton HSM refuses a wrapping key that is no key with CKR_KEY_TYPE_INCONSISTENT");
+        OperationStateTestCases.Assert_NonKeyObject_IsRefusedAsAKey(_backend, misuse);
+    }
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.OperationsWhoseKeyIsDestroyed), MemberType = typeof(OperationStateTestCases))]

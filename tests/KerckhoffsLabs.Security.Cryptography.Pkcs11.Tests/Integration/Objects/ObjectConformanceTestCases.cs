@@ -1359,6 +1359,41 @@ internal static class ObjectConformanceTestCases
         });
     }
 
+    public static TheoryData<string> TrustedByTheUser => ["C_CreateObject", "C_GenerateKey"];
+
+    // Only the SO can make a key CKA_TRUSTED (PKCS#11 v3.2 secret key attributes, Table 13 footnote 10: "Can only be
+    // set to CK_TRUE by the SO user"): a trusted key may wrap the keys marked CKA_WRAP_WITH_TRUSTED, so a user who
+    // could make one could take those keys out. The normal user's template with CKA_TRUSTED = TRUE is refused with CKR_ATTRIBUTE_READ_ONLY
+    // (§4.1.1 point 3: an attribute the caller may not set), and nothing is made. An AES key with CKA_WRAP, imported
+    // or generated.
+    internal static void Assert_TrustedKeyByTheUser_IsRefused(IPkcs11Backend backend, string call)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login, so no SO.");
+        bool generate = call == "C_GenerateKey";
+        if (generate)
+            backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
+        WithSession(backend, session =>
+        {
+            string label = $"kl-trusted-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var attrWrap = new ObjectAttribute(CKA.CKA_WRAP, true);
+            using var attrTrusted = new ObjectAttribute(CKA.CKA_TRUSTED, true);
+            var ex = Assert.ThrowsAny<Pkcs11Exception>(() =>
+            {
+                ObjectHandle made = generate
+                    ? GenerateAesKey(session, attrLabel, attrWrap, attrTrusted)
+                    : CreateSensitiveAesKey(session, attrLabel, attrWrap, attrTrusted);
+                session.DestroyObject(made);
+            });
+            List<ObjectHandle> left = session.FindAllObjects([attrLabel]);
+            foreach (ObjectHandle handle in left)
+                session.DestroyObject(handle);
+            Assert.True(ex.ReturnValue == CKR.CKR_ATTRIBUTE_READ_ONLY, $"{call} of a CKA_TRUSTED key by the user: refused with {ex.ReturnValue}, not CKR_ATTRIBUTE_READ_ONLY.");
+            Assert.Empty(left);
+        });
+    }
+
     private static ObjectHandle CreateSensitiveAesKey(Pkcs11SessionCore session, params ObjectAttribute[] extra)
     {
         using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);

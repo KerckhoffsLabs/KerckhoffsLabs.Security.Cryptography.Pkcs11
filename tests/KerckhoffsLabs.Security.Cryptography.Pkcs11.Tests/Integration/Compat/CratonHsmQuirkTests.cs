@@ -6,6 +6,8 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using Xunit.Sdk;
 
@@ -22,28 +24,6 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
     private readonly IPkcs11Backend _backend = backend;
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
-    public void LocalAttribute_QuirkStillPresent()
-    {
-        _backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
-        using var session = _backend.OpenSession();
-        using var template = ObjectTemplate.ForSecretKey(CKK.CKK_AES)
-            .Label($"quirk-local-{Guid.NewGuid():N}").ValueLen(32).Encrypt().OnToken(_backend.SupportsTokenObjects).Build();
-        using var key = session.GenerateKey(new Mechanism(CKM.CKM_AES_KEY_GEN), template);
-        try
-        {
-            using var attributes = key.GetAttributeValue(CKA.CKA_LOCAL);
-
-            Assert.True(attributes[0].CannotBeRead,
-                "Craton HSM now returns CKA_LOCAL: set CratonHsmBackendFixture.SupportsLocalAttribute to true and " +
-                "delete this test.");
-        }
-        finally
-        {
-            try { key.Destroy(); } catch (Pkcs11Exception) { /* best-effort cleanup */ }
-        }
-    }
-
-    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void PrivateObjectWithoutALogin_QuirkStillPresent()
     {
         Pkcs11Slot slot = _backend.Library.GetSlotList().First(s => (NativeCULong)s.SlotId.Value == _backend.SlotId);
@@ -55,7 +35,16 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, true);
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, $"quirk-private-{Guid.NewGuid():N}");
-        Exception? ex = Record.Exception(() => session.DestroyObject(session.CreateObject([attrClass, attrToken, attrPrivate, attrLabel])));
+        ObjectHandle? made = null;
+        Exception? ex = Record.Exception(() => made = session.CreateObject([attrClass, attrToken, attrPrivate, attrLabel]));
+        if (made is { } handle)
+        {
+            // Since 0.11.5 C_DestroyObject of a private object needs the user: log in to clean up.
+            using var pin = new SecurePin(_backend.UserPin.Span);
+            session.SendLogin(CKU.CKU_USER, pin.Pin);
+            try { session.DestroyObject(handle); }
+            finally { session.SendLogout(); }
+        }
 
         Assert.True(ex is null,
             "Craton HSM now refuses a private object with nobody logged in " +
@@ -117,24 +106,31 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
     }
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
-    public void SecretKeyValueSearch_QuirkStillPresent()
+    public void DerivedKeyHistory_QuirkStillPresent()
     {
-        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_SearchBySensitiveValue_AnswersAsRecorded(_backend, matchesTheSensitiveValue: false));
-        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("did not find a non-sensitive key", StringComparison.Ordinal),
-            "Craton HSM now finds a non-sensitive secret key by its CKA_VALUE: set " +
-            "CratonHsmBackendFixture.CratonHsmFindsASecretKeyByItsValue to true, record its answer for a sensitive key, and delete this test.");
+        Exception? failure = Record.Exception(() => KeyProvenanceTestCases.Assert_DerivedKey_TakesItsHistoryFromTheBase(_backend, "ECDH"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKA_ALWAYS_SENSITIVE is False", StringComparison.Ordinal),
+            $"An ECDH key from an always-sensitive base no longer reports CKA_ALWAYS_SENSITIVE FALSE ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmGivesADerivedKeyItsBasesHistory to true and delete this test.");
     }
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
-    [InlineData("ECDSA sign with an AES key")]
-    [InlineData("ECDSA verify with an AES key")]
-    [InlineData("AES-CBC encrypt with an EC public key")]
-    [InlineData("RSA verify-recover with an AES key")]
-    public void KeyTypeOfAnInit_QuirkStillPresent(string misuse)
+    [InlineData("C_WrapKey with a data object as the wrapping key")]
+    [InlineData("C_UnwrapKey with a certificate as the unwrapping key")]
+    public void WrappingKeyRefusal_QuirkStillPresent(string misuse)
     {
-        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_KeyOfTheWrongType_IsRefused(_backend, misuse));
-        Assert.True(failure is XunitException and not SkipException,
-            $"Craton HSM now refuses {misuse} when the key has the usage: set " +
-            "CratonHsmBackendFixture.CratonHsmChecksTheKeyTypeOfAnInit to true and delete this test.");
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_NonKeyObject_IsRefusedAsAKey(_backend, misuse));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_KEY_TYPE_INCONSISTENT", StringComparison.Ordinal),
+            $"{misuse} is no longer refused with CKR_KEY_TYPE_INCONSISTENT ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmNamesTheWrappingKeyInARefusal to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void RestoredSignature_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_SignState_RestoredWithAnotherKey_IsKeyChanged(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_GENERAL_ERROR", StringComparison.Ordinal),
+            $"A restored ECDSA signing state no longer fails its next C_SignUpdate with CKR_GENERAL_ERROR ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmContinuesARestoredSignature to true and delete this test.");
     }
 }
