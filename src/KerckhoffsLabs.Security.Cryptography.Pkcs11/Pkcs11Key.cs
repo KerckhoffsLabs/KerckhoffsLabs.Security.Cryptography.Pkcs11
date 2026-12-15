@@ -1197,7 +1197,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// is filled into <paramref name="messageParams"/>; read it back via the wrapper's
     /// <c>CopyTagTo</c> / <c>CopyMacTo</c> after this call.
     /// </summary>
-    /// <param name="mechanism">AEAD mechanism (mechanism parameter is empty in message mode).</param>
+    /// <param name="mechanism">AEAD mechanism. Without a parameter of its own, <c>C_MessageEncryptInit</c> receives <paramref name="messageParams"/> as its parameter.</param>
     /// <param name="messageParams">Per-message parameters (nonce + tag buffer).</param>
     /// <param name="associatedData">Optional AAD.</param>
     /// <param name="plaintext">Bytes to encrypt.</param>

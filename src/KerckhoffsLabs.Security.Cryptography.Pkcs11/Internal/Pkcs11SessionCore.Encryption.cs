@@ -226,7 +226,7 @@ internal sealed partial class Pkcs11SessionCore
     /// authentication tag is read back through the wrapper's <c>CopyTagTo</c> /
     /// <c>CopyMacTo</c> method after this call.
     /// </summary>
-    /// <param name="mechanism">AEAD mechanism (CKM_AES_GCM / CKM_AES_CCM / CKM_CHACHA20_POLY1305 / CKM_SALSA20_POLY1305).</param>
+    /// <param name="mechanism">AEAD mechanism (CKM_AES_GCM / CKM_AES_CCM / CKM_CHACHA20_POLY1305 / CKM_SALSA20_POLY1305). Without a parameter of its own, <c>C_MessageEncryptInit</c> receives <paramref name="messageParams"/> as its parameter.</param>
     /// <param name="keyHandle">Symmetric key handle.</param>
     /// <param name="messageParams">Per-message parameters (e.g. <see cref="CkmGcmMessageParams"/>).</param>
     /// <param name="associatedData">Optional Additional Authenticated Data.</param>
@@ -253,11 +253,15 @@ internal sealed partial class Pkcs11SessionCore
         // One scope for the whole operation: it owns the mechanism's parameter block and the
         // per-message block below, and outlives every native call that reads or writes them.
         using var scope = new SessionParameterScope(this);
-        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
+        // The per-message parameter stands in for a mechanism without its own (see MessageInitMechanism); it is
+        // marshalled again for the message, and what the Init leaves in this copy is not read back.
+        Mechanism init = MessageInitMechanism(mechanism, messageParams);
+        CK_MECHANISM ckMechanism = init.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
         CKR rv = _pkcs11Library.C_MessageEncryptInit(_sessionId, in ckMechanism, (NativeCULong)keyHandle.ObjectId);
         ThrowIfError(rv, OpMessageEncryptInit);
 
-        mechanism.AbsorbOutput(mechParams);
+        if (ReferenceEquals(init, mechanism))
+            mechanism.AbsorbOutput(mechParams);
 
         try
         {
@@ -739,7 +743,7 @@ internal sealed partial class Pkcs11SessionCore
     /// supplied through <paramref name="messageParams"/> (constructed via the matching
     /// <c>ForDecrypt</c> factory) and verified by the token.
     /// </summary>
-    /// <param name="mechanism">AEAD mechanism.</param>
+    /// <param name="mechanism">AEAD mechanism. Without a parameter of its own, <c>C_MessageDecryptInit</c> receives <paramref name="messageParams"/> as its parameter.</param>
     /// <param name="keyHandle">Symmetric key handle.</param>
     /// <param name="messageParams">Per-message parameters carrying the nonce and tag.</param>
     /// <param name="associatedData">Optional AAD that was bound at encrypt time.</param>
@@ -774,11 +778,15 @@ internal sealed partial class Pkcs11SessionCore
         // One scope for the whole operation: it owns the mechanism's parameter block and the
         // per-message block below, and outlives every native call that reads or writes them.
         using var scope = new SessionParameterScope(this);
-        CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
+        // The per-message parameter stands in for a mechanism without its own (see MessageInitMechanism); it is
+        // marshalled again for the message, and what the Init leaves in this copy is not read back.
+        Mechanism init = MessageInitMechanism(mechanism, messageParams);
+        CK_MECHANISM ckMechanism = init.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
         CKR rv = _pkcs11Library.C_MessageDecryptInit(_sessionId, in ckMechanism, (NativeCULong)keyHandle.ObjectId);
         ThrowIfError(rv, OpMessageDecryptInit);
 
-        mechanism.AbsorbOutput(mechParams);
+        if (ReferenceEquals(init, mechanism))
+            mechanism.AbsorbOutput(mechParams);
 
         try
         {
