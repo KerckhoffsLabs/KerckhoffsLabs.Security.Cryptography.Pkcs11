@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
@@ -51,7 +52,24 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <inheritdoc/>
     public NativeCULong? ScratchSlotId { get; }
 
+    // The last of the four slots, whose token nothing initializes but TokenAdministrationTestCases' first-C_InitToken
+    // case, once per fixture.
+    private const int FreshSlotNumber = 3;
+
+    /// <summary>A slot whose token was never initialized, for the case that initializes it the first time; null when
+    /// the module offers no such slot.</summary>
+    public NativeCULong? FreshSlotId { get; }
+
     private readonly string _stateDir = string.Empty;
+
+    // libfreehsm.so held loaded for the life of the test process, never freed. Unloading it runs its destructor,
+    // which frees the module's own OSSL_LIB_CTX (FreeHSM runs its OpenSSL calls in one from 2.9.0). A thread-pool
+    // thread that made a FreeHSM call keeps OpenSSL per-thread state for that context, and when the thread retires
+    // later in the run, after the fixture was disposed, OpenSSL's thread-exit handler reads the freed context
+    // (init_thread_destructor, rand_delete_thread_state, CRYPTO_THREAD_get_local) and the test host dies with
+    // SIGSEGV, as a whole-suite run did once the FreeHSM collection finished minutes before the others. With this
+    // handle the fixture's Dispose still finalizes the module, and the unload waits for the process to exit.
+    private static IntPtr s_keptLoaded;
 
     public static bool FreeHsmAvailable =>
         (Settings.FreeHsmLibraryPath is { } p && File.Exists(p)) ||
@@ -86,6 +104,13 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         // default provider instead. The boot integrity self-test and the known-answer tests still run.
         SetEnv("FHSM_INTEGRITY_ALLOW_UNSIGNED", "1");
 
+        if (Volatile.Read(ref s_keptLoaded) == IntPtr.Zero)
+        {
+            IntPtr kept = NativeLibrary.Load(LibraryPath);
+            if (Interlocked.CompareExchange(ref s_keptLoaded, kept, IntPtr.Zero) != IntPtr.Zero)
+                NativeLibrary.Free(kept);
+        }
+
         Library = Pkcs11Library.Load(LibraryPath);
         try
         {
@@ -108,6 +133,8 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
             SupportedMechanisms = new HashSet<CKM>(slot.GetMechanismList());
             if (Library.GetSlotList(tokenPresent: false).Any(s => s.SlotId.Value == ScratchSlotNumber))
                 ScratchSlotId = (NativeCULong)ScratchSlotNumber;
+            if (Library.GetSlotList(tokenPresent: false).Any(s => s.SlotId.Value == FreshSlotNumber))
+                FreshSlotId = (NativeCULong)FreshSlotNumber;
         }
         catch (Exception e) when (e is Pkcs11Exception or InvalidOperationException)
         {

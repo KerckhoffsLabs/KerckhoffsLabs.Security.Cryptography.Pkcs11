@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
@@ -94,6 +96,44 @@ internal static partial class MechanismCoverageTestCases
             ? aes.EncryptEcb(DerivationData, PaddingMode.None)
             : aes.EncryptCbc(DerivationData, Iv16, PaddingMode.None);
         AssertDerivesByEncryption(backend, CKK.CKK_AES, aesKey, mechanism, expected);
+    }
+
+    // "If the data is too short to make the requested key then the mechanism returns CKR_DATA_LEN_RANGE" (PKCS#11
+    // v3.2, the AES key derivation mechanisms): an AES-256 key asked of 16 bytes of data is refused with that code,
+    // and makes no key. Through the raw C_DeriveKey, so the answer is the module's. FreeHSM answered
+    // CKR_ATTRIBUTE_VALUE_INVALID before 2.10.0; SoftHSM2 answers CKR_FUNCTION_FAILED, so it has no wrapper.
+    internal static void Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(IPkcs11Backend backend, CKM mechanism)
+    {
+        backend.RequireMechanism(mechanism);
+        byte[] shortData = DerivationData[..16];
+        WithSession(backend, session =>
+        {
+            ObjectHandle baseKey = CreateSecret(session, CKK.CKK_AES, BaseSecret, CKA.CKA_DERIVE);
+            try
+            {
+                using var buffers = new NativeBuffers();
+                Mechanism derive = mechanism == CKM.CKM_AES_CBC_ENCRYPT_DATA
+                    ? CbcEncryptData(mechanism, buffers, shortData)
+                    : StringData(mechanism, buffers, shortData);
+                string label = $"kl-short-data-{Guid.NewGuid():N}";
+                using var template = new Template(
+                [
+                    new(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY), new(CKA.CKA_KEY_TYPE, CKK.CKK_AES), new(CKA.CKA_TOKEN, false),
+                    new(CKA.CKA_VALUE_LEN, 32UL), new(CKA.CKA_ENCRYPT, true), new(CKA.CKA_LABEL, label),
+                ]);
+                using var scope = new MechanismParameterScope();
+                CK_MECHANISM mech = derive.Marshal(scope, out _);
+                CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.CkAttribute)];
+                CKR rv = backend.Library.LowLevelLibrary!.C_DeriveKey((NativeCULong)session.SessionId, in mech,
+                    (NativeCULong)baseKey.ObjectId, attributes, out NativeCULong derived);
+                if (rv == CKR.CKR_OK)
+                    session.DestroyObject(new ObjectHandle((ulong)derived));
+                Assert.True(rv == CKR.CKR_DATA_LEN_RANGE, $"C_DeriveKey({mechanism}) of a 32-byte AES key from 16 bytes of data returned {rv}.");
+                using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+                Assert.Empty(session.FindAllObjects([attrLabel]));
+            }
+            finally { session.DestroyObject(baseKey); }
+        });
     }
 
     // RFC 3713 §A key and a 32-byte plaintext; the ciphertexts were computed with OpenSSL, whose Camellia gives the

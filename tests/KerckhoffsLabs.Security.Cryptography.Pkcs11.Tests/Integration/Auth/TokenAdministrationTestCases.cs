@@ -381,4 +381,51 @@ internal static class TokenAdministrationTestCases
         Assert.True(rv == CKR.CKR_OK, $"C_OpenSession returned {rv}.");
         return session;
     }
+
+    // === A slot's first C_InitToken ==================================================================================
+
+    /// <summary>
+    /// The first <c>C_InitToken</c> of a slot takes an SO PIN as short as the <c>ulMinPinLen</c> its
+    /// <c>C_GetTokenInfo</c> advertises (PKCS#11 v3.2 §3.2, CK_TOKEN_INFO): a slot whose token was never initialized
+    /// refuses an SO PIN a byte shorter with <c>CKR_PIN_LEN_RANGE</c> (§5.1.6), takes one of exactly that length, and
+    /// the SO then logs in with it. FreeHSM advertises 4 and, before 2.10.0, refused an SO PIN under 8 bytes at a
+    /// slot's first initialization with <c>CKR_PIN_INCORRECT</c>, though a re-initialization took 4.
+    /// </summary>
+    /// <param name="backend">The backend.</param>
+    /// <param name="freshSlot">A slot of the backend's whose token no case initializes and the fixture did not.</param>
+    internal static void Assert_FirstInitToken_TakesAnSoPinOfTheMinimumLength(IPkcs11Backend backend, NativeCULong? freshSlot)
+    {
+        if (freshSlot is null)
+            Assert.Skip("The fixture has no slot whose token was never initialized.");
+        NativeCULong id = freshSlot!.Value;
+        Pkcs11Slot slot = backend.Library.GetSlotList(tokenPresent: false).FirstOrDefault(s => (NativeCULong)s.SlotId.Value == id)
+            ?? throw new InvalidOperationException($"The slot {(ulong)id} is not in the slot list.");
+        TokenInfo token = slot.GetTokenInfo();
+        if (token.TokenFlags.TokenInitialized)
+            Assert.Skip($"The token of slot {(ulong)id} has been initialized: its first C_InitToken is past.");
+        ulong min = token.MinPinLen;
+        Assert.True(min is >= 1 and <= 64, $"The slot advertises ulMinPinLen {min}.");
+        byte[] soPin = [.. Enumerable.Range(0, (int)min).Select(i => (byte)('2' + i % 8))];
+        string label = NewLabel("first-init");
+
+        if (min >= 2)
+        {
+            using var shorter = new SecurePin(soPin.AsSpan(0, (int)min - 1));
+            var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => slot.InitTokenWithPin(shorter, label));
+            Assert.Equal(CKR.CKR_PIN_LEN_RANGE, refusal.ReturnValue);
+        }
+
+        using (var pin = new SecurePin(soPin))
+        {
+            try { slot.InitTokenWithPin(pin, label); }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Fail($"The slot's first C_InitToken with an SO PIN of ulMinPinLen ({min}) bytes returned {ex.ReturnValue}.");
+            }
+        }
+        Assert.True(slot.GetTokenInfo().TokenFlags.TokenInitialized, "The token is not initialized after its C_InitToken.");
+        using (var pin = new SecurePin(soPin))
+        using (Pkcs11Login so = slot.Login(TokenUser.SecurityOfficer, pin))
+            Assert.NotNull(so);
+    }
 }

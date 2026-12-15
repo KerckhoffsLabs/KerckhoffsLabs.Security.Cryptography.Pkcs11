@@ -25,4 +25,10 @@ public sealed class TokenAdministrationTests_FreeHsm(FreeHsmBackendFixture backe
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void ConcurrentSetPin_AtTheModule_Linearizes() =>
         TokenAdministrationTestCases.Assert_ConcurrentSetPin_AtTheModule_Linearizes(_backend);
+
+    // FreeHSM takes a 4-byte SO PIN at a slot's first C_InitToken from 2.10.0; it asked for 8 before
+    // (CKR_PIN_INCORRECT).
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void FirstInitToken_TakesAnSoPinOfTheMinimumLength() =>
+        TokenAdministrationTestCases.Assert_FirstInitToken_TakesAnSoPinOfTheMinimumLength(_backend, _backend.FreshSlotId);
 }
