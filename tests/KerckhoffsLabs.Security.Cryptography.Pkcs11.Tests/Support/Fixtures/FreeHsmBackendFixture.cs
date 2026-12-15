@@ -71,6 +71,17 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     // handle the fixture's Dispose still finalizes the module, and the unload waits for the process to exit.
     private static IntPtr s_keptLoaded;
 
+    /// <summary>Loads <paramref name="libraryPath"/> once more for the process and never frees that load (see
+    /// <see cref="s_keptLoaded"/>). The first fixture's call keeps it; a racing one frees its own extra load.</summary>
+    private static void KeepLoaded(string libraryPath)
+    {
+        if (Volatile.Read(ref s_keptLoaded) != IntPtr.Zero)
+            return;
+        IntPtr kept = NativeLibrary.Load(libraryPath);
+        if (Interlocked.CompareExchange(ref s_keptLoaded, kept, IntPtr.Zero) != IntPtr.Zero)
+            NativeLibrary.Free(kept);
+    }
+
     public static bool FreeHsmAvailable =>
         (Settings.FreeHsmLibraryPath is { } p && File.Exists(p)) ||
         BuiltLibraryPath() is not null;
@@ -104,12 +115,7 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         // default provider instead. The boot integrity self-test and the known-answer tests still run.
         SetEnv("FHSM_INTEGRITY_ALLOW_UNSIGNED", "1");
 
-        if (Volatile.Read(ref s_keptLoaded) == IntPtr.Zero)
-        {
-            IntPtr kept = NativeLibrary.Load(LibraryPath);
-            if (Interlocked.CompareExchange(ref s_keptLoaded, kept, IntPtr.Zero) != IntPtr.Zero)
-                NativeLibrary.Free(kept);
-        }
+        KeepLoaded(LibraryPath);
 
         Library = Pkcs11Library.Load(LibraryPath);
         try

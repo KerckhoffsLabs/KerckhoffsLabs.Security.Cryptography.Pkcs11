@@ -373,13 +373,17 @@ internal static class ObjectConformanceTestCases
         WithSession(backend, session =>
         {
             using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // CBC-PAD; the usage is the token's to enforce
-            ObjectAttribute[] encryptOnly = [.. UsageAttributes.Select(a => new ObjectAttribute(a, a == CKA.CKA_ENCRYPT))];
             ObjectHandle original;
-            try { original = GenerateAesKey(session, encryptOnly); }
-            finally
+            using (var encrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true))
+            using (var decrypt = new ObjectAttribute(CKA.CKA_DECRYPT, false))
+            using (var sign = new ObjectAttribute(CKA.CKA_SIGN, false))
+            using (var verify = new ObjectAttribute(CKA.CKA_VERIFY, false))
+            using (var wrap = new ObjectAttribute(CKA.CKA_WRAP, false))
+            using (var unwrap = new ObjectAttribute(CKA.CKA_UNWRAP, false))
+            using (var derive = new ObjectAttribute(CKA.CKA_DERIVE, false))
             {
-                foreach (ObjectAttribute attribute in encryptOnly)
-                    attribute.Dispose();
+                // The seven UsageAttributes, encrypt only.
+                original = GenerateAesKey(session, [encrypt, decrypt, sign, verify, wrap, unwrap, derive]);
             }
 
             ObjectHandle? copy = null;
