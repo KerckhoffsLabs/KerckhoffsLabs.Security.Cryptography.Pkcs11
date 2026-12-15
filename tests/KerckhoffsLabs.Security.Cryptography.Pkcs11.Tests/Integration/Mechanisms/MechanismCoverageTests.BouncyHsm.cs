@@ -138,4 +138,9 @@ public sealed class MechanismCoverageTests_BouncyHsm(BouncyHsmBackendFixture bac
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void RsaPkcs_EncapsulatesAPkcs1EncryptedSecret() => MechanismCoverageTestCases.Assert_RsaPkcs_EncapsulatesAPkcs1EncryptedSecret(_backend);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.ShortEncryptDataRefusalAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm refuses data shorter than the key with CKR_TEMPLATE_INCONSISTENT")]
+    [InlineData(CKM.CKM_AES_ECB_ENCRYPT_DATA)]
+    [InlineData(CKM.CKM_AES_CBC_ENCRYPT_DATA)]
+    public void AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(CKM mechanism) => MechanismCoverageTestCases.Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(_backend, mechanism);
 }

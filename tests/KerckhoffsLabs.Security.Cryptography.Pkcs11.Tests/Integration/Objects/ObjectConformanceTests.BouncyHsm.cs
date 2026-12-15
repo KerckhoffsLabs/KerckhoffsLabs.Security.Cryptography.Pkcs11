@@ -163,4 +163,17 @@ public sealed class ObjectConformanceTests_BouncyHsm(BouncyHsmBackendFixture bac
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void EcPublicKey_IsFoundByItsParamsAndByItsPoint() => ObjectConformanceTestCases.Assert_EcPublicKey_IsFoundByItsParamsAndByItsPoint(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void CopyObject_KeepsTheUsage() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheUsage(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.CheckValueAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm takes a CKA_CHECK_VALUE that does not match the key")]
+    public void CheckValue_IdentifiesTheValue() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void DsaDomainParameters_AreMadeAndGenerated() => ObjectConformanceTestCases.Assert_DsaDomainParameters_AreMadeAndGenerated(_backend);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.TrustedKeyRefusalAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm makes a CKA_TRUSTED key for the user")]
+    [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
+    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call);
 }

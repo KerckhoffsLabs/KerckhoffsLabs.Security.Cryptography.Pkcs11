@@ -101,7 +101,7 @@ internal static partial class MechanismCoverageTestCases
     // "If the data is too short to make the requested key then the mechanism returns CKR_DATA_LEN_RANGE" (PKCS#11
     // v3.2, the AES key derivation mechanisms): an AES-256 key asked of 16 bytes of data is refused with that code,
     // and makes no key. Through the raw C_DeriveKey, so the answer is the module's. FreeHSM answered
-    // CKR_ATTRIBUTE_VALUE_INVALID before 2.10.0; SoftHSM2 answers CKR_FUNCTION_FAILED, so it has no wrapper.
+    // CKR_ATTRIBUTE_VALUE_INVALID before 2.10.0; SoftHSM2, Kryoptic, NSS, wolfPKCS11 and BouncyHsm answer other codes, which their fixtures record.
     internal static void Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(IPkcs11Backend backend, CKM mechanism)
     {
         backend.RequireMechanism(mechanism);

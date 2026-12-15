@@ -201,6 +201,19 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     public const bool OpenCryptokiRefusesAnAesKeyGeneratedAsRsa = false;
 
     /// <summary>
+    /// False while <c>CKA_CHECK_VALUE</c> of an imported AES key reads back empty (<c>CKR_OK</c>, length 0): a secret key's
+    /// default is an empty byte array (<c>usr/lib/common/key.c</c>, <c>secret_key_set_default_attributes</c>), and
+    /// <c>secret_key_validate_attribute</c> takes one a <c>C_CreateObject</c> template gives without checking it (read in
+    /// the source; the case stops at the empty value). PKCS#11 v3.2 §4.10: the attribute is optional, "but if supported, regardless of how the key object is
+    /// created or derived, the value of the attribute is always supplied"; the AES key's is the first three bytes of the
+    /// ECB encryption of a zero block. OpenCryptokiQuirkTests.CheckValue_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiComputesTheCheckValue = false;
+
+    /// <summary>Gate for the CKA_CHECK_VALUE case: see <see cref="OpenCryptokiComputesTheCheckValue"/>.</summary>
+    public static bool CheckValueAvailable => OpenCryptokiAvailable && OpenCryptokiComputesTheCheckValue;
+
+    /// <summary>
     /// False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> with a <c>CKA_PUBLIC_EXPONENT</c> longer than a
     /// <c>CK_ULONG</c> (2^64 + 65537, nine bytes) answers <c>CKR_ATTRIBUTE_VALUE_INVALID</c>
     /// (<c>usr/lib/common/mech_openssl.c:188-191</c>). The value is a valid big integer (§4, Table 12), so §4.1.1 point 2

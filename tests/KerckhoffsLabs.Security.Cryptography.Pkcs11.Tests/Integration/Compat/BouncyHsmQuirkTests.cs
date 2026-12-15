@@ -14,7 +14,9 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -634,5 +636,44 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"(CKF_USER_PIN_INITIALIZED {(stillInitialized ? "still set" : "cleared")}, old user PIN " +
             $"{(oldPinLogsIn ? "still logs in" : "refused")}): set " +
             "BouncyHsmBackendFixture.BouncyHsmDisablesTheUserOnInitToken to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
+    public void TrustedKeyByTheUser_QuirkStillPresent(string call)
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"{call} of a CKA_TRUSTED key by the user is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmRefusesATrustedKeyFromTheUser to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void WrongCheckValue_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"An AES key's template with a wrong CKA_CHECK_VALUE is no longer taken ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksACheckValueInTheTemplate to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void PublicTokenObjectWithoutALogin_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend));
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_USER_NOT_LOGGED_IN },
+            $"A public token object with nobody logged in is no longer refused with CKR_USER_NOT_LOGGED_IN ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmMakesPublicTokenObjectsWithoutALogin to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData(CKM.CKM_AES_ECB_ENCRYPT_DATA)]
+    [InlineData(CKM.CKM_AES_CBC_ENCRYPT_DATA)]
+    public void ShortEncryptData_QuirkStillPresent(CKM mechanism)
+    {
+        Exception? failure = Record.Exception(() => MechanismCoverageTestCases.Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(_backend, mechanism));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_TEMPLATE_INCONSISTENT", StringComparison.Ordinal),
+            $"C_DeriveKey({mechanism}) of data shorter than the key no longer answers CKR_TEMPLATE_INCONSISTENT ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmRefusesShortEncryptDataAsDataLenRange to true and delete this test.");
     }
 }

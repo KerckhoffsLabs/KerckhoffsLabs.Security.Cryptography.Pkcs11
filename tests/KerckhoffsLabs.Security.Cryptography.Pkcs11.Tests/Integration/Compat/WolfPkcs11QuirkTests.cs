@@ -8,7 +8,11 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
 
@@ -472,5 +476,32 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
         Assert.True(rv == CKR.CKR_FUNCTION_FAILED,
             $"C_GenerateKey(CKM_GENERIC_SECRET_KEY_GEN) of 513 bytes (ulMaxKeySize 4096 bits) no longer answers CKR_FUNCTION_FAILED (got {rv}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11RefusesAGenericSecretLengthAsInvalid to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void CheckValueInTheTemplate_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend));
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_ATTRIBUTE_VALUE_INVALID },
+            $"A secret key's template with its right CKA_CHECK_VALUE is no longer refused ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11TakesACheckValueInTheTemplate to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void ShortEncryptData_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => MechanismCoverageTestCases.Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(_backend, CKM.CKM_AES_CBC_ENCRYPT_DATA));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_ATTRIBUTE_VALUE_INVALID", StringComparison.Ordinal),
+            $"C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA) of data shorter than the key no longer answers CKR_ATTRIBUTE_VALUE_INVALID ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesShortEncryptDataAsDataLenRange to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void PublicKeyMadeWithoutALogin_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("The collection was empty", StringComparison.Ordinal),
+            $"The user's session no longer loses a public key made with nobody logged in ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11KeepsPublicKeysMadeWithoutALogin to true and delete this test.");
     }
 }

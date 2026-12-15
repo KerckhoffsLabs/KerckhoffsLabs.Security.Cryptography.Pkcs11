@@ -212,6 +212,44 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     public static bool OverlongRawRsaVerifyAvailable => WolfPkcs11Available && WolfPkcs11RefusesOverlongRawRsaDataByItsLength;
 
     /// <summary>
+    /// False while <c>C_CreateObject</c> of a secret key refuses <c>CKA_CHECK_VALUE</c> in the template, even the value the
+    /// token itself reads back for the key, with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>: <c>WP11_Object_SetAttr</c> takes the
+    /// attribute for a certificate only (<c>src/internal.c</c>, "Fields are allowed, but not saved yet"), while
+    /// <c>WP11_Object_GetAttr</c> computes it for a secret key. PKCS#11 v3.2 "Secret key objects": a supplied value is
+    /// "allowed but never necessary" and, if supported, must match what the library computes; only a mismatch is
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// </summary>
+    public const bool WolfPkcs11TakesACheckValueInTheTemplate = false;
+
+    /// <summary>Gate for the CKA_CHECK_VALUE case: see <see cref="WolfPkcs11TakesACheckValueInTheTemplate"/>.</summary>
+    public static bool CheckValueAvailable => WolfPkcs11Available && WolfPkcs11TakesACheckValueInTheTemplate;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a key longer than its data answers
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>: the derived key takes the data's length and a template <c>CKA_VALUE_LEN</c>
+    /// above it is refused afterwards (<c>src/crypto.c</c>, <c>C_DeriveKey</c>, <c>reqValueLen &gt; keyLen</c>).
+    /// PKCS#11 v3.2 "Key derivation by data encryption": data shorter than the key is <c>CKR_DATA_LEN_RANGE</c>.
+    /// <c>CKM_AES_ECB_ENCRYPT_DATA</c> is not offered.
+    /// </summary>
+    public const bool WolfPkcs11RefusesShortEncryptDataAsDataLenRange = false;
+
+    /// <summary>Gate for the short encrypt-data case: see <see cref="WolfPkcs11RefusesShortEncryptDataAsDataLenRange"/>.</summary>
+    public static bool ShortEncryptDataRefusalAvailable => WolfPkcs11Available && WolfPkcs11RefusesShortEncryptDataAsDataLenRange;
+
+    /// <summary>
+    /// False while a public AES token key made with nobody logged in is lost to the user: other sessions that are not
+    /// logged in find it, but after <c>C_Login(CKU_USER)</c> a search for it finds nothing. A public data object made
+    /// the same way is kept. wolfPKCS11 encrypts every AES, generic secret and private key with a key derived from the
+    /// user PIN (<c>wp11_Object_IsEncrypted</c>, <c>WP11_Slot_UserLogin</c> in <c>src/internal.c</c>), which a session
+    /// that is not logged in does not have. PKCS#11 v3.2 §5.7.1 and "Sessions": a public token object may be made
+    /// without a login and is seen by every session. Seen with a probe and the PublicTokenObjects case.
+    /// </summary>
+    public const bool WolfPkcs11KeepsPublicKeysMadeWithoutALogin = false;
+
+    /// <summary>Gate for the public token objects case: see <see cref="WolfPkcs11KeepsPublicKeysMadeWithoutALogin"/>.</summary>
+    public static bool PublicTokenKeysAvailable => WolfPkcs11Available && WolfPkcs11KeepsPublicKeysMadeWithoutALogin;
+
+    /// <summary>
     /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> with a peer value that is a DER OCTET STRING whose length byte
     /// promises 65 bytes and has 40 answers <c>CKR_FUNCTION_FAILED</c> (<c>src/crypto.c</c> hands the bytes to wolfCrypt,
     /// whose import failure it maps so); a 1 KiB peer value is refused as it should be. PKCS#11 v3.2 §6.3.16 and

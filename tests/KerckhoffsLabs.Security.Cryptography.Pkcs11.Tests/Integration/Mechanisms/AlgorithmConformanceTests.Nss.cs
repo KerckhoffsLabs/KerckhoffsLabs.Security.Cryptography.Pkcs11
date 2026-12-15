@@ -149,4 +149,10 @@ public sealed class AlgorithmConformanceTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void RsaPkcs1_Plaintext_IsBoundedByKMinus11() => AlgorithmConformanceTestCases.Assert_RsaPkcs1_Plaintext_IsBoundedByKMinus11(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.SigningStateAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS answers C_GetOperationState during a signature with CKR_OPERATION_NOT_INITIALIZED")]
+    public void SignState_RestoredWithAnotherKey_IsKeyChanged() => AlgorithmConformanceTestCases.Assert_SignState_RestoredWithAnotherKey_IsKeyChanged(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.DsaDigestLengthAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS signs a CKM_DSA digest of any length")]
+    public void Dsa_DigestOfAnotherLength_IsDataLenRange() => AlgorithmConformanceTestCases.Assert_Dsa_DigestOfAnotherLength_IsDataLenRange(_backend);
 }

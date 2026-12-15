@@ -9,6 +9,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -132,5 +133,14 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_GENERAL_ERROR", StringComparison.Ordinal),
             $"A restored ECDSA signing state no longer fails its next C_SignUpdate with CKR_GENERAL_ERROR ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmContinuesARestoredSignature to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void PublicKeyWithoutALogin_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend));
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_USER_NOT_LOGGED_IN },
+            $"Craton HSM no longer refuses a public key with nobody logged in ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmMakesPublicKeysWithoutALogin to true and delete this test.");
     }
 }

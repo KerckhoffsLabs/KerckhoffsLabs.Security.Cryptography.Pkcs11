@@ -34,9 +34,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public IReadOnlySet<CKM> SupportedMechanisms { get; } = new HashSet<CKM>();
 
     /// <inheritdoc/>
-    // The free slot SoftHSM2 always offers next to its initialized tokens. Initializing its token keeps the slot's id
-    // and makes SoftHSM2 offer a new free slot, so the id stays the scratch slot's for the run.
+    // A second token the fixture initializes with Settings.ScratchSoPin, which TokenAdministrationTestCases initialize
+    // afresh at will.
     public NativeCULong? ScratchSlotId { get; }
+
+    // The label softhsm2-util gives the scratch token; the cases relabel it when they initialize it.
+    private const string ScratchTokenLabel = "kl-scratch";
+
+    /// <summary>The free slot SoftHSM2 always offers next to its initialized tokens, whose token nothing initializes but
+    /// TokenAdministrationTestCases' first-C_InitToken case, once per fixture; null when SoftHSM2 is unavailable.</summary>
+    public NativeCULong? FreshSlotId { get; }
 
     /// <summary>True when <paramref name="mechanism"/> appears in the token's mechanism list.</summary>
     public bool Supports(CKM mechanism) => SupportedMechanisms.Contains(mechanism);
@@ -174,6 +181,27 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// §5.1.6 has a key that is not one answer <c>CKR_KEY_INDIGESTIBLE</c>. Not yet reported upstream.
     /// </summary>
     public const bool SoftHsmRefusesToDigestAPrivateKey = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a 32-byte
+    /// AES key from 16 bytes of data answer <c>CKR_FUNCTION_FAILED</c>, and make no key. PKCS#11 v3.2, "Key derivation by data encryption": "If the data is too short to make the requested key then the
+    /// mechanism returns CKR_DATA_LEN_RANGE".
+    /// </summary>
+    public const bool SoftHsmRefusesShortEncryptDataAsDataLenRange = false;
+
+    /// <summary>Gate for the short encrypt-data derivation case: see <see cref="SoftHsmRefusesShortEncryptDataAsDataLenRange"/>.</summary>
+    public static bool ShortEncryptDataRefusalAvailable => SoftHsmAvailable && SoftHsmRefusesShortEncryptDataAsDataLenRange;
+
+    /// <summary>
+    /// False while <c>C_Sign(CKM_DSA)</c> signs a digest of a length PKCS#11 v3.2 does not give the mechanism's input (33
+    /// bytes, under a 2048/256 key) with <c>CKR_OK</c>, and its signature verifies over the digest's first 32 bytes: the
+    /// digest is cut to the subprime's length. PKCS#11 v3.2, "DSA without hashing" (Table "DSA: Key And Data
+    /// Length"): 20, 28, 32, 48 or 64 bytes; §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. Not yet reported upstream.
+    /// </summary>
+    public const bool SoftHsmHoldsDsaToItsDigestLengths = false;
+
+    /// <summary>Gate for the CKM_DSA digest length case: see <see cref="SoftHsmHoldsDsaToItsDigestLengths"/>.</summary>
+    public static bool DsaDigestLengthAvailable => SoftHsmAvailable && SoftHsmHoldsDsaToItsDigestLengths;
 
     /// <summary>Gate for the private-key <c>C_DigestKey</c> case: see <see cref="SoftHsmRefusesToDigestAPrivateKey"/>.</summary>
     public static bool PrivateKeyDigestRefusalAvailable => SoftHsmAvailable && SoftHsmRefusesToDigestAPrivateKey;
@@ -316,6 +344,10 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
                 $"--label \"{TokenLabel}\" " +
                 $"--so-pin \"{Settings.SoPin}\" " +
                 $"--pin \"{Settings.UserPin}\"");
+        RunUtil("--init-token --free " +
+                $"--label \"{ScratchTokenLabel}\" " +
+                $"--so-pin \"{Settings.ScratchSoPin}\" " +
+                $"--pin \"{Settings.UserPin}\"");
 
         // libsofthsm2.so reads SOFTHSM2_CONF via getenv() at C_Initialize time.
         // .NET's Environment.SetEnvironmentVariable updates a CLR-internal table on
@@ -333,7 +365,9 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
                 ?? throw new InvalidOperationException($"SoftHSM2 token '{TokenLabel}' did not appear in slot list.");
             SlotId = (NativeCULong)found.SlotId.Value;
             SupportedMechanisms = new HashSet<CKM>(found.GetMechanismList());
-            ScratchSlotId = Library.GetSlotList(tokenPresent: false)
+            ScratchSlotId = slots.Where(s => s.GetTokenInfo().Label == ScratchTokenLabel)
+                .Select(s => (NativeCULong?)(NativeCULong)s.SlotId.Value).FirstOrDefault();
+            FreshSlotId = Library.GetSlotList(tokenPresent: false)
                 .Where(s => !s.GetTokenInfo().TokenFlags.TokenInitialized)
                 .Select(s => (NativeCULong?)(NativeCULong)s.SlotId.Value).FirstOrDefault();
         }

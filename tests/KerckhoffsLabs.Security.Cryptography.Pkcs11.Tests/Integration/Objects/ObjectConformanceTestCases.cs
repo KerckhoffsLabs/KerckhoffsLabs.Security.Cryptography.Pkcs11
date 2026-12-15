@@ -360,14 +360,21 @@ internal static class ObjectConformanceTestCases
     // CKR_KEY_FUNCTION_NOT_PERMITTED (§5.1.6). Through the raw C_DecryptInit, so the refusal is the module's. FreeHSM
     // 1.5.0 to 2.9.0 made the copy without the usage it records, so the copy read back its class's defaults and
     // decrypted, signed, wrapped, unwrapped and derived whatever its source was made to refuse (GHSA-6934-3j67-mvh3).
-    // A module that lets the original decrypt skips the copy's refusal, which would then show nothing.
+    // A module that lets the original decrypt skips the copy's refusal, which would then show nothing. The copy
+    // encrypts under another IV, its plaintext's first block masked by the XOR of the two IVs, so the two CBC
+    // ciphertexts are the same without an IV used twice under one key, which Craton HSM refuses.
     internal static void Assert_CopyObject_KeepsTheUsage(IPkcs11Backend backend)
     {
 #pragma warning disable KLPKCS11009 // CBC-PAD is the case's tool, under an AllowInsecure lease
         backend.RequireMechanisms(CKM.CKM_AES_KEY_GEN, CKM.CKM_AES_CBC_PAD);
         byte[] iv = RandomNumberGenerator.GetBytes(16);
+        byte[] copyIv = RandomNumberGenerator.GetBytes(16);
         byte[] plaintext = RandomNumberGenerator.GetBytes(40);
+        byte[] copyPlaintext = [.. plaintext];
+        for (int i = 0; i < 16; i++)
+            copyPlaintext[i] ^= (byte)(iv[i] ^ copyIv[i]);
         var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
+        var copyCbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, copyIv);
 #pragma warning restore KLPKCS11009
 
         WithSession(backend, session =>
@@ -404,7 +411,7 @@ internal static class ObjectConformanceTestCases
                     }
                 }
 
-                Assert.Equal(session.Encrypt(cbcPad, original, plaintext), session.Encrypt(cbcPad, copied, plaintext));
+                Assert.Equal(session.Encrypt(cbcPad, original, plaintext), session.Encrypt(copyCbcPad, copied, copyPlaintext));
 
                 LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
                 var sid = (NativeCULong)session.SessionId;
@@ -1364,9 +1371,10 @@ internal static class ObjectConformanceTestCases
     // Only the SO can make a key CKA_TRUSTED (PKCS#11 v3.2 secret key attributes, Table 13 footnote 10: "Can only be
     // set to CK_TRUE by the SO user"): a trusted key may wrap the keys marked CKA_WRAP_WITH_TRUSTED, so a user who
     // could make one could take those keys out. The normal user's template with CKA_TRUSTED = TRUE is refused with CKR_ATTRIBUTE_READ_ONLY
-    // (§4.1.1 point 3: an attribute the caller may not set), and nothing is made. An AES key with CKA_WRAP, imported
-    // or generated.
-    internal static void Assert_TrustedKeyByTheUser_IsRefused(IPkcs11Backend backend, string call)
+    // (§4.1.1 point 3: an attribute the caller may not set), or CKR_USER_NOT_LOGGED_IN, "the appropriate user ... is not
+    // logged in" (§5.1.6), as opencryptoki answers, and nothing is made. An AES key with CKA_WRAP, imported
+    // or generated. leavesAnObjectBehind records a backend that refuses the template but keeps the object it started.
+    internal static void Assert_TrustedKeyByTheUser_IsRefused(IPkcs11Backend backend, string call, bool leavesAnObjectBehind = false)
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login, so no SO.");
@@ -1389,8 +1397,12 @@ internal static class ObjectConformanceTestCases
             List<ObjectHandle> left = session.FindAllObjects([attrLabel]);
             foreach (ObjectHandle handle in left)
                 session.DestroyObject(handle);
-            Assert.True(ex.ReturnValue == CKR.CKR_ATTRIBUTE_READ_ONLY, $"{call} of a CKA_TRUSTED key by the user: refused with {ex.ReturnValue}, not CKR_ATTRIBUTE_READ_ONLY.");
-            Assert.Empty(left);
+            Assert.True(ex.ReturnValue is CKR.CKR_ATTRIBUTE_READ_ONLY or CKR.CKR_USER_NOT_LOGGED_IN,
+                $"{call} of a CKA_TRUSTED key by the user: refused with {ex.ReturnValue}, not CKR_ATTRIBUTE_READ_ONLY or CKR_USER_NOT_LOGGED_IN.");
+            if (leavesAnObjectBehind)
+                Assert.NotEmpty(left);
+            else
+                Assert.Empty(left);
         });
     }
 
@@ -2124,7 +2136,9 @@ internal static class ObjectConformanceTestCases
     // sensitive key too. A template that gives the right one is taken; one that gives another is refused with
     // CKR_ATTRIBUTE_VALUE_INVALID and makes nothing; leavesAnObjectBehind records a backend whose refusal still
     // makes the object. The generic secret is 32 bytes: three bytes of the SHA-1 of a short one would tell too much
-    // of it, and FreeHSM gives none under 16. FreeHSM gives the attribute from 2.10.0.
+    // of it, and FreeHSM gives none under 16. FreeHSM gives the attribute from 2.10.0. "The attribute is optional"
+    // (§4.10), so a module whose AES key answers it with CKR_ATTRIBUTE_TYPE_INVALID skips; one that has it gives it
+    // for all three. The certificate names its issuer and serial number, which NSS asks for.
     internal static void Assert_CheckValue_IdentifiesTheValue(IPkcs11Backend backend, bool leavesAnObjectBehind = false)
     {
         byte[] aesValue = RandomNumberGenerator.GetBytes(32);
@@ -2159,6 +2173,10 @@ internal static class ObjectConformanceTestCases
             using var attrCertificate = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE);
             using var attrX509 = new ObjectAttribute(CKA.CKA_CERTIFICATE_TYPE, (ulong)CKC.CKC_X_509);
             using var attrSubject = new ObjectAttribute(CKA.CKA_SUBJECT, certificate.SubjectName.RawData);
+            using var attrIssuer = new ObjectAttribute(CKA.CKA_ISSUER, certificate.IssuerName.RawData);
+            var serial = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+            serial.WriteIntegerUnsigned(certificate.SerialNumberBytes.Span);
+            using var attrSerial = new ObjectAttribute(CKA.CKA_SERIAL_NUMBER, serial.Encode());
             using var attrDer = new ObjectAttribute(CKA.CKA_VALUE, der);
             using var attrRightCheck = new ObjectAttribute(CKA.CKA_CHECK_VALUE, aesCheck);
             byte[] wrong = [.. aesCheck];
@@ -2170,8 +2188,12 @@ internal static class ObjectConformanceTestCases
             try
             {
                 made.Add(session.CreateObject(aesKey));
+                CK_ATTRIBUTE[] probe = [new CK_ATTRIBUTE { type = (NativeCULong)(ulong)CKA.CKA_CHECK_VALUE }];
+                CKR supported = backend.Library.LowLevelLibrary!.C_GetAttributeValue((NativeCULong)session.SessionId, (NativeCULong)made[0].ObjectId, probe);
+                if (supported == CKR.CKR_ATTRIBUTE_TYPE_INVALID)
+                    Assert.Skip("The module does not have the optional CKA_CHECK_VALUE (CKR_ATTRIBUTE_TYPE_INVALID for an AES key).");
                 made.Add(session.CreateObject([attrSecret, attrGeneric, attrToken, attrLabel, attrSensitive, attrSign, attrSecretValue]));
-                made.Add(session.CreateObject([attrCertificate, attrX509, attrToken, attrLabel, attrSubject, attrDer]));
+                made.Add(session.CreateObject([attrCertificate, attrX509, attrToken, attrLabel, attrSubject, attrIssuer, attrSerial, attrDer]));
                 (string What, byte[] Expected)[] cases = [("AES key", aesCheck), ("generic secret", secretCheck), ("X.509 certificate", certificateCheck)];
                 for (int i = 0; i < cases.Length; i++)
                 {

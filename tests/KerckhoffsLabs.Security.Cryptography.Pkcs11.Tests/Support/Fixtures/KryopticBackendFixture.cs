@@ -70,8 +70,18 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     private readonly string _dbPath = string.Empty;
     private readonly string _scratchDbPath = string.Empty;
 
+    // A third slot, with a token store of its own, whose token nothing initializes but TokenAdministrationTestCases'
+    // first-C_InitToken case, once per fixture.
+    private const int FreshSlotNumber = 2;
+
+    private readonly string _freshDbPath = string.Empty;
+
     /// <inheritdoc/>
     public NativeCULong? ScratchSlotId => _scratchDbPath.Length > 0 ? (NativeCULong)ScratchSlotNumber : null;
+
+    /// <summary>A slot whose token was never initialized, for the case that initializes it the first time; null when
+    /// the fixture has no backend.</summary>
+    public NativeCULong? FreshSlotId => _freshDbPath.Length > 0 ? (NativeCULong)FreshSlotNumber : null;
 
     public static bool KryopticAvailable =>
         (Settings.KryopticLibraryPath is { } p && File.Exists(p)) ||
@@ -110,7 +120,8 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while <c>C_SetPIN</c> takes a PIN shorter than the token's own <c>ulMinPinLen</c>: <c>C_GetTokenInfo</c>
     /// reports 8 (<c>src/token.rs</c>), but only the NSS database storage checks a PIN's length, so a 7-byte PIN is
-    /// set. PKCS#11 v3.2 §5.5.9 and §5.1.6: a PIN of a length outside the range is <c>CKR_PIN_LEN_RANGE</c>.
+    /// set. PKCS#11 v3.2 §5.5.9 and §5.1.6: a PIN of a length outside the range is <c>CKR_PIN_LEN_RANGE</c>. A slot's
+    /// first <c>C_InitToken</c> takes a 7-byte SO PIN the same way.
     /// </summary>
     public const bool KryopticEnforcesItsMinimumPinLength = false;
 
@@ -186,6 +197,39 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKR_KEY_INDIGESTIBLE</c> ("perhaps the key isn't a secret key"); the handle is a valid key's.
     /// </summary>
     public const bool KryopticReportsAPrivateKeyAsIndigestible = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a 32-byte
+    /// AES key from 16 bytes of data answer <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, and make no key. PKCS#11 v3.2, "Key derivation by data encryption": "If the data is too short to make the requested key then the
+    /// mechanism returns CKR_DATA_LEN_RANGE".
+    /// </summary>
+    public const bool KryopticRefusesShortEncryptDataAsDataLenRange = false;
+
+    /// <summary>Gate for the short encrypt-data derivation case: see <see cref="KryopticRefusesShortEncryptDataAsDataLenRange"/>.</summary>
+    public static bool ShortEncryptDataRefusalAvailable => KryopticAvailable && KryopticRefusesShortEncryptDataAsDataLenRange;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of a public token object (<c>CKA_TOKEN = TRUE</c>, <c>CKA_PRIVATE = FALSE</c>)
+    /// with nobody logged in answers <c>CKR_USER_NOT_LOGGED_IN</c>: <c>insert_object</c> in <c>src/token.rs</c> asks for a
+    /// login before it stores any token object. PKCS#11 v3.2 §5.7.1: "Only public objects can be created unless the
+    /// normal user is logged in", and §5.6 gives a R/W public session read/write access to all public objects.
+    /// </summary>
+    public const bool KryopticMakesPublicTokenObjectsWithoutALogin = false;
+
+    /// <summary>Gate for the public token object case: see <see cref="KryopticMakesPublicTokenObjectsWithoutALogin"/>.</summary>
+
+    /// <summary>
+    /// False while the normal user makes an AES key <c>CKA_TRUSTED</c>: <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> with
+    /// <c>CKA_TRUSTED = TRUE</c> answers <c>CKR_OK</c> and the key reads it back TRUE, so it may wrap the keys marked
+    /// <c>CKA_WRAP_WITH_TRUSTED</c> (<c>src/fns/keymgmt.rs</c>). <c>C_CreateObject</c> refuses the same attribute with
+    /// <c>CKR_ATTRIBUTE_TYPE_INVALID</c>, as <c>src/object/key.rs</c> marks it never settable. PKCS#11 v3.2, secret key
+    /// attributes, footnote 10: only the SO can set it to TRUE; §4.1.1 point 3: <c>CKR_ATTRIBUTE_READ_ONLY</c>.
+    /// </summary>
+    public const bool KryopticRefusesATrustedKeyFromTheUser = false;
+
+    /// <summary>Gate for the user's CKA_TRUSTED key case: see <see cref="KryopticRefusesATrustedKeyFromTheUser"/>.</summary>
+    public static bool TrustedKeyRefusalAvailable => KryopticAvailable && KryopticRefusesATrustedKeyFromTheUser;
+    public static bool PublicTokenObjectsAvailable => KryopticAvailable && KryopticMakesPublicTokenObjectsWithoutALogin;
 
     /// <summary>Gate for the private-key <c>C_DigestKey</c> case: see <see cref="KryopticReportsAPrivateKeyAsIndigestible"/>.</summary>
     public static bool PrivateKeyDigestRefusalAvailable => KryopticAvailable && KryopticReportsAPrivateKeyAsIndigestible;
@@ -281,6 +325,8 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
         try { File.Delete(_dbPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
         _scratchDbPath = Path.Join(nativeDir, "kryoptic-scratch-token.sql");
         try { File.Delete(_scratchDbPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
+        _freshDbPath = Path.Join(nativeDir, "kryoptic-fresh-token.sql");
+        try { File.Delete(_freshDbPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
 
         File.WriteAllText(_configPath,
             "[[slots]]\n" +
@@ -290,7 +336,11 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
             "\n[[slots]]\n" +
             $"slot = {ScratchSlotNumber}\n" +
             "dbtype = \"sqlite\"\n" +
-            $"dbargs = \"{_scratchDbPath.Replace("\\", "\\\\")}\"\n");
+            $"dbargs = \"{_scratchDbPath.Replace("\\", "\\\\")}\"\n" +
+            "\n[[slots]]\n" +
+            $"slot = {FreshSlotNumber}\n" +
+            "dbtype = \"sqlite\"\n" +
+            $"dbargs = \"{_freshDbPath.Replace("\\", "\\\\")}\"\n");
 
         // libkryoptic_pkcs11.so reads KRYOPTIC_CONF via getenv() at C_Initialize time, same
         // caveat as SoftHSM2_CONF: .NET's Environment.SetEnvironmentVariable does not propagate
@@ -330,6 +380,7 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
         try { if (_configPath.Length > 0) File.Delete(_configPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
         try { if (_dbPath.Length > 0) File.Delete(_dbPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
         try { if (_scratchDbPath.Length > 0) File.Delete(_scratchDbPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
+        try { if (_freshDbPath.Length > 0) File.Delete(_freshDbPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
     }
 
     // -----------------------------------------------------------------------

@@ -470,9 +470,12 @@ internal static class TokenAdministrationTestCases
     /// <summary>
     /// The first <c>C_InitToken</c> of a slot takes an SO PIN as short as the <c>ulMinPinLen</c> its
     /// <c>C_GetTokenInfo</c> advertises (PKCS#11 v3.2 §3.2, CK_TOKEN_INFO): a slot whose token was never initialized
-    /// refuses an SO PIN a byte shorter with <c>CKR_PIN_LEN_RANGE</c> (§5.1.6), takes one of exactly that length, and
-    /// the SO then logs in with it. FreeHSM advertises 4 and, before 2.10.0, refused an SO PIN under 8 bytes at a
-    /// slot's first initialization with <c>CKR_PIN_INCORRECT</c>, though a re-initialization took 4.
+    /// refuses an SO PIN a byte shorter, takes one of exactly that length, and the SO then logs in with it. The
+    /// refusal is <c>CKR_PIN_LEN_RANGE</c> (§5.1.6, for a function that sets a PIN, as the first <c>C_InitToken</c> does)
+    /// or <c>CKR_PIN_INCORRECT</c>, the one PIN refusal §5.5.4 lists for <c>C_InitToken</c>. The PIN mixes letters, digits
+    /// and a hyphen, as the scratch token's do, for a module that asks for more than one class of character (Craton
+    /// HSM). FreeHSM advertises 4 and, before 2.10.0, refused an SO PIN under 8 bytes at a slot's first
+    /// initialization with <c>CKR_PIN_INCORRECT</c>, though a re-initialization took 4.
     /// </summary>
     /// <param name="backend">The backend.</param>
     /// <param name="freshSlot">A slot of the backend's whose token no case initializes and the fixture did not.</param>
@@ -488,14 +491,18 @@ internal static class TokenAdministrationTestCases
             Assert.Skip($"The token of slot {(ulong)id} has been initialized: its first C_InitToken is past.");
         ulong min = token.MinPinLen;
         Assert.True(min is >= 1 and <= 64, $"The slot advertises ulMinPinLen {min}.");
-        byte[] soPin = [.. Enumerable.Range(0, (int)min).Select(i => (byte)('2' + i % 8))];
+        ReadOnlySpan<byte> characters = "kl-so-2468"u8;
+        byte[] soPin = new byte[(int)min];
+        for (int i = 0; i < soPin.Length; i++)
+            soPin[i] = characters[i % characters.Length];
         string label = NewLabel("first-init");
 
         if (min >= 2)
         {
             using var shorter = new SecurePin(soPin.AsSpan(0, (int)min - 1));
             var refusal = Assert.ThrowsAny<Pkcs11Exception>(() => slot.InitTokenWithPin(shorter, label));
-            Assert.Equal(CKR.CKR_PIN_LEN_RANGE, refusal.ReturnValue);
+            Assert.True(refusal.ReturnValue is CKR.CKR_PIN_LEN_RANGE or CKR.CKR_PIN_INCORRECT,
+                $"The slot's first C_InitToken with an SO PIN of {min - 1} bytes, under ulMinPinLen, returned {refusal.ReturnValue}.");
         }
 
         using (var pin = new SecurePin(soPin))
