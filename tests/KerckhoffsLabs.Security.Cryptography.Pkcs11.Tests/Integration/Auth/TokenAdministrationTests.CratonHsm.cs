@@ -18,6 +18,10 @@ public sealed class TokenAdministrationTests_CratonHsm(CratonHsmBackendFixture b
         TokenAdministrationTestCases.Assert_ReinitializedToken_KeepsNothingFromBefore(_backend);
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void InitToken_WithAWrongSoPin_KeepsTheToken() =>
+        TokenAdministrationTestCases.Assert_InitToken_WithAWrongSoPin_KeepsTheToken(_backend);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void ConcurrentSetPin_ThroughTheLibrary_OneWins() =>
         TokenAdministrationTestCases.Assert_ConcurrentSetPin_ThroughTheLibrary_OneWins(_backend);
 

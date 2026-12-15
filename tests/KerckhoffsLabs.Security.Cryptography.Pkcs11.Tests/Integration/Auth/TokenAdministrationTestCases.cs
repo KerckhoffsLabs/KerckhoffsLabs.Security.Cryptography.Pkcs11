@@ -232,6 +232,72 @@ internal static class TokenAdministrationTestCases
         slot.ForgetRefusedPins();
     }
 
+    /// <summary>
+    /// <c>C_InitToken</c> with a wrong SO PIN changes nothing: the module refuses it (<c>CKR_PIN_INCORRECT</c>, PKCS#11
+    /// v3.2 §5.5.4) before it touches the token, which keeps its label, its objects and its user PIN. A token that wiped
+    /// itself first and checked the PIN after would let anyone with no PIN destroy every key on it. The scratch token
+    /// holds a public data object (a token object where the backend has them); no session is open on it when the wrong
+    /// PIN is sent, so <c>CKR_SESSION_EXISTS</c> does not come first. The scratch token is initialized again at the end,
+    /// past the backoff a rate-limiting module (Craton HSM) opens after the wrong PIN.
+    /// </summary>
+    internal static void Assert_InitToken_WithAWrongSoPin_KeepsTheToken(IPkcs11Backend backend)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        string label = NewLabel("wrong-so");
+        Pkcs11Slot slot = ProvisionScratch(backend, label, ScratchUserPin);
+        string objectLabel = NewLabel("wrong-so-o");
+        using (Pkcs11Login login = LogIn(slot, ScratchUserPin))
+        using (Pkcs11Session session = login.OpenSession())
+        {
+            using var template = ObjectTemplate.ForData().Label(objectLabel).Value("kept"u8)
+                .OnToken(backend.SupportsTokenObjects).Attribute(CKA.CKA_PRIVATE, false).Build();
+            using Pkcs11Object created = session.CreateObject(template);
+            Assert.Equal(1, CountLabelled(session, objectLabel));
+        }
+
+        try
+        {
+            using (var wrongSoPin = new SecurePin("kl-not-the-so-9753"u8))
+            {
+                var refused = Assert.ThrowsAny<Pkcs11AuthenticationException>(() => slot.InitTokenWithPin(wrongSoPin, NewLabel("wrong-so-2")));
+                Assert.Equal(CKR.CKR_PIN_INCORRECT, refused.ReturnValue);
+            }
+
+            TokenInfo info = slot.GetTokenInfo();
+            Assert.Equal(label, info.Label);
+            Assert.True(info.TokenFlags.UserPinInitialized, "A refused C_InitToken left the user PIN uninitialized.");
+            using Pkcs11Login login = LogIn(slot, ScratchUserPin);
+            using Pkcs11Session session = login.OpenSession();
+            Assert.Equal(1, CountLabelled(session, objectLabel));
+        }
+        finally
+        {
+            slot.ForgetRefusedPins();
+            InitScratchPastABackoff(slot, NewLabel("wrong-so-3"));
+        }
+    }
+
+    // C_InitToken of the scratch token with its SO PIN, tried again while the module answers CKR_PIN_LOCKED for at most
+    // the 5 s a rate-limiting module (Craton HSM) backs off for after a wrong SO PIN.
+    private static void InitScratchPastABackoff(Pkcs11Slot slot, string label)
+    {
+        DateTime giveUp = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+        while (true)
+        {
+            try
+            {
+                using var soPin = new SecurePin(ScratchSoPin);
+                slot.InitTokenWithPin(soPin, label);
+                return;
+            }
+            catch (Pkcs11AuthenticationException ex) when (ex.ReturnValue == CKR.CKR_PIN_LOCKED && DateTime.UtcNow <= giveUp)
+            {
+                Thread.Sleep(250);
+            }
+        }
+    }
+
     // === C_SetPIN raced across threads ============================================================================
 
     /// <summary>
@@ -281,7 +347,9 @@ internal static class TokenAdministrationTestCases
             // The stale PIN reached the token once: every other loser was refused by the library.
             Assert.Single(losers, l => !l.Message.Contains("refused this old PIN before", StringComparison.Ordinal));
 
-            using Pkcs11Login won = LogIn(slot, RacePins[winner]);
+            // The loser the token refused opens the backoff window of a rate-limiting module (Craton HSM), which a
+            // logout no longer closes (Craton HSM 0.11.5): the winner's PIN is tried again past it.
+            using Pkcs11Login won = LogInPastABackoff(slot, RacePins[winner]);
             Assert.True(won.IsActive);
         }
         finally
@@ -359,6 +427,21 @@ internal static class TokenAdministrationTestCases
 
         string expected = winners.Length == 1 ? Encoding.ASCII.GetString(RacePins[winners[0]]) : Encoding.ASCII.GetString(oldPin);
         Assert.Equal([expected], loggedIn);
+    }
+
+    // LogIn, tried again while the module answers CKR_PIN_LOCKED for at most the 5 s a rate-limiting module (Craton
+    // HSM) backs off for after a wrong PIN; a PIN locked for good is still refused with CKR_PIN_LOCKED then.
+    private static Pkcs11Login LogInPastABackoff(Pkcs11Slot slot, byte[] pin)
+    {
+        DateTime giveUp = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+        while (true)
+        {
+            try { return LogIn(slot, pin); }
+            catch (Pkcs11AuthenticationException ex) when (ex.ReturnValue == CKR.CKR_PIN_LOCKED && DateTime.UtcNow <= giveUp)
+            {
+                Thread.Sleep(250);
+            }
+        }
     }
 
     // C_Login, tried again while the module answers CKR_PIN_LOCKED for at most the 5 s a rate-limiting module (Craton

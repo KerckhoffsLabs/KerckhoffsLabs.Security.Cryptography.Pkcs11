@@ -58,8 +58,8 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     public bool SupportsDualFunctionCrypto => true;
 
     /// <inheritdoc/>
-    // Only SHA2-128s and SHA2-256s (CKP 1 and 9); its CKM_SLH_DSA_KEY_PAIR_GEN key-size range of 1..9
-    // names those two, not the seven in between.
+    // Only SHA2-128s and SHA2-256s (CKP 1 and 9); its CKM_SLH_DSA_KEY_PAIR_GEN key-size range of 32..64
+    // public key bytes (PKCS#11 v3.2, since 0.11.3) spans those two and SHAKE/f sets it does not have.
     public CkpSlhDsa SlhDsaTestParameterSet => CkpSlhDsa.CKP_SLH_DSA_SHA2_128S;
 
     private const int SlotNumber = 0;
@@ -75,15 +75,6 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool CratonHsmAvailable =>
         (Settings.CratonHsmLibraryPath is { } p && File.Exists(p)) ||
         BuiltLibraryPath() is not null;
-
-    /// <summary>False while Craton HSM does not keep <c>CKA_LOCAL</c>: its <c>read_attribute</c>
-    /// (<c>store/attributes.rs</c>) has no case for it, so <c>C_GetAttributeValue</c> answers
-    /// <see cref="CKR.CKR_ATTRIBUTE_TYPE_INVALID"/> on every key, where PKCS#11 v3.2 §4.4 has every key carry
-    /// it. CratonHsmQuirkTests.LocalAttribute_QuirkStillPresent fails once it is fixed.</summary>
-    public static bool SupportsLocalAttribute => false;
-
-    /// <summary>Gate for the <c>CKA_LOCAL</c> cases.</summary>
-    public static bool LocalAttributeAvailable => CratonHsmAvailable && SupportsLocalAttribute;
 
     /// <summary>
     /// False while Craton HSM refuses an object without a login only by its class: <c>C_CreateObject</c> checks
@@ -130,21 +121,6 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool ReadOnlySessionObjectsAvailable => CratonHsmAvailable && CratonHsmMakesSessionObjectsInReadOnlySessions;
 
     /// <summary>
-    /// False while <c>C_Login</c> refuses <c>CKU_CONTEXT_SPECIFIC</c> with <c>CKR_USER_TYPE_INVALID</c>:
-    /// <c>Token::login</c> in <c>src/token/token.rs</c> takes <c>CKU_USER</c> and <c>CKU_SO</c> only, so a private key
-    /// with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c> cannot be re-authenticated for an operation. PKCS#11 v3.2 defines the
-    /// context-specific login under <c>C_Login</c> and the private key objects' <c>CKA_ALWAYS_AUTHENTICATE</c>. Read from the source at the
-    /// pinned commit. Craton also accepts <c>CKA_ALWAYS_AUTHENTICATE</c> silently and does not enforce it: such a key
-    /// signs with no context PIN at all, so the refusal of the context login is not what stops an
-    /// always-authenticate key from being used. The non-enforcement is reported upstream as
-    /// <see href="https://github.com/craton-co/craton-hsm-core/issues/99"/>.
-    /// </summary>
-    public const bool CratonHsmTakesAContextSpecificLogin = false;
-
-    /// <summary>Gate for the <c>CKA_ALWAYS_AUTHENTICATE</c> cases: see <see cref="CratonHsmTakesAContextSpecificLogin"/>.</summary>
-    public static bool ContextLoginAvailable => CratonHsmAvailable && CratonHsmTakesAContextSpecificLogin;
-
-    /// <summary>
     /// False while any refused <c>C_Login</c> locks the right PIN out for a while: <c>C_Login</c> does not check a
     /// PIN's length, so one shorter than <c>ulMinPinLen</c> counts as a failed login, which opens a backoff window
     /// (<c>check_rate_limit</c> in <c>src/token/token.rs</c>) during which the right PIN is refused with
@@ -159,21 +135,6 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the C_Logout handle case: see <see cref="CratonHsmDestroysPrivateSessionObjectsOnLogout"/>.</summary>
     public static bool LogoutInvalidationAvailable => CratonHsmAvailable && CratonHsmDestroysPrivateSessionObjectsOnLogout;
-
-    /// <summary>
-    /// False while session objects can outlive their session's <c>C_CloseSession</c>: observed in CI on the parallel
-    /// close-while-searching case, a session key created by a session that has since closed was still found by
-    /// another session once every thread was done. PKCS#11 v3.2 §5.6 (<c>C_CloseSession</c>) destroys the session's
-    /// objects. The survival is deterministic, not a race: closing a session never destroys its session objects (the
-    /// parallel case merely showed it). Reported upstream as
-    /// <see href="https://github.com/craton-co/craton-hsm-core/issues/98"/>; no tripwire yet.
-    /// </summary>
-    public const bool CratonHsmDestroysSessionObjectsOnCloseSession = false;
-
-    /// <summary>
-    /// Gate for the parallel close-while-searching case: see <see cref="CratonHsmDestroysSessionObjectsOnCloseSession"/>.
-    /// </summary>
-    public static bool SessionCloseCleanupAvailable => CratonHsmAvailable && CratonHsmDestroysSessionObjectsOnCloseSession;
 
     /// <summary>
     /// False while a template without an attribute PKCS#11 v3.2 says must be given still makes an object:
@@ -205,13 +166,32 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while <c>CKA_ALWAYS_SENSITIVE</c> and <c>CKA_NEVER_EXTRACTABLE</c> in the template of
-    /// <c>C_CreateObject</c> or <c>C_GenerateKey</c> are taken with <c>CKR_OK</c>. PKCS#11 v3.2 §4.11 footnotes 2
-    /// and 4 (MUST NOT be specified) and §4.1.1 point 3: <c>CKR_ATTRIBUTE_READ_ONLY</c>.
+    /// <c>C_GenerateKey</c> are taken with <c>CKR_OK</c>. PKCS#11 v3.2 §4.11 footnotes 2 and 4 (MUST NOT be
+    /// specified) and §4.1.1 point 3: <c>CKR_ATTRIBUTE_READ_ONLY</c>. <c>C_CreateObject</c> refuses them since
+    /// 0.11.3, so those rows run.
     /// </summary>
     public const bool CratonHsmRefusesProvenanceAttributesInATemplate = false;
 
-    /// <summary>Gate for the provenance-in-a-template case: see <see cref="CratonHsmRefusesProvenanceAttributesInATemplate"/>.</summary>
-    public static bool ProvenanceTemplateRefusalAvailable => CratonHsmAvailable && CratonHsmRefusesProvenanceAttributesInATemplate;
+    /// <summary>
+    /// False while a key made by <c>C_DeriveKey</c> reports <c>CKA_ALWAYS_SENSITIVE</c> and
+    /// <c>CKA_NEVER_EXTRACTABLE</c> FALSE whatever its base: 0.11.3 records them for generated keys only
+    /// (<c>StoredObject::mark_generated</c>), and a derived, imported or unwrapped key keeps the absent (FALSE) values.
+    /// The key derivation mechanisms (CKM_ECDH1_DERIVE, PKCS#11 v3.2 §6.3.17) take them from the base: a derived key is
+    /// CKA_ALWAYS_SENSITIVE when its base is and it is sensitive itself, and CKA_NEVER_EXTRACTABLE when its base is and
+    /// it is unextractable. CratonHsmQuirkTests.DerivedKeyHistory_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmGivesADerivedKeyItsBasesHistory = false;
+
+    /// <summary>
+    /// False while <c>C_WrapKey</c> with a data object as the wrapping key, and <c>C_UnwrapKey</c> with a certificate
+    /// as the unwrapping key, answer <c>CKR_KEY_TYPE_INCONSISTENT</c>: 0.11.4's key type check
+    /// (<c>check_key_for_mechanism</c> in <c>src/pkcs11_abi/functions.rs</c>) answers with the code of an Init. PKCS#11
+    /// v3.2 §5.1.6 names the wrapping (unwrapping) key's own codes: <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> or
+    /// <c>CKR_WRAPPING_KEY_TYPE_INCONSISTENT</c> (the unwrapping ones), or <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. Up to
+    /// 0.11.3 the refusal was one of these.
+    /// CratonHsmQuirkTests.WrappingKeyRefusal_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmNamesTheWrappingKeyInARefusal = false;
 
     /// <summary>
     /// False while <c>CKM_AES_CTR</c> takes its parameter as a bare 16-byte counter block rather than a
@@ -223,25 +203,6 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the AES-CTR cases: see <see cref="CratonHsmTakesAesCtrParams"/>.</summary>
     public static bool AesCtrParamsAvailable => CratonHsmAvailable && CratonHsmTakesAesCtrParams;
-
-    /// <summary>
-    /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> takes a base key of any type: from an AES key it answers
-    /// <c>CKR_OK</c> and makes a key, using the AES key's value as the P-256 private scalar (<c>C_DeriveKey</c> in
-    /// <c>src/pkcs11_abi/functions.rs</c> checks <c>CKA_DERIVE</c> but not the key type). PKCS#11 v3.2 §6.3.17 takes
-    /// an EC private key; §5.1.6: <c>CKR_KEY_TYPE_INCONSISTENT</c>.
-    /// </summary>
-    public const bool CratonHsmChecksTheDeriveBaseKeyType = false;
-
-    /// <summary>
-    /// False while an Init takes a key of the wrong type that has the usage the operation needs:
-    /// <c>C_SignInit</c> and <c>C_VerifyInit</c> with <c>CKM_ECDSA</c> and an AES key with <c>CKA_SIGN</c> or
-    /// <c>CKA_VERIFY</c>, <c>C_VerifyRecoverInit</c> with <c>CKM_RSA_PKCS</c> and an AES key with
-    /// <c>CKA_VERIFY_RECOVER</c>, and <c>C_EncryptInit</c> with <c>CKM_AES_CBC</c> and an EC public key with
-    /// <c>CKA_ENCRYPT</c>, answer <c>CKR_OK</c>. Without the usage the Init is refused with
-    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>, so the usage is checked and the type is not. PKCS#11 v3.2 §5.1.6:
-    /// <c>CKR_KEY_TYPE_INCONSISTENT</c>.
-    /// </summary>
-    public const bool CratonHsmChecksTheKeyTypeOfAnInit = false;
 
     /// <summary>
     /// False while malformed attribute values are taken: <c>C_CreateObject</c> of a data object with a 4-byte
@@ -265,16 +226,6 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the CKA_COPYABLE cases: see <see cref="CratonHsmKeepsCkaCopyable"/>.</summary>
     public static bool CopyableAvailable => CratonHsmAvailable && CratonHsmKeepsCkaCopyable;
-
-    /// <summary>
-    /// False while <c>C_FindObjects</c> does not find a secret key by its <c>CKA_VALUE</c>, even a non-sensitive one:
-    /// a template of the key's <c>CKA_LABEL</c> and its exact <c>CKA_VALUE</c> finds nothing. PKCS#11 v3.2 §5.7.7: an
-    /// object matches when every attribute of the template equals its own.
-    /// </summary>
-    public const bool CratonHsmFindsASecretKeyByItsValue = false;
-
-    /// <summary>Gate for the search by a sensitive key's value: see <see cref="CratonHsmFindsASecretKeyByItsValue"/>.</summary>
-    public static bool SecretKeyValueSearchAvailable => CratonHsmAvailable && CratonHsmFindsASecretKeyByItsValue;
 
     /// <summary>
     /// False while <c>C_GenerateKeyPair</c> with a <c>CKA_UNIQUE_ID</c> in the private key's template makes the key
@@ -303,6 +254,15 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// digesting operation, and an encryption key was supplied").
     /// </summary>
     public const bool CratonHsmRefusesAKeyNotNeeded = false;
+
+    /// <summary>
+    /// False while a signing operation restored with <c>C_SetOperationState</c> cannot go on: an ECDSA-with-SHA-256
+    /// signature saved after its first part and restored with its own key (<c>CKR_OK</c>) answers the next
+    /// <c>C_SignUpdate</c> with <c>CKR_GENERAL_ERROR</c>, on 0.11.2 and 0.11.5 alike. PKCS#11 v3.2 §5.6.7: the restored
+    /// session continues the operation it saved. CratonHsmQuirkTests.RestoredSignature_QuirkStillPresent fails once it is
+    /// fixed.
+    /// </summary>
+    public const bool CratonHsmContinuesARestoredSignature = false;
 
     /// <summary>
     /// False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> with <c>CKA_MODULUS_BITS</c> 2^32 + 2048 makes a
