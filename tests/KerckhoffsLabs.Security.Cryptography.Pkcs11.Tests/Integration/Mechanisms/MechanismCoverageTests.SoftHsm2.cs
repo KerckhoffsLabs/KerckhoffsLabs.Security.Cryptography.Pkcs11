@@ -121,4 +121,9 @@ public sealed class MechanismCoverageTests_SoftHsm(SoftHsmBackendFixture backend
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void RsaPkcs_EncapsulatesAPkcs1EncryptedSecret() => MechanismCoverageTestCases.Assert_RsaPkcs_EncapsulatesAPkcs1EncryptedSecret(_backend);
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.ShortEncryptDataRefusalAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 refuses short derivation data with CKR_FUNCTION_FAILED")]
+    [InlineData(CKM.CKM_AES_ECB_ENCRYPT_DATA)]
+    [InlineData(CKM.CKM_AES_CBC_ENCRYPT_DATA)]
+    public void AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(CKM mechanism) => MechanismCoverageTestCases.Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(_backend, mechanism);
 }

@@ -828,11 +828,14 @@ internal static class OperationContractTestCases
     // The message-based encryption functions (PKCS#11 v3.0 §5.9, §5.11) through the session's MessageEncrypt and
     // MessageDecrypt: CKM_AES_GCM advertises CKF_MESSAGE_ENCRYPT and CKF_MESSAGE_DECRYPT; two messages, each with its
     // own IV and AAD, come out as the runtime's AES-GCM, ciphertext and tag, and decrypt back; a tampered tag is
-    // refused and gives no plaintext. For a backend that implements the message functions: FreeHSM from 2.10.0.
+    // refused and gives no plaintext. For a backend that implements the message functions (FreeHSM from 2.10.0,
+    // Kryoptic, NSS): a module whose CKM_AES_GCM advertises neither flag does not run it through them, and skips.
     internal static void Assert_MessageEncrypt_AesGcm_MatchesBcl(IPkcs11Backend backend)
     {
         backend.RequireMechanism(CKM.CKM_AES_GCM);
         MechanismFlags flags = FlagsOf(backend, CKM.CKM_AES_GCM);
+        if (!flags.MessageEncrypt && !flags.MessageDecrypt)
+            Assert.Skip("CKM_AES_GCM advertises neither CKF_MESSAGE_ENCRYPT nor CKF_MESSAGE_DECRYPT.");
         Assert.True(flags.MessageEncrypt && flags.MessageDecrypt, "CKM_AES_GCM advertises no CKF_MESSAGE_ENCRYPT and CKF_MESSAGE_DECRYPT.");
         byte[] rawKey = RandomNumberGenerator.GetBytes(32);
 
@@ -875,11 +878,14 @@ internal static class OperationContractTestCases
     // CKF_MESSAGE_VERIFY; one C_MessageSignInit signs two messages through C_SignMessage, each the runtime's HMAC, and
     // one C_MessageVerifyInit verifies them through C_VerifyMessage and refuses a tampered one with
     // CKR_SIGNATURE_INVALID. HMAC takes no per-message parameter (NULL, 0). For a backend that implements the message
-    // functions: FreeHSM from 2.10.0.
+    // functions: FreeHSM from 2.10.0. A module whose CKM_SHA256_HMAC advertises neither flag does not run it through
+    // them, and skips.
     internal static void Assert_SignMessage_Hmac_MatchesBcl(IPkcs11Backend backend)
     {
         backend.RequireMechanism(CKM.CKM_SHA256_HMAC);
         MechanismFlags flags = FlagsOf(backend, CKM.CKM_SHA256_HMAC);
+        if (!flags.MessageSign && !flags.MessageVerify)
+            Assert.Skip("CKM_SHA256_HMAC advertises neither CKF_MESSAGE_SIGN nor CKF_MESSAGE_VERIFY.");
         Assert.True(flags.MessageSign && flags.MessageVerify, "CKM_SHA256_HMAC advertises no CKF_MESSAGE_SIGN and CKF_MESSAGE_VERIFY.");
         byte[] rawKey = RandomNumberGenerator.GetBytes(32);
         byte[][] messages = [Message, [.. Message.Reverse()]];
@@ -918,11 +924,12 @@ internal static class OperationContractTestCases
     // Verification with the signature given first (PKCS#11 v3.2 §5.15.7 to §5.15.10) through the session's
     // VerifySignature: an ECDSA P-256 signature the token made verifies over its data in one part
     // (C_VerifySignature) and streamed (C_VerifySignatureUpdate, C_VerifySignatureFinal), and over other data does
-    // not. For a backend that implements the v3.2 functions: FreeHSM from 2.10.0.
+    // not. For a backend that implements the v3.2 functions (FreeHSM from 2.10.0): the functions are optional, so a
+    // module whose C_VerifySignatureInit answers CKR_FUNCTION_NOT_SUPPORTED, or that has none, skips.
     internal static void Assert_VerifySignature_TakesTheSignatureFirst(IPkcs11Backend backend)
     {
         backend.RequireMechanisms(CKM.CKM_EC_KEY_PAIR_GEN, CKM.CKM_ECDSA_SHA256);
-        WithSession(backend, (_, _, session) =>
+        WithSession(backend, (lowLevel, sid, session) =>
         {
             (ObjectHandle publicKey, ObjectHandle privateKey) = TestKeys.GenerateEcP256KeyPair(session);
             try
@@ -931,6 +938,17 @@ internal static class OperationContractTestCases
                 byte[] signature = session.Sign(ecdsa, privateKey, Message);
                 byte[] other = [.. Message];
                 other[^1] ^= 0x01;
+
+                CKR init;
+                using (var scope = new MechanismParameterScope())
+                {
+                    CK_MECHANISM mech = ecdsa.Marshal(scope, out _);
+                    init = lowLevel.C_VerifySignatureInit(sid, in mech, (NativeCULong)publicKey.ObjectId, signature);
+                }
+                if (init == CKR.CKR_FUNCTION_NOT_SUPPORTED)
+                    Assert.Skip("The module does not implement C_VerifySignatureInit (CKR_FUNCTION_NOT_SUPPORTED).");
+                AssertOk(init, "C_VerifySignatureInit");
+                AssertOk(lowLevel.C_VerifySignature(sid, Message), "C_VerifySignature");
 
                 Assert.True(session.VerifySignature(ecdsa, publicKey, signature, Message), "C_VerifySignature refused the token's own signature.");
                 using (var stream = new MemoryStream(Message))

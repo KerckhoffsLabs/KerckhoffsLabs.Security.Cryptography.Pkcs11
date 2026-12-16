@@ -151,4 +151,8 @@ public sealed class ObjectConformanceTests_FreeHsm(FreeHsmBackendFixture backend
     // FreeHSM has domain parameter objects and CKM_DSA_PARAMETER_GEN from 2.10.0, in the all-mechanisms build.
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void DsaDomainParameters_AreMadeAndGenerated() => ObjectConformanceTestCases.Assert_DsaDomainParameters_AreMadeAndGenerated(_backend);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
+    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call);
 }

@@ -192,4 +192,9 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     // it, on to its own C_CreateObject, which refuses that attribute (CKR_ATTRIBUTE_TYPE_INVALID).
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void CheckValue_IdentifiesTheValue() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend, leavesAnObjectBehind: true);
+
+    // SoftHSM2 refuses CKA_TRUSTED from the user with CKR_ATTRIBUTE_READ_ONLY and keeps the key it made.
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
+    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call, leavesAnObjectBehind: true);
 }

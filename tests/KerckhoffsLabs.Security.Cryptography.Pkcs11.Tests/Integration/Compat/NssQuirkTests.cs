@@ -4,6 +4,8 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -212,5 +214,43 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException,
             $"NSS no longer gives a byte of a protected key away through a one-byte key ({derivation}): make " +
             "NssBackendFixture.NssKeepsAProtectedKeysBytesFromADigest true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void DsaDigestLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_Dsa_DigestOfAnotherLength_IsDataLenRange(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 33-byte digest returned CKR_OK", StringComparison.Ordinal),
+            $"NSS no longer signs a 33-byte CKM_DSA digest ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssHoldsDsaToItsDigestLengths true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void SigningStateUnsaveable_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_SignState_RestoredWithAnotherKey_IsKeyChanged(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_OPERATION_NOT_INITIALIZED", StringComparison.Ordinal),
+            $"NSS no longer answers C_GetOperationState during a signature with CKR_OPERATION_NOT_INITIALIZED ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssReportsASigningStateAsUnsaveable true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void DsaDomainParameters_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_DsaDomainParameters_AreMadeAndGenerated(_backend));
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_FUNCTION_FAILED },
+            $"NSS no longer refuses DSA domain parameters with CKR_FUNCTION_FAILED ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssMakesDsaDomainParametersFromTheirValues true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData(CKM.CKM_AES_ECB_ENCRYPT_DATA)]
+    [InlineData(CKM.CKM_AES_CBC_ENCRYPT_DATA)]
+    public void ShortEncryptData_QuirkStillPresent(CKM mechanism)
+    {
+        Exception? failure = Record.Exception(() => MechanismCoverageTestCases.Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(_backend, mechanism));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_MECHANISM_PARAM_INVALID", StringComparison.Ordinal),
+            $"NSS no longer refuses short {mechanism} data with CKR_MECHANISM_PARAM_INVALID ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssRefusesShortEncryptDataAsDataLenRange true and delete this test.");
     }
 }

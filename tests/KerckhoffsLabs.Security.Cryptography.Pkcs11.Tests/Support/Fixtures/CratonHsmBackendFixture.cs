@@ -64,11 +64,19 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     private const int SlotNumber = 0;
 
-    // The second of the two slots the configuration asks for: TokenAdministrationTestCases' to initialize at will.
+    // The second of the three slots the configuration asks for: TokenAdministrationTestCases' to initialize at will.
     private const int ScratchSlotNumber = 1;
 
     /// <inheritdoc/>
     public NativeCULong? ScratchSlotId { get; }
+
+    // The third slot, whose token nothing initializes but TokenAdministrationTestCases' first-C_InitToken case, once
+    // per fixture.
+    private const int FreshSlotNumber = 2;
+
+    /// <summary>A slot whose token was never initialized, for the case that initializes it the first time; null when
+    /// the module offers no such slot.</summary>
+    public NativeCULong? FreshSlotId { get; }
 
     private readonly string _configPath = string.Empty;
 
@@ -90,6 +98,19 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the private-object cases (nobody, or the SO, logged in): see <see cref="CratonHsmRefusesPrivateObjectsWithoutALogin"/>.</summary>
     public static bool PrivateObjectLoginCheckAvailable => CratonHsmAvailable && CratonHsmRefusesPrivateObjectsWithoutALogin;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of a key with nobody logged in answers <c>CKR_USER_NOT_LOGGED_IN</c> though
+    /// the key is public (<c>CKA_PRIVATE = FALSE</c>): the same class check as
+    /// <see cref="CratonHsmRefusesPrivateObjectsWithoutALogin"/> refuses every <c>CKO_SECRET_KEY</c> and
+    /// <c>CKO_PRIVATE_KEY</c>, token or session object. A public data object is made. PKCS#11 v3.2 §5.7.1: "Only public
+    /// objects can be created unless the normal user is logged in", and §5.6 gives a R/W public session read/write access
+    /// to all public objects. CratonHsmQuirkTests.PublicKeyWithoutALogin_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmMakesPublicKeysWithoutALogin = false;
+
+    /// <summary>Gate for the public token object case: see <see cref="CratonHsmMakesPublicKeysWithoutALogin"/>.</summary>
+    public static bool PublicKeysWithoutALoginAvailable => CratonHsmAvailable && CratonHsmMakesPublicKeysWithoutALogin;
 
     /// <summary>
     /// False while <c>C_CopyObject</c> changes <c>CKA_ALLOWED_MECHANISMS</c>, wider or narrower, with <c>CKR_OK</c>.
@@ -308,7 +329,7 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
         File.WriteAllText(_configPath,
             "[token]\n" +
             "persist_objects = false\n" +
-            "slot_count = 2\n" +
+            "slot_count = 3\n" +
             "\n" +
             "[security]\n" +
             "pbkdf2_iterations = 100000\n" +
@@ -353,6 +374,8 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
             SupportedMechanisms = new HashSet<CKM>(slot.GetMechanismList());
             if (Library.GetSlotList(tokenPresent: false).Any(s => s.SlotId.Value == ScratchSlotNumber))
                 ScratchSlotId = (NativeCULong)ScratchSlotNumber;
+            if (Library.GetSlotList(tokenPresent: false).Any(s => s.SlotId.Value == FreshSlotNumber))
+                FreshSlotId = (NativeCULong)FreshSlotNumber;
         }
         catch
         {

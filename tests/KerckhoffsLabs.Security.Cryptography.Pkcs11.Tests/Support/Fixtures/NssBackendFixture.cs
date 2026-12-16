@@ -511,6 +511,54 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool NssRecordsAGeneratedKeysMechanism = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a 32-byte
+    /// AES key from 16 bytes of data answer <c>CKR_MECHANISM_PARAM_INVALID</c>, and make no key. PKCS#11 v3.2, "Key derivation by data encryption": "If the data is too short to make the requested key then the
+    /// mechanism returns CKR_DATA_LEN_RANGE". NssQuirkTests.ShortEncryptData_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesShortEncryptDataAsDataLenRange = false;
+
+    /// <summary>Gate for the short encrypt-data derivation case: see <see cref="NssRefusesShortEncryptDataAsDataLenRange"/>.</summary>
+    public static bool ShortEncryptDataRefusalAvailable => NssAvailable && NssRefusesShortEncryptDataAsDataLenRange;
+
+    /// <summary>
+    /// False while <c>C_Sign(CKM_DSA)</c> signs a digest of a length PKCS#11 v3.2 does not give the mechanism's input (33
+    /// bytes, under a 2048/256 key) with <c>CKR_OK</c>, and its signature verifies over the digest's first 32 bytes: the
+    /// digest is cut to the subprime's length. PKCS#11 v3.2, "DSA without hashing" (Table "DSA: Key And Data Length"): 20, 28,
+    /// 32, 48 or 64 bytes; §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. NssQuirkTests.DsaDigestLength_QuirkStillPresent fails once it
+    /// is fixed.
+    /// </summary>
+    public const bool NssHoldsDsaToItsDigestLengths = false;
+
+    /// <summary>Gate for the CKM_DSA digest length case: see <see cref="NssHoldsDsaToItsDigestLengths"/>.</summary>
+    public static bool DsaDigestLengthAvailable => NssAvailable && NssHoldsDsaToItsDigestLengths;
+
+    /// <summary>
+    /// False while <c>C_GetOperationState</c> during a signature (<c>CKM_ECDSA_SHA256</c>, after a <c>C_SignUpdate</c>)
+    /// answers <c>CKR_OPERATION_NOT_INITIALIZED</c>: <c>NSC_GetOperationState</c> in <c>lib/softoken/pkcs11c.c</c> looks
+    /// for a digest context only. PKCS#11 v3.2 §5.6.6: a state the module cannot save is <c>CKR_STATE_UNSAVEABLE</c>;
+    /// <c>CKR_OPERATION_NOT_INITIALIZED</c> says no operation is active. NssQuirkTests.SigningStateUnsaveable_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool NssReportsASigningStateAsUnsaveable = false;
+
+    /// <summary>Gate for the signing state case: see <see cref="NssReportsASigningStateAsUnsaveable"/>.</summary>
+    public static bool SigningStateAvailable => NssAvailable && NssReportsASigningStateAsUnsaveable;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of DSA domain parameters (<c>CKO_DOMAIN_PARAMETERS</c>, <c>CKK_DSA</c>, with
+    /// <c>CKA_PRIME</c>, <c>CKA_SUBPRIME</c> and <c>CKA_BASE</c> of 2048/256 parameters a DSA key pair is generated over)
+    /// answers <c>CKR_FUNCTION_FAILED</c>: without the vendor <c>CKA_NSS_PQG_SEED</c>, <c>sftk_handleDSAParameterObject</c>
+    /// in <c>lib/softoken/pkcs11.c</c> calls <c>PQG_VerifyParams</c> with no verification data, which
+    /// <c>lib/freebl/pqg.c</c> refuses as invalid arguments whatever the parameters. PKCS#11 v3.2, "DSA domain parameter objects": those three attributes make them.
+    /// NssQuirkTests.DsaDomainParameters_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssMakesDsaDomainParametersFromTheirValues = false;
+
+    /// <summary>Gate for the DSA domain parameter case: see <see cref="NssMakesDsaDomainParametersFromTheirValues"/>.</summary>
+    public static bool DsaDomainParametersAvailable => NssAvailable && NssMakesDsaDomainParametersFromTheirValues;
+
     /// <summary>Gate for the short attribute buffer case: see <see cref="NssChecksTheAttributeBufferLength"/>.</summary>
     public static bool AttributeBufferLengthAvailable => NssAvailable && NssChecksTheAttributeBufferLength;
 

@@ -90,4 +90,7 @@ public sealed class SessionConformanceTests_WolfPkcs11(WolfPkcs11BackendFixture 
 
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     public void InitToken_WithASessionOpen_IsSessionExists() => SessionConformanceTestCases.Assert_InitToken_WithASessionOpen_IsSessionExists(_backend);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.PublicTokenKeysAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 loses a public key made with nobody logged in at the user's login")]
+    public void PublicTokenObjects_WithoutALogin_AreMadeAndKept() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend);
 }

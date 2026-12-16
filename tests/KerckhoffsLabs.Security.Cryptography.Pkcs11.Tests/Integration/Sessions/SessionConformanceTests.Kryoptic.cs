@@ -105,4 +105,7 @@ public sealed class SessionConformanceTests_Kryoptic(KryopticBackendFixture back
 
     [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     public void InitToken_WithASessionOpen_IsSessionExists() => SessionConformanceTestCases.Assert_InitToken_WithASessionOpen_IsSessionExists(_backend);
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.PublicTokenObjectsAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic makes no token object with nobody logged in")]
+    public void PublicTokenObjects_WithoutALogin_AreMadeAndKept() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend);
 }

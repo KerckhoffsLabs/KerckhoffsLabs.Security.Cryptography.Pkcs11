@@ -22,4 +22,13 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
             "opencryptoki no longer generates an AES key whose template asks for CKK_RSA: set " +
             "OpenCryptokiBackendFixture.OpenCryptokiRefusesAnAesKeyGeneratedAsRsa to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void CheckValue_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("The AES key's CKA_CHECK_VALUE is ;", StringComparison.Ordinal),
+            $"opencryptoki no longer gives an AES key an empty CKA_CHECK_VALUE ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiComputesTheCheckValue to true and delete this test.");
+    }
 }

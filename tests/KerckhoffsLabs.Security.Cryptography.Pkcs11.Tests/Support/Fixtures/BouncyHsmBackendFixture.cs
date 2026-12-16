@@ -413,6 +413,56 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the derived AES key length case: see <see cref="BouncyHsmRefusesAnAesKeyOfAnInvalidLengthAsInvalid"/>.</summary>
     public static bool AesKeyLengthRefusalAvailable => BouncyHsmAvailable && BouncyHsmRefusesAnAesKeyOfAnInvalidLengthAsInvalid;
 
+    /// <summary>
+    /// False while the normal user can make a key with <c>CKA_TRUSTED = TRUE</c>: <c>C_CreateObject</c> and
+    /// <c>C_GenerateKey</c> both succeed. <c>SecretKeyObject.CkaTrusted</c> is a plain attribute that nothing checks
+    /// against the session's user (<c>BouncyHsm.Core/Services/Contracts/Entities/SecretKeyObject.cs</c>). PKCS#11 v3.2
+    /// "Secret key objects", footnote 10: only the SO can set <c>CKA_TRUSTED</c> to TRUE, and §4.1.1 point 3 gives
+    /// <c>CKR_ATTRIBUTE_READ_ONLY</c>. A user-made trusted key can wrap the keys that have
+    /// <c>CKA_WRAP_WITH_TRUSTED = TRUE</c> out of the token. BouncyHsmQuirkTests.TrustedKeyByTheUser_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmRefusesATrustedKeyFromTheUser = false;
+
+    /// <summary>Gate for the user-made trusted key case: see <see cref="BouncyHsmRefusesATrustedKeyFromTheUser"/>.</summary>
+    public static bool TrustedKeyRefusalAvailable => BouncyHsmAvailable && BouncyHsmRefusesATrustedKeyFromTheUser;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of an AES key takes a <c>CKA_CHECK_VALUE</c> that does not match the key:
+    /// <c>SecretKeyObject.ReComputeAttributes</c> leaves it unchecked ("this.CkaCheckValue is not implemeted - is
+    /// ingored"). PKCS#11 v3.2 "Secret key objects": a supplied value, if the attribute is supported, "MUST match what
+    /// the library calculates it to be or the library returns a CKR_ATTRIBUTE_VALUE_INVALID". The value read back for a
+    /// key made without one is right. BouncyHsmQuirkTests.WrongCheckValue_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksACheckValueInTheTemplate = false;
+
+    /// <summary>Gate for the CKA_CHECK_VALUE case: see <see cref="BouncyHsmChecksACheckValueInTheTemplate"/>.</summary>
+    public static bool CheckValueAvailable => BouncyHsmAvailable && BouncyHsmChecksACheckValueInTheTemplate;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of a public token object with nobody logged in answers
+    /// <c>CKR_USER_NOT_LOGGED_IN</c> ("A logged in user is required to write to the token (CKA_TOKEN = true)",
+    /// <c>BouncyHsm.Core/Services/P11Handlers/Common/P11HwServicesExtensions.cs</c>), a data object included. PKCS#11
+    /// v3.2 §5.7.1: "Only public objects can be created unless the normal user is logged in", and §5.6 gives a R/W
+    /// public session read/write access to all public objects, token objects included.
+    /// BouncyHsmQuirkTests.PublicTokenObjectWithoutALogin_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmMakesPublicTokenObjectsWithoutALogin = false;
+
+    /// <summary>Gate for the public token objects case: see <see cref="BouncyHsmMakesPublicTokenObjectsWithoutALogin"/>.</summary>
+    public static bool PublicTokenObjectsAvailable => BouncyHsmAvailable && BouncyHsmMakesPublicTokenObjectsWithoutALogin;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>CKM_AES_CBC_ENCRYPT_DATA</c> of a key longer than
+    /// their data answer <c>CKR_TEMPLATE_INCONSISTENT</c> (<c>DeriveKeyGeneratorBase.TryUpdateValueLen</c>: "CKA_VALUE_LEN
+    /// is inconsistent with used mechanism type"). PKCS#11 v3.2 "Key derivation by data encryption": data shorter than the
+    /// key is <c>CKR_DATA_LEN_RANGE</c>. BouncyHsmQuirkTests.ShortEncryptData_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmRefusesShortEncryptDataAsDataLenRange = false;
+
+    /// <summary>Gate for the short encrypt-data case: see <see cref="BouncyHsmRefusesShortEncryptDataAsDataLenRange"/>.</summary>
+    public static bool ShortEncryptDataRefusalAvailable => BouncyHsmAvailable && BouncyHsmRefusesShortEncryptDataAsDataLenRange;
+
     public BouncyHsmBackendFixture()
     {
         if (!BouncyHsmAvailable) return;
