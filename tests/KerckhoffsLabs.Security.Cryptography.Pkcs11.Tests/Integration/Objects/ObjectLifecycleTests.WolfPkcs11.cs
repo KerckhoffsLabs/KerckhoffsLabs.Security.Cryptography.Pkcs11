@@ -10,4 +10,7 @@ public sealed class ObjectLifecycleTests_WolfPkcs11(WolfPkcs11BackendFixture bac
 
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     public void CreateFindDestroy_DataObject() => ObjectLifecycleTestCases.Assert_CreateFindDestroy_DataObject(_backend);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void DestroyingALowHandle_DoesNotAliasANewObject() => ObjectLifecycleTestCases.Assert_DestroyingALowHandle_DoesNotAliasANewObject(_backend);
 }

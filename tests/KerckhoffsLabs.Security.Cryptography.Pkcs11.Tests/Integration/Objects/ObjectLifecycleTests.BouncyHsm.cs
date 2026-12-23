@@ -10,4 +10,7 @@ public sealed class ObjectLifecycleTests_BouncyHsm(BouncyHsmBackendFixture backe
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void CreateFindDestroy_DataObject() => ObjectLifecycleTestCases.Assert_CreateFindDestroy_DataObject(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void DestroyingALowHandle_DoesNotAliasANewObject() => ObjectLifecycleTestCases.Assert_DestroyingALowHandle_DoesNotAliasANewObject(_backend);
 }

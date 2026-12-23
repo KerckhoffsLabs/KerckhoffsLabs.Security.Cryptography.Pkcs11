@@ -148,7 +148,7 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     private static bool Exists(string? path) => path is not null && File.Exists(path);
 
-    // What tpm2-pkcs11 at the vendored commit (master a5156c5, after 1.10.1) doesn't do, or does wrong, that
+    // What tpm2-pkcs11 at the vendored commit (master 0207c34, after 1.10.1) doesn't do, or does wrong, that
     // the shared cases run into. Each flag is false while it stands, and its gate below skips the cases it
     // breaks; set it to true once fixed upstream.
 
