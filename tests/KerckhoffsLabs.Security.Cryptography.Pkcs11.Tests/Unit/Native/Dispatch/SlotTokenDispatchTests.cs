@@ -49,7 +49,7 @@ public sealed class SlotTokenDispatchTests
         new(nameof(LowLevelPkcs11Library.C_InitToken), l => l.C_InitToken((NativeCULong)Slot, "1234"u8, Label)),
         new(nameof(LowLevelPkcs11Library.C_WaitForSlotEvent), l =>
         {
-            CKR rv = l.C_WaitForSlotEvent((NativeCULong)(ulong)CKF.CKF_DONT_BLOCK, out NativeCULong slot, IntPtr.Zero);
+            CKR rv = l.C_WaitForSlotEvent((NativeCULong)CKF.CKF_DONT_BLOCK, out NativeCULong slot, IntPtr.Zero);
             return rv == CKR.CKR_OK && (ulong)slot != Slot ? CKR.CKR_GENERAL_ERROR : rv;
         }),
     }.ToDictionary(c => c.Function, StringComparer.Ordinal);
@@ -113,6 +113,71 @@ public sealed class SlotTokenDispatchTests
 
         Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetSlotList(true, [], out _));
         Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetMechanismList((NativeCULong)Slot, [], out _));
+    }
+
+    // An info struct reaches the module zeroed, every time, so a module that ORs its flags into the caller's struct
+    // rather than setting them (SoftHSM 2.6.1 did for CK_MECHANISM_INFO.flags) cannot report a capability it does
+    // not have. Each call is preceded by one that leaves the same stack dirty with other bits.
+    [Fact]
+    public void InfoStructs_ReachTheModuleZeroed_SoAnOringModuleInventsNothing()
+    {
+        using var module = new OringModule();
+        using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
+
+        for (int i = 0; i < 3; i++)
+        {
+            module.Bits = 0xFF00;
+            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetMechanismInfo((NativeCULong)Slot, CKM.CKM_AES_GCM, out _));
+            module.Bits = CKF.CKF_DECRYPT;
+            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetMechanismInfo((NativeCULong)Slot, CKM.CKM_AES_GCM, out CK_MECHANISM_INFO mechanism));
+            Assert.Equal(CKF.CKF_DECRYPT, (ulong)mechanism.Flags);
+            Assert.Equal(0UL, (ulong)mechanism.MinKeySize);
+
+            module.Bits = 0xFF00;
+            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetSlotInfo((NativeCULong)Slot, out _));
+            module.Bits = CKF.CKF_TOKEN_PRESENT;
+            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetSlotInfo((NativeCULong)Slot, out CK_SLOT_INFO slot));
+            Assert.Equal(CKF.CKF_TOKEN_PRESENT, (ulong)slot.Flags);
+
+            module.Bits = 0xFF00;
+            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetTokenInfo((NativeCULong)Slot, out _));
+            module.Bits = CKF.CKF_RNG;
+            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetTokenInfo((NativeCULong)Slot, out CK_TOKEN_INFO token));
+            Assert.Equal(CKF.CKF_RNG, (ulong)token.Flags);
+        }
+        Assert.Empty(module.DirtyOnEntry);
+    }
+
+    // ORs Bits into each info struct's flags, and records any struct that did not arrive zeroed.
+    private sealed class OringModule : FakeModule
+    {
+        public ulong Bits { get; set; }
+
+        public List<string> DirtyOnEntry { get; } = [];
+
+        protected override CKR C_GetMechanismInfo(NativeCULong slotId, NativeCULong type, ref CK_MECHANISM_INFO info)
+        {
+            if ((ulong)info.Flags != 0 || (ulong)info.MinKeySize != 0 || (ulong)info.MaxKeySize != 0)
+                DirtyOnEntry.Add($"CK_MECHANISM_INFO flags {info.Flags}");
+            info.Flags = (NativeCULong)((ulong)info.Flags | Bits);
+            return CKR.CKR_OK;
+        }
+
+        protected override CKR C_GetSlotInfo(NativeCULong slotId, ref CK_SLOT_INFO info)
+        {
+            if ((ulong)info.Flags != 0)
+                DirtyOnEntry.Add($"CK_SLOT_INFO flags {info.Flags}");
+            info.Flags = (NativeCULong)((ulong)info.Flags | Bits);
+            return CKR.CKR_OK;
+        }
+
+        protected override CKR C_GetTokenInfo(NativeCULong slotId, ref CK_TOKEN_INFO info)
+        {
+            if ((ulong)info.Flags != 0)
+                DirtyOnEntry.Add($"CK_TOKEN_INFO flags {info.Flags}");
+            info.Flags = (NativeCULong)((ulong)info.Flags | Bits);
+            return CKR.CKR_OK;
+        }
     }
 
     private sealed class SlotModule : FakeModule
