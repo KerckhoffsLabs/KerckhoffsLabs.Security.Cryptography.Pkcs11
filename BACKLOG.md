@@ -594,22 +594,22 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (malformed CKA_EC_POINT import)
 
-### [BL-207] EC and Edwards public keys are imported without point validation on Craton HSM, Kryoptic, FreeHSM, NSS and BouncyHsm
+### [BL-207] EC and Edwards public keys are imported without point validation on Craton HSM, Kryoptic, FreeHSM, NSS, BouncyHsm and opencryptoki
 - **Area:** QA
 - **Severity:** Medium
 - **Effort:** S
-- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`CratonHsmValidatesAnImportedEcPoint`, `KryopticChecksAnImportedEcPointIsOnTheCurve`, `FreeHsmChecksAnImportedEdwardsPointIsOnTheCurve`, `NssChecksAnImportedEdwardsPointIsOnTheCurve`, `NssChecksTheDerLengthOfCkaEcParams`, `BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve`)
-- **Problem:** `C_CreateObject` stores a public key whose point is not on its curve: Craton HSM for P-256, P-521 (also truncated, infinity and a lying DER length) and Ed25519; Kryoptic for P-256, P-521 and Ed25519; FreeHSM, NSS and BouncyHsm for Ed25519 (y = 2, and the small-order identity). NSS also stores a P-256 or P-521 key whose OID's DER length claims a byte too many. Each key is refused at first use, and none verifies the genuine signature, but an Ed25519 identity key verifies a signature made without any private key wherever it is taken. The invalid-curve class (CVE-2021-3798 pattern) starts with such a key.
-- **Proposed action:** Report each upstream. After a bump with a fix, the backend's `MalformedEcPublicKey_IsRefused` rows (and, for Craton HSM, NSS and BouncyHsm, the `*_QuirkStillPresent` tripwire) fail; set the flag to true.
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`CratonHsmValidatesAnImportedEcPoint`, `KryopticChecksAnImportedEcPointIsOnTheCurve`, `FreeHsmChecksAnImportedEdwardsPointIsOnTheCurve`, `NssChecksAnImportedEdwardsPointIsOnTheCurve`, `NssChecksTheDerLengthOfCkaEcParams`, `BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve`, `OpenCryptokiChecksAnImportedEdwardsPointIsOnTheCurve`)
+- **Problem:** `C_CreateObject` stores a public key whose point is not on its curve: Craton HSM for P-256, P-521 (also truncated, infinity and a lying DER length) and Ed25519; Kryoptic for P-256, P-521 and Ed25519; FreeHSM, NSS, BouncyHsm and opencryptoki for Ed25519 (y = 2, and the small-order identity). NSS also stores a P-256 or P-521 key whose OID's DER length claims a byte too many. Each key is refused at first use, and none verifies the genuine signature, but an Ed25519 identity key verifies a signature made without any private key wherever it is taken. The invalid-curve class (CVE-2021-3798 pattern) starts with such a key.
+- **Proposed action:** Report each upstream. After a bump with a fix, the backend's `MalformedEcPublicKey_IsRefused` rows (and, for Craton HSM, NSS, BouncyHsm and opencryptoki, the `*_QuirkStillPresent` tripwire) fail; set the flag to true.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (malformed CKA_EC_POINT import)
 
-### [BL-209] A CKA_SEED beside CKA_VALUE goes unchecked on SoftHSM, FreeHSM, BouncyHsm and Craton HSM; SoftHSM cannot decapsulate with a value-only ML-KEM key
+### [BL-209] A bad CKA_SEED goes unchecked on SoftHSM, FreeHSM, BouncyHsm, Craton HSM and opencryptoki; SoftHSM cannot decapsulate with a value-only ML-KEM key
 - **Area:** QA
 - **Severity:** Medium
 - **Effort:** S
-- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`SoftHsmChecksTheSeedOfAnImportedPqcKey`, `FreeHsmChecksTheSeedOfAnImportedPqcKey`, `BouncyHsmChecksTheSeedOfAnImportedMlDsaKey`, `CratonHsmChecksTheSeedOfAnImportedMlDsaKey`, `SoftHsmDecapsulatesWithAKeyImportedFromItsValue`)
-- **Problem:** `C_CreateObject` of an ML-KEM or ML-DSA private key takes a `CKA_SEED` of the wrong length, or the seed of another key than its `CKA_VALUE`, and stores both (Craton HSM even from a bad seed alone). The keys act as their `CKA_VALUE` in every case we could use, but a token that holds two keys under one handle answers by whichever attribute it reads: a later copy, wrap or re-derivation from the seed would give the other key. Separately, SoftHSM 3b019dd answers `C_DecapsulateKey` with `CKR_GENERAL_ERROR` for an ML-KEM key imported from its `CKA_VALUE` alone (the ACVP form), and reports `CKM_ML_KEM_KEY_PAIR_GEN`'s key-size range in decapsulation-key bytes, which had silently skipped every SoftHSM ML-KEM case since the bump.
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`SoftHsmChecksTheSeedOfAnImportedPqcKey`, `FreeHsmChecksTheSeedOfAnImportedPqcKey`, `BouncyHsmChecksTheSeedOfAnImportedMlDsaKey`, `CratonHsmChecksTheSeedOfAnImportedMlDsaKey`, `OpenCryptokiChecksTheSeedOfAnImportedPqcKey`, `SoftHsmDecapsulatesWithAKeyImportedFromItsValue`)
+- **Problem:** `C_CreateObject` of an ML-KEM or ML-DSA private key takes a `CKA_SEED` of the wrong length, or the seed of another key than its `CKA_VALUE`, and stores both (Craton HSM and opencryptoki even from a bad seed alone). The keys act as their `CKA_VALUE` in every case we could use, but a token that holds two keys under one handle answers by whichever attribute it reads: a later copy, wrap or re-derivation from the seed would give the other key. Separately, SoftHSM 3b019dd answers `C_DecapsulateKey` with `CKR_GENERAL_ERROR` for an ML-KEM key imported from its `CKA_VALUE` alone (the ACVP form), and reports `CKM_ML_KEM_KEY_PAIR_GEN`'s key-size range in decapsulation-key bytes, which had silently skipped every SoftHSM ML-KEM case since the bump.
 - **Proposed action:** Report upstream. After a bump with a fix, `PqcImportTests_*.PqcPrivateKey_BadSeed_IsRefused` (or the `MlDsaBadSeed_QuirkStillPresent` tripwires) and `SoftHsmQuirkTests.MlKemValueImport_QuirkStillPresent` fail; set the flag to true.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (PQC import)
@@ -777,12 +777,12 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
 
 
-### [BL-208] Post-quantum keys of the wrong length are imported on NSS, BouncyHsm and Craton HSM
+### [BL-208] Post-quantum keys of the wrong length are imported on NSS, opencryptoki, BouncyHsm and Craton HSM
 - **Area:** QA
 - **Severity:** Low
 - **Effort:** S
-- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`NssChecksTheLengthOfAPqcKey`, `BouncyHsmChecksTheLengthOfAPqcKey`, `CratonHsmChecksTheLengthOfAPqcKey`)
-- **Problem:** `C_CreateObject` stores an ML-KEM, ML-DSA or SLH-DSA key whose `CKA_VALUE` is one byte short or long, or is labelled with another parameter set's `CKA_PARAMETER_SET`: NSS for ML-KEM and ML-DSA keys, BouncyHsm for every private key and the ML-KEM and SLH-DSA public keys, Craton HSM for ML-DSA and SLH-DSA keys. FIPS 203 §8, FIPS 204 §4 and FIPS 205 §11 fix the lengths; PKCS#11 v3.2 §5.7 has `CKR_ATTRIBUTE_VALUE_INVALID`. The library reads `CKA_PARAMETER_SET` from the token (`GetMLDsaPrivateKey`), so such a key carries a parameter set its bytes do not have.
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`NssChecksTheLengthOfAPqcKey`, `OpenCryptokiChecksTheLengthOfAPqcKey`, `BouncyHsmChecksTheLengthOfAPqcKey`, `CratonHsmChecksTheLengthOfAPqcKey`)
+- **Problem:** `C_CreateObject` stores an ML-KEM, ML-DSA or SLH-DSA key whose `CKA_VALUE` is one byte short or long, or is labelled with another parameter set's `CKA_PARAMETER_SET`: NSS and opencryptoki for ML-KEM and ML-DSA keys, BouncyHsm for every private key and the ML-KEM and SLH-DSA public keys, Craton HSM for ML-DSA and SLH-DSA keys. FIPS 203 §8, FIPS 204 §4 and FIPS 205 §11 fix the lengths; PKCS#11 v3.2 §5.7 has `CKR_ATTRIBUTE_VALUE_INVALID`. The library reads `CKA_PARAMETER_SET` from the token (`GetMLDsaPrivateKey`), so such a key carries a parameter set its bytes do not have.
 - **Proposed action:** Report upstream. After a bump with a fix, `PqcImportTests_*.PqcKey_MalformedValue_IsRefused` and the `PqcKeyOfTheWrongLength_QuirkStillPresent` tripwires fail; set the flag to true.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (PQC import)

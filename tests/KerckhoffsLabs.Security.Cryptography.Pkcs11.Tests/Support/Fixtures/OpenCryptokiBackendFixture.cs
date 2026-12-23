@@ -292,6 +292,31 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// OpenCryptokiQuirkTests.OverlongHmacVerify_QuirkStillPresent fails once it is fixed.</summary>
     public const bool OpenCryptokiRefusesAnOverlongHmacOnVerify = false;
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
+    /// (y = 2), or is the small-order identity; a P-256 or P-521 point off the curve it refuses (with
+    /// <c>CKR_FUNCTION_FAILED</c>). PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// OpenCryptokiQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiChecksAnImportedEdwardsPointIsOnTheCurve = false;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores an ML-KEM-768 or ML-DSA-65 public or private key whose
+    /// <c>CKA_VALUE</c> is one byte short or long, or is labelled with another parameter set's <c>CKA_PARAMETER_SET</c>.
+    /// FIPS 203 §8 and FIPS 204 §4 fix the lengths; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// OpenCryptokiQuirkTests.PqcKeyOfTheWrongLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiChecksTheLengthOfAPqcKey = false;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of an ML-KEM or ML-DSA private key takes a <c>CKA_SEED</c> one byte short or
+    /// long, alone, or a seed beside a <c>CKA_VALUE</c> that is another key's. FIPS 203 §7.1 and FIPS 204 §6.1 fix the
+    /// seed's length (64 and 32 bytes) and the key it expands to; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>
+    /// or <c>CKR_TEMPLATE_INCONSISTENT</c>. A valid seed alone gives the right key.
+    /// OpenCryptokiQuirkTests.PqcBadSeed_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiChecksTheSeedOfAnImportedPqcKey = false;
+
     /// <summary>Gate for the empty HMAC verify case: see <see cref="OpenCryptokiVerifiesAnEmptyHmacStream"/>.</summary>
     public static bool EmptyHmacStreamVerifyAvailable => OpenCryptokiAvailable && OpenCryptokiVerifiesAnEmptyHmacStream;
 

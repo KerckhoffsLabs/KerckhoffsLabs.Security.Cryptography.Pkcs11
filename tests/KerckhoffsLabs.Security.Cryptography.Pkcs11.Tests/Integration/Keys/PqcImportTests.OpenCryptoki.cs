@@ -21,10 +21,16 @@ public sealed class PqcImportTests_OpenCryptoki(OpenCryptokiBackendFixture backe
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(PqcImportTestCases.BadSeeds), MemberType = typeof(PqcImportTestCases))]
     public void PqcPrivateKey_BadSeed_IsRefused(string parameterSet, string row) =>
-        PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, parameterSet, row);
+        PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, parameterSet, row,
+            acceptedBecause: OpenCryptokiBackendFixture.OpenCryptokiChecksTheSeedOfAnImportedPqcKey
+                ? null
+                : "opencryptoki stores an ML-KEM or ML-DSA private key whose CKA_SEED is the wrong length, or contradicts its CKA_VALUE.");
 
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(PqcImportTestCases.MalformedValues), MemberType = typeof(PqcImportTestCases))]
     public void PqcKey_MalformedValue_IsRefused(string parameterSet, string row) =>
-        PqcImportTestCases.Assert_PqcKey_MalformedValue_IsRefused(_backend, parameterSet, row);
+        PqcImportTestCases.Assert_PqcKey_MalformedValue_IsRefused(_backend, parameterSet, row,
+            acceptedBecause: OpenCryptokiBackendFixture.OpenCryptokiChecksTheLengthOfAPqcKey
+                ? null
+                : "opencryptoki stores an ML-KEM or ML-DSA key of another parameter set's length.");
 }
