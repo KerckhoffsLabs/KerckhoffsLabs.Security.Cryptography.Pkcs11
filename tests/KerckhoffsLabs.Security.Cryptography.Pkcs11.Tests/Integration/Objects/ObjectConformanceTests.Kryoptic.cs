@@ -157,4 +157,15 @@ public sealed class ObjectConformanceTests_Kryoptic(KryopticBackendFixture backe
     [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
+
+    // Kryoptic refuses an OID whose DER length lies, or whose last subidentifier never ends, with CKR_GENERAL_ERROR, and
+    // a P-256 or P-521 point whose DER length lies with CKR_DEVICE_ERROR: refusals, with the wrong code.
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedEcPublicKey_IsRefused(string row) =>
+        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row,
+            acceptedBecause: !KryopticBackendFixture.KryopticChecksAnImportedEcPointIsOnTheCurve && (row.EndsWith("off the curve", StringComparison.Ordinal) || row == "Ed25519: the identity point")
+                ? "Kryoptic stores an EC or Edwards public key whose point is not on the curve."
+                : null,
+            alsoAccepted: [CKR.CKR_GENERAL_ERROR, CKR.CKR_DEVICE_ERROR]);
 }

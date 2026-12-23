@@ -541,6 +541,14 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
         _ => null,
     };
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
+    /// (y = 2), or is the small-order identity; its P-256 and P-521 points it checks. PKCS#11 v3.2 §4.1.1 and §5.7:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. BouncyHsmQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it
+    /// is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve = false;
+
     public BouncyHsmBackendFixture()
     {
         if (!BouncyHsmAvailable) return;

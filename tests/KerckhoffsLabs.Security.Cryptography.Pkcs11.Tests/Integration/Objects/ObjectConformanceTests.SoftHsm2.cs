@@ -210,4 +210,12 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedEcPublicKey_IsRefused(string row) =>
+        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row,
+            acceptedBecause: SoftHsmBackendFixture.SoftHsmValidatesAnImportedEcPublicKey || row.EndsWith("compressed", StringComparison.Ordinal)
+                ? null
+                : "SoftHSM stores an EC public key without checking its CKA_EC_PARAMS or CKA_EC_POINT.");
 }

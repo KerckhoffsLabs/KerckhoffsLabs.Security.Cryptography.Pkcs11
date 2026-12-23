@@ -187,4 +187,14 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedEcPublicKey_IsRefused(string row) =>
+        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row,
+            acceptedBecause: !NssBackendFixture.NssChecksTheDerLengthOfCkaEcParams && row.StartsWith("P-", StringComparison.Ordinal) && row.EndsWith("an OID with a bad DER length", StringComparison.Ordinal)
+                ? "NSS stores an EC public key whose CKA_EC_PARAMS OID claims one byte more than it has."
+                : !NssBackendFixture.NssChecksAnImportedEdwardsPointIsOnTheCurve && row is "Ed25519: off the curve" or "Ed25519: the identity point"
+                ? "NSS stores an Ed25519 public key whose point is not on the curve, or is the identity."
+                : null);
 }

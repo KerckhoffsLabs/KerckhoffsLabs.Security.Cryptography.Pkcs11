@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 86, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 42 (16 partly resolved) | Low: 39 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 88, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 44 (16 partly resolved) | Low: 39 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -583,6 +583,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it to NSS (the change was meant for truncated-MAC TLS use, which `CKM_*_HMAC_GENERAL` already covers). After a `vendor/nss` bump with a fix, `NssQuirkTests.TruncatedHmacVerify_QuirkStillPresent` fails. Then set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
+
+### [BL-206] SoftHSM stores an EC public key it never checks, and crashes in C_Verify on one with an unknown curve
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/SoftHsmBackendFixture.cs` (`SoftHsmValidatesAnImportedEcPublicKey`); `vendor/softhsmv2/src/lib/SoftHSM.cpp` (`CreateObject`), `src/lib/crypto/OSSLECPublicKey.cpp`
+- **Problem:** SoftHSM 3b019dd's `C_CreateObject` takes a P-256, P-521 or Ed25519 public key whatever its `CKA_EC_PARAMS` and `CKA_EC_POINT` hold: an unknown, truncated or unterminated OID, a point off the curve, one byte short, the point at infinity, an OCTET STRING whose length lies. PKCS#11 v3.2 §4.1.1 and §5.7 want `CKR_ATTRIBUTE_VALUE_INVALID` or `CKR_CURVE_NOT_SUPPORTED`. A key at infinity verifies an ECDSA signature made without any private key ((r, s) = (x(G), e)). `C_Verify` with a key on an unknown OID kills the process (SIGSEGV, seen locally under `CryptoPolicy.AllowInsecure`). The library's Recommended policy refuses to use a key on a curve it does not know, so callers on the default policy never reach the crash.
+- **Proposed action:** Report upstream (validate the OID and the point at import: `EC_POINT_oct2point` plus `EC_POINT_is_on_curve`, refuse infinity). After a `vendor/softhsmv2` bump with the fix, `ObjectConformanceTests_SoftHsm.MalformedEcPublicKey_IsRefused` fails; set the flag to true.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (malformed CKA_EC_POINT import)
+
+### [BL-207] EC and Edwards public keys are imported without point validation on Craton HSM, Kryoptic, FreeHSM, NSS and BouncyHsm
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`CratonHsmValidatesAnImportedEcPoint`, `KryopticChecksAnImportedEcPointIsOnTheCurve`, `FreeHsmChecksAnImportedEdwardsPointIsOnTheCurve`, `NssChecksAnImportedEdwardsPointIsOnTheCurve`, `NssChecksTheDerLengthOfCkaEcParams`, `BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve`)
+- **Problem:** `C_CreateObject` stores a public key whose point is not on its curve: Craton HSM for P-256, P-521 (also truncated, infinity and a lying DER length) and Ed25519; Kryoptic for P-256, P-521 and Ed25519; FreeHSM, NSS and BouncyHsm for Ed25519 (y = 2, and the small-order identity). NSS also stores a P-256 or P-521 key whose OID's DER length claims a byte too many. Each key is refused at first use, and none verifies the genuine signature, but an Ed25519 identity key verifies a signature made without any private key wherever it is taken. The invalid-curve class (CVE-2021-3798 pattern) starts with such a key.
+- **Proposed action:** Report each upstream. After a bump with a fix, the backend's `MalformedEcPublicKey_IsRefused` rows (and, for Craton HSM, NSS and BouncyHsm, the `*_QuirkStillPresent` tripwire) fail; set the flag to true.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (malformed CKA_EC_POINT import)
 
 ## Low
 

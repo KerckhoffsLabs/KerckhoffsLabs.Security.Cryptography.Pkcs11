@@ -353,6 +353,14 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
         _ => null,
     };
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores a P-256, P-521 or Ed25519 public key whose <c>CKA_EC_POINT</c> is not on
+    /// the curve, or is Ed25519's small-order identity; a point of the wrong length or a bad OID it refuses. PKCS#11 v3.2
+    /// §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. The key is refused at first use.
+    /// ObjectConformanceTests_Kryoptic.MalformedEcPublicKey_IsRefused fails once it is fixed.
+    /// </summary>
+    public const bool KryopticChecksAnImportedEcPointIsOnTheCurve = false;
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="KryopticRaisesThePinCountLowFlagOnAWrongPin"/>.</summary>
     public static bool PinCountFlagsAvailable => KryopticAvailable && KryopticRaisesThePinCountLowFlagOnAWrongPin;
 

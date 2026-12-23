@@ -349,6 +349,14 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
         _ => null,
     };
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores a P-256, P-521 or Ed25519 public key whose <c>CKA_EC_POINT</c> is off the
+    /// curve, one byte short, the point at infinity, an OCTET STRING whose length lies, or Ed25519's identity; a bad
+    /// OID it refuses. PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. The key is refused at first
+    /// use. CratonHsmQuirkTests.MalformedEcPoint_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmValidatesAnImportedEcPoint = false;
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="CratonHsmReportsThePinCountFlags"/>.</summary>
     public static bool PinCountFlagsAvailable => CratonHsmAvailable && CratonHsmReportsThePinCountFlags;
 

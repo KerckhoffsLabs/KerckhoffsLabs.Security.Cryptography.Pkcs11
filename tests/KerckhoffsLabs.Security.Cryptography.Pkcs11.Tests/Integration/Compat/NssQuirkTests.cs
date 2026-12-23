@@ -359,4 +359,26 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"NSS no longer verifies half an HMAC as the HMAC ({failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssChecksAnHmacLengthOnVerify true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void EcParamsDerLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, "P-256: an OID with a bad DER length"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"A P-256 public key whose OID claims a byte too many is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssChecksTheDerLengthOfCkaEcParams to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void EdwardsPointOffTheCurve_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, "Ed25519: off the curve"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An Ed25519 public key whose point is off the curve is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssChecksAnImportedEdwardsPointIsOnTheCurve to true and delete this test.");
+    }
 }

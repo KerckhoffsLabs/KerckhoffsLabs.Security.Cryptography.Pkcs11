@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -1048,6 +1049,255 @@ internal static class ObjectConformanceTestCases
             Assert.Empty(session.FindAllObjects([attrLabel]));
         });
     }
+
+    // === EC public keys with a malformed point or curve =========================
+
+    public static TheoryData<string> MalformedEcPublicKeys =>
+    [
+        .. new[] { "P-256", "P-521" }.SelectMany(c => new[]
+        {
+            "off the curve", "truncated", "a DER length that lies", "the point at infinity", "compressed",
+            "an unknown OID", "a truncated OID", "an OID with a bad DER length", "a badly encoded OID",
+        }.Select(m => $"{c}: {m}")),
+        .. new[] { "off the curve", "truncated", "a DER length that lies", "the identity point", "an unknown OID", "a truncated OID", "an OID with a bad DER length" }
+            .Select(m => $"Ed25519: {m}"),
+        .. new[] { "truncated", "a DER length that lies", "an unknown OID", "a truncated OID", "an OID with a bad DER length" }
+            .Select(m => $"X25519: {m}"),
+    ];
+
+    // An OID no curve has (8df40df3 in pkcs11-check).
+    private static readonly byte[] UnknownCurveOid = [0x06, 0x05, 0xDE, 0xAD, 0xBE, 0xEF, 0x00];
+
+    // C_CreateObject of an EC public key (PKCS#11 v3.2 §6.3.3, §6.3.5, §6.3.7) whose CKA_EC_POINT is no point of the
+    // curve: off it, one byte short, an OCTET STRING whose length promises more bytes than follow, the point at infinity
+    // (00) or Ed25519's small-order identity; or whose CKA_EC_PARAMS is an OID no curve has, a prefix of the curve's
+    // (06 07 ... for P-256, an arc, not a curve), one whose DER length lies, or one whose last subidentifier never ends.
+    // The token refuses it (§4.1.1, §5.7: ATTRIBUTE_VALUE_INVALID, or DOMAIN_PARAMS_INVALID, CURVE_NOT_SUPPORTED,
+    // TEMPLATE_INCONSISTENT, PUBLIC_KEY_INVALID) and creates nothing. A token may take a compressed point (X9.62 §4.3.6),
+    // but then it is the same key: it verifies the signature the uncompressed one does. Each row first imports the valid
+    // point and verifies a signature with it, so a token without the curve skips. acceptedBecause records a backend that
+    // makes the key anyway: it must still read back as given, bare or in its OCTET STRING (not as a key on another
+    // curve), and refuse at first use, failing to verify the genuine signature; then the row skips with the reason, and
+    // fails once the backend refuses it, so the declaration goes. A key at infinity or Ed25519's identity that verifies a
+    // signature made without any private key says so in the skip: both signature equations hold for it, so its import
+    // is the fault. The library refuses to use a key on a curve
+    // it does not know (CryptoPolicyViolationException), which counts as the refusal at first use: SoftHSM crashes in
+    // C_Verify with a key on an unknown OID, so the OID rows never reach the token's own use.
+    internal static void Assert_MalformedEcPublicKey_IsRefused(
+        IPkcs11Backend backend, string row, string? acceptedBecause = null, CKR[]? alsoAccepted = null)
+    {
+        string curve = row[..row.IndexOf(':')];
+        string malformation = row[(row.IndexOf(':') + 2)..];
+        bool weierstrass = curve.StartsWith("P-", StringComparison.Ordinal);
+
+        WithSession(backend, session =>
+        {
+            ValidEcKey valid = curve switch
+            {
+                "Ed25519" => GenerateCurve25519Key(backend, session, edwards: true),
+                "X25519" => GenerateCurve25519Key(backend, session, edwards: false),
+                _ => WeierstrassKey(backend, curve),
+            };
+            string label = $"kl-ec-point-{Guid.NewGuid():N}";
+            using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PUBLIC_KEY);
+            using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, valid.KeyType);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+
+            ObjectHandle Import(byte[] ecParams, byte[] ecPoint, bool labelled)
+            {
+                using var attrParams = new ObjectAttribute(CKA.CKA_EC_PARAMS, ecParams);
+                using var attrPoint = new ObjectAttribute(CKA.CKA_EC_POINT, ecPoint);
+                using var attrVerify = new ObjectAttribute(CKA.CKA_VERIFY, valid.Mechanism is not null);
+                List<ObjectAttribute> template = [attrClass, attrKeyType, attrToken, attrParams, attrPoint];
+                if (valid.Mechanism is not null)
+                    template.Add(attrVerify);
+                if (labelled)
+                    template.Add(attrLabel);
+                return session.CreateObject(template);
+            }
+
+            bool? Verifies(ObjectHandle key, byte[] signature)
+            {
+                try { return session.Verify(valid.Mechanism!, key, valid.Data, signature); }
+                catch (Exception ex) when (ex is Pkcs11Exception or CryptoPolicyViolationException) { return null; }
+            }
+
+            // The valid key, used once. An Edwards or Montgomery point may be taken only bare (PKCS#11 v3.2 §6.3.5 gives
+            // the RFC 8032 / RFC 7748 bytes, where v3.0 wrapped them in an OCTET STRING); the malformed one takes the
+            // same form.
+            bool wrapped = true;
+            CKR? controlRefused = null;
+            foreach (bool wrap in weierstrass ? [true] : new[] { true, false })
+            {
+                try
+                {
+                    ObjectHandle control = Import(valid.EcParams, wrap ? DerOctetString(valid.Point) : valid.Point, labelled: false);
+                    try
+                    {
+                        if (valid.Mechanism is not null && Verifies(control, valid.Signature) != true)
+                            Assert.Skip($"The token does not verify with an imported {curve} public key.");
+                    }
+                    finally { session.DestroyObject(control); }
+                    wrapped = wrap;
+                    controlRefused = null;
+                    break;
+                }
+                catch (Pkcs11Exception ex) { controlRefused ??= ex.ReturnValue; }
+            }
+            if (controlRefused is not null)
+                Assert.Skip($"The token does not import a valid {curve} public key ({controlRefused}).");
+            if (!wrapped && malformation == "a DER length that lies")
+                Assert.Skip($"The token takes a bare {curve} point, which has no DER length.");
+
+            (byte[] ecParams, byte[] ecPoint) = Malformed(curve, malformation, valid, wrapped);
+            ObjectHandle? created = null;
+            CKR? refused = null;
+            try { created = Import(ecParams, ecPoint, labelled: true); }
+            catch (Pkcs11Exception ex) { refused = ex.ReturnValue; }
+
+            if (created is { } key)
+            {
+                try
+                {
+                    if (malformation == "compressed")
+                    {
+                        // The same key, or one the token will not use; never another key.
+                        Assert.True(Verifies(key, valid.Signature) != false,
+                            $"{row}: the token took the compressed point and does not verify the key's signature with it.");
+                        return;
+                    }
+                    Assert.True(acceptedBecause is not null, $"{row}: C_CreateObject made the key.");
+                    Assert.Equal(ecParams, Read(session, key, CKA.CKA_EC_PARAMS));
+                    byte[] readBack = Read(session, key, CKA.CKA_EC_POINT);
+                    Assert.True(readBack.AsSpan().SequenceEqual(ecPoint) || readBack.AsSpan().SequenceEqual(Unwrapped(ecPoint))
+                            || Unwrapped(readBack).AsSpan().SequenceEqual(ecPoint),
+                        $"{row}: CKA_EC_POINT reads back as {Convert.ToHexString(readBack)}, not as given ({Convert.ToHexString(ecPoint)}).");
+                    bool forgeryVerifies = false;
+                    if (valid.Mechanism is not null)
+                    {
+                        Assert.True(Verifies(key, valid.Signature) != true, $"{row}: the key the token took verifies the genuine signature.");
+                        forgeryVerifies = ForgedSignature(malformation, valid) is { } forged && Verifies(key, forged) == true;
+                    }
+                    Assert.Skip(forgeryVerifies ? $"{acceptedBecause} The key verifies a signature made without any private key." : acceptedBecause!);
+                }
+                finally { session.DestroyObject(key); }
+            }
+
+            if (acceptedBecause is not null && malformation != "compressed")
+                Assert.Fail($"{row}: the backend now refuses it ({refused}); drop its acceptedBecause (\"{acceptedBecause}\").");
+            CKR[] accepted = [CKR.CKR_ATTRIBUTE_VALUE_INVALID, CKR.CKR_DOMAIN_PARAMS_INVALID, CKR.CKR_CURVE_NOT_SUPPORTED,
+                              CKR.CKR_TEMPLATE_INCONSISTENT, CKR.CKR_PUBLIC_KEY_INVALID, .. alsoAccepted ?? []];
+            Assert.True(accepted.Contains(refused!.Value), $"{row}: C_CreateObject returned {refused}, expected one of {string.Join(", ", accepted)}.");
+            Assert.Empty(session.FindAllObjects([attrLabel]));
+        });
+    }
+
+    // A valid public key: its type, CKA_EC_PARAMS, raw point (no OCTET STRING), and, where it signs, a signature on Data
+    // under Mechanism. Order and Generator are the Weierstrass curve's n and G's x, for the forged signature.
+    private sealed record ValidEcKey(
+        CKK KeyType, byte[] EcParams, byte[] Point, Mechanism? Mechanism, byte[] Data, byte[] Signature,
+        BigInteger Order = default, byte[]? GeneratorX = null);
+
+    private static ValidEcKey WeierstrassKey(IPkcs11Backend backend, string curve)
+    {
+        backend.RequireMechanism(CKM.CKM_ECDSA);
+        using var ecdsa = ECDsa.Create(curve == "P-256" ? ECCurve.NamedCurves.nistP256 : ECCurve.NamedCurves.nistP521);
+        ECParameters q = ecdsa.ExportParameters(includePrivateParameters: false);
+        ECParameters explicitCurve = ecdsa.ExportExplicitParameters(includePrivateParameters: false);
+        byte[] digest = SHA256.HashData("EC public-key import"u8);
+        byte[] signature = ecdsa.SignHash(digest, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return new ValidEcKey(CKK.CKK_EC, TestKeys.EcParams(curve), [0x04, .. q.Q.X!, .. q.Q.Y!], new Mechanism(CKM.CKM_ECDSA),
+            digest, signature, new BigInteger(explicitCurve.Curve.Order, isUnsigned: true, isBigEndian: true), explicitCurve.Curve.G.X);
+    }
+
+    // Ed25519 signs; an X25519 public key has no use but derivation by its private key, so it only imports.
+    private static ValidEcKey GenerateCurve25519Key(IPkcs11Backend backend, Pkcs11SessionCore session, bool edwards)
+    {
+        CKM generator = edwards ? CKM.CKM_EC_EDWARDS_KEY_PAIR_GEN : CKM.CKM_EC_MONTGOMERY_KEY_PAIR_GEN;
+        backend.RequireMechanism(generator);
+        if (edwards)
+            backend.RequireMechanism(CKM.CKM_EDDSA);
+        byte[] ecParams = edwards ? Ed25519Params : X25519Params;
+        using var pubParams = new ObjectAttribute(CKA.CKA_EC_PARAMS, ecParams);
+        using var pubToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var privToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var privUsage = new ObjectAttribute(edwards ? CKA.CKA_SIGN : CKA.CKA_DERIVE, true);
+        session.GenerateKeyPair(new Mechanism(generator), [pubParams, pubToken], [privToken, privUsage], out ObjectHandle pub, out ObjectHandle priv);
+        try
+        {
+            byte[] point = Read(session, pub, CKA.CKA_EC_POINT);
+            if (point.Length == 34 && point[0] == 0x04 && point[1] == 0x20)
+                point = point[2..];
+            Assert.Equal(32, point.Length);
+            if (!edwards)
+                return new ValidEcKey(CKK.CKK_EC_MONTGOMERY, ecParams, point, null, [], []);
+            byte[] data = "EC public-key import"u8.ToArray();
+            var eddsa = new Mechanism(CKM.CKM_EDDSA);
+            return new ValidEcKey(CKK.CKK_EC_EDWARDS, ecParams, point, eddsa, data, session.Sign(eddsa, priv, data));
+        }
+        finally
+        {
+            session.DestroyObject(priv);
+            session.DestroyObject(pub);
+        }
+    }
+
+    private static (byte[] EcParams, byte[] EcPoint) Malformed(string curve, string malformation, ValidEcKey valid, bool wrapped)
+    {
+        byte[] point = valid.Point;
+        byte[] oid = valid.EcParams;
+        Func<byte[], byte[]> encode = wrapped ? DerOctetString : p => p;
+        return malformation switch
+        {
+            // y = 2: (y² - 1)/(dy² + 1) is not a square mod 2^255 - 19, so no x gives a point.
+            "off the curve" when curve == "Ed25519" => (oid, encode([0x02, .. new byte[31]])),
+            "off the curve" => (oid, encode([.. point[..^1], (byte)(point[^1] ^ 0x01)])),
+            "truncated" => (oid, encode(point[..^1])),
+            "a DER length that lies" => (oid, [.. encode([.. point, 0x00])[..^2]]),
+            "the point at infinity" => (oid, encode([0x00])),
+            "the identity point" => (oid, encode([0x01, .. new byte[31]])),
+            "compressed" => (oid, encode([(byte)(0x02 | (point[^1] & 0x01)), .. point[1..(1 + (point.Length - 1) / 2)]])),
+            "an unknown OID" => (UnknownCurveOid, encode(point)),
+            "a truncated OID" => ([0x06, (byte)(oid[1] - 1), .. oid[2..^1]], encode(point)),
+            "an OID with a bad DER length" => ([0x06, (byte)(oid[1] + 1), .. oid[2..]], encode(point)),
+            "a badly encoded OID" => ([.. oid[..^1], (byte)(oid[^1] | 0x80)], encode(point)),
+            _ => throw new ArgumentOutOfRangeException(nameof(malformation), malformation, null),
+        };
+    }
+
+    // For the point at infinity, ECDSA's check R = u1·G + u2·Q reduces to u1·G: (r, s) = (x(G) mod n, e) gives u1 = 1
+    // and verifies for the digest e. For Ed25519's identity A, R = identity and S = 0 satisfies [S]B = R + [k]A.
+    private static byte[]? ForgedSignature(string malformation, ValidEcKey valid)
+    {
+        if (malformation == "the identity point")
+            return [0x01, .. new byte[63]];
+        if (malformation != "the point at infinity")
+            return null;
+        int size = valid.GeneratorX!.Length;
+        BigInteger n = valid.Order;
+        BigInteger r = new BigInteger(valid.GeneratorX, isUnsigned: true, isBigEndian: true) % n;
+        BigInteger s = new BigInteger(valid.Data, isUnsigned: true, isBigEndian: true) % n;
+        return [.. FixedBigEndian(r, size), .. FixedBigEndian(s, size)];
+    }
+
+    private static byte[] FixedBigEndian(BigInteger value, int size)
+    {
+        byte[] bytes = value.ToByteArray(isUnsigned: true, isBigEndian: true);
+        return [.. new byte[size - bytes.Length], .. bytes];
+    }
+
+    // The content of a DER OCTET STRING that spans the whole value, else the value.
+    private static byte[] Unwrapped(byte[] value)
+    {
+        if (value.Length < 2 || value[0] != 0x04)
+            return value;
+        (int length, int header) = value[1] < 0x80 ? (value[1], 2) : value[1] == 0x81 && value.Length > 2 ? (value[2], 3) : (-1, 0);
+        return length == value.Length - header ? value[header..] : value;
+    }
+
+    private static byte[] DerOctetString(byte[] value) =>
+        value.Length < 0x80 ? [0x04, (byte)value.Length, .. value] : [0x04, 0x81, (byte)value.Length, .. value];
 
     public static TheoryData<string> IncompleteTemplates =>
     [

@@ -287,6 +287,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     };
 
     /// <summary>
+    /// False while <c>C_CreateObject</c> stores an EC or Ed25519 public key without checking it: an unknown, truncated or
+    /// badly encoded <c>CKA_EC_PARAMS</c> OID, and a <c>CKA_EC_POINT</c> off the curve, one byte short, the point at
+    /// infinity, or an OCTET STRING whose length lies, are all taken (<c>P11Attributes.cpp</c> stores the bytes; nothing
+    /// decodes them until the key is used). PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or
+    /// <c>CKR_CURVE_NOT_SUPPORTED</c>. The key is refused at first use. ObjectConformanceTests_SoftHsm
+    /// .MalformedEcPublicKey_IsRefused fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmValidatesAnImportedEcPublicKey = false;
+
+    /// <summary>
     /// False while an ML-KEM private key made by <c>C_CreateObject</c> from its <c>CKA_VALUE</c> alone (the FIPS 203
     /// decapsulation key, as ACVP publishes it) answers <c>C_DecapsulateKey</c> with <c>CKR_GENERAL_ERROR</c>, for a
     /// valid ciphertext as for a modified one; the same key made with its <c>CKA_SEED</c> beside it decapsulates.

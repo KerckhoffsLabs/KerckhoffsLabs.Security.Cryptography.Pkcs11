@@ -193,4 +193,15 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedEcPublicKey_IsRefused(string row) =>
+        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row,
+            acceptedBecause: !CratonHsmBackendFixture.CratonHsmValidatesAnImportedEcPoint
+                    && (row.EndsWith("off the curve", StringComparison.Ordinal) || row.EndsWith("the point at infinity", StringComparison.Ordinal)
+                        || row == "Ed25519: the identity point"
+                        || row.StartsWith("P-", StringComparison.Ordinal) && (row.EndsWith("truncated", StringComparison.Ordinal) || row.EndsWith("a DER length that lies", StringComparison.Ordinal)))
+                ? "Craton HSM stores an EC public key without checking its CKA_EC_POINT."
+                : null);
 }

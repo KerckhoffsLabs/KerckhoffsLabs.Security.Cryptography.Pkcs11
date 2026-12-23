@@ -82,6 +82,14 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         (Settings.FreeHsmLibraryPath is { } p && File.Exists(p)) ||
         BuiltLibraryPath() is not null;
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose <c>CKA_EC_POINT</c> decodes to no point
+    /// (y = 2), or is the small-order identity; its P-256 and P-521 points it checks. PKCS#11 v3.2 §4.1.1 and §5.7:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. The key is refused at first use.
+    /// ObjectConformanceTests_FreeHsm.MalformedEcPublicKey_IsRefused fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmChecksAnImportedEdwardsPointIsOnTheCurve = false;
+
     public FreeHsmBackendFixture()
     {
         string? libPath = Settings.FreeHsmLibraryPath ?? BuiltLibraryPath();
