@@ -26,9 +26,6 @@ internal static partial class ExampleCatalog
             // The generation example provisions the key; this one opens it by label.
             b => GenerateAndUseChaCha20Key(b),
             NeedsUserLogin: true,
-            Unsupported: b => b is SoftHsmBackendFixture && !SoftHsmBackendFixture.SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes
-                ? "SoftHSM2 reads the ChaCha20-Poly1305 ulNonceLen in bits and refuses the bytes the library passes"
-                : null,
             LoadsModule: true),
         new(Name(nameof(ChaCha20Poly1305Examples), nameof(ChaCha20Poly1305Examples.BclChaCha20Poly1305EncryptDecrypt)), [], [],
             ExampleBackend.SoftHsm2 | ExampleBackend.Kryoptic,

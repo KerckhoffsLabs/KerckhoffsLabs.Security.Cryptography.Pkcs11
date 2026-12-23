@@ -16,7 +16,7 @@ public sealed class AlgorithmLawTests_SoftHsm(SoftHsmBackendFixture backend)
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void AesCcm_OpensWhatItSeals_RejectsAnyBitFlip() => AlgorithmLawTestCases.Assert_AesCcm_OpensWhatItSeals_RejectsAnyBitFlip(_backend);
 
-    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.ChaCha20Poly1305ByteNonceAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 reads the ChaCha20-Poly1305 ulNonceLen in bits and refuses the bytes the library passes")]
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.ChaCha20Poly1305Available), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.ChaCha20Poly1305Available))]
     public void ChaCha20Poly1305_OpensWhatItSeals_RejectsAnyBitFlip() => AlgorithmLawTestCases.Assert_ChaCha20Poly1305_OpensWhatItSeals_RejectsAnyBitFlip(_backend);
 
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]

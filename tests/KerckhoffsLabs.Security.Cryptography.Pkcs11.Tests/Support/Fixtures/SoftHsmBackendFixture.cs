@@ -93,17 +93,17 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while <c>C_EncryptInit</c> and <c>C_DecryptInit(CKM_CHACHA20_POLY1305)</c> read
     /// <c>CK_SALSA20_CHACHA20_POLY1305_PARAMS.ulNonceLen</c> in bits (64 or 96, <c>SymEncryptInit</c> in
-    /// <c>src/lib/SoftHSM.cpp</c>, whose header names the field <c>nonce_bits</c>) and refuse the 12 bytes the library
-    /// gives it with <c>CKR_MECHANISM_PARAM_INVALID</c>. The v3.2 text has bits ("the length of the nonce in bits");
-    /// NSS, Kryoptic and FreeHSM take bytes, as the library does, so every ChaCha20-Poly1305 operation through
-    /// <c>ChaCha20Poly1305Pkcs11</c> is refused here. KnownAnswerTests_SoftHsm runs the RFC 8439 vector with the
-    /// length in bits and fails once SoftHSM takes bytes. Not yet reported upstream.
+    /// <c>src/lib/SoftHSM.cpp</c>, whose header names the field <c>nonce_bits</c>) and refuse a length in bytes with
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>. The v3.2 text has bits ("the length of the nonce in bits"); NSS, Kryoptic and
+    /// FreeHSM take bytes. <c>ChaCha20Poly1305Pkcs11</c> tries bytes first and, on that refusal from the Init, bits, and
+    /// remembers the form per module, so the adapter works
+    /// here either way. A caller building <c>CkmSalsa20ChaCha20Poly1305Params</c> itself chooses with <c>nonceLengthInBits</c>.
+    /// KnownAnswerTests_SoftHsm runs the RFC 8439 vector with the length in bits and fails once SoftHSM takes bytes.
     /// </summary>
     public const bool SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes = false;
 
-    /// <summary>Gate for the ChaCha20-Poly1305 cases that encrypt or decrypt through the library: see
-    /// <see cref="SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes"/>.</summary>
-    public static bool ChaCha20Poly1305ByteNonceAvailable => SoftHsmAvailable && SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes;
+    /// <summary>Gate for the ChaCha20-Poly1305 cases that encrypt or decrypt through the library.</summary>
+    public static bool ChaCha20Poly1305Available => SoftHsmAvailable && SoftHsmSupportsChaCha20Poly1305;
 
     /// <summary>True if the token supports <see cref="CKM.CKM_AES_CCM"/>.
     /// SoftHSM 2.7 omits AES-CCM entirely.</summary>
