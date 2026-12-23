@@ -352,6 +352,8 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void TruncatedHmacVerify_QuirkStillPresent()
     {
+        // Since 3.126 (68af90f46); NSS 3.51 refuses the truncated MAC.
+        ((NssBackendFixture)_backend).RequireSoftoken(3, 126, "NSS before 3.126 refuses a truncated HMAC in C_Verify");
         Exception? failure = Record.Exception(() => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, "HMAC-SHA256"));
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 16-byte MAC (the MAC is 32 bytes) returned CKR_OK", StringComparison.Ordinal),
             $"NSS no longer verifies half an HMAC as the HMAC ({failure?.Message ?? "the case passes"}): make " +

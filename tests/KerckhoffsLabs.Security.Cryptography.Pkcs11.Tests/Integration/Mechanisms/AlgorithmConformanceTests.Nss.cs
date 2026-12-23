@@ -172,7 +172,13 @@ public sealed class AlgorithmConformanceTests_Nss(NssBackendFixture backend)
     public void RsaOaep_DecryptFailures_AreIndistinguishable() => AlgorithmConformanceTestCases.Assert_RsaOaep_DecryptFailures_AreIndistinguishable(_backend);
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
-    public void RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike() => AlgorithmConformanceTestCases.Assert_RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike(_backend);
+    public void RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike()
+    {
+        // NSS 3.51 (the v2.40 leg) tells the faults apart: CKR_DEVICE_ERROR for every bad block, CKR_KEY_SIZE_RANGE for a
+        // well-formed block around a 15-byte key. The pinned NSS answers them alike.
+        _backend.RequireSoftoken(3, 135, "NSS 3.51 answers a bad CKM_RSA_PKCS block CKR_DEVICE_ERROR and a 15-byte key CKR_KEY_SIZE_RANGE, a padding oracle the pinned NSS does not have");
+        AlgorithmConformanceTestCases.Assert_RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike(_backend);
+    }
 
     [Fact(SkipUnless = nameof(NssBackendFixture.SigningStateAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS answers C_GetOperationState during a signature with CKR_OPERATION_NOT_INITIALIZED")]
     public void SignState_RestoredWithAnotherKey_IsKeyChanged() => AlgorithmConformanceTestCases.Assert_SignState_RestoredWithAnotherKey_IsKeyChanged(_backend);
