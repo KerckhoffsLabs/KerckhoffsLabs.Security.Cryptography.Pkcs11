@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Verify;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
 
@@ -65,5 +66,14 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
             $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiNamesADestroyedKeysRole to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void OverlongHmacVerify_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, "HMAC-SHA256"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 33-byte MAC (the MAC is 32 bytes) returned CKR_OK", StringComparison.Ordinal),
+            $"opencryptoki no longer verifies an HMAC with a byte appended ({failure?.Message ?? "the case passes"}): make " +
+            "OpenCryptokiBackendFixture.OpenCryptokiRefusesAnOverlongHmacOnVerify true and delete this test.");
     }
 }

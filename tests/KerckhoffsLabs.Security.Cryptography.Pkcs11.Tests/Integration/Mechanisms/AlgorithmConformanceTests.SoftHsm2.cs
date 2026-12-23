@@ -39,7 +39,12 @@ public sealed class AlgorithmConformanceTests_SoftHsm(SoftHsmBackendFixture back
     public void RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(string fault) => AlgorithmConformanceTestCases.Assert_RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(_backend, fault);
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
-    public void RsaOaep_DecryptFailures_AreIndistinguishable() => AlgorithmConformanceTestCases.Assert_RsaOaep_DecryptFailures_AreIndistinguishable(_backend);
+    public void RsaOaep_DecryptFailures_AreIndistinguishable()
+    {
+        if (SoftHsmBackendFixture.IsV240Leg)
+            Assert.Skip("SoftHSM 2.5 takes only SHA-1 as the OAEP hash, and refuses SHA-256 with CKR_ARGUMENTS_BAD.");
+        AlgorithmConformanceTestCases.Assert_RsaOaep_DecryptFailures_AreIndistinguishable(_backend);
+    }
 
     // SoftHSM2 makes an AES key of any length it unwraps (SoftHsmChecksAnUnwrappedAesKeyLength).
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]

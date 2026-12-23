@@ -586,6 +586,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 
 ## Low
 
+### [BL-205] Report opencryptoki verifying an HMAC with trailing bytes appended
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/OpenCryptokiBackendFixture.cs` (`OpenCryptokiRefusesAnOverlongHmacOnVerify`)
+- **Problem:** `C_Verify(CKM_SHA256_HMAC)` of the right MAC followed by one more byte answers `CKR_OK`: the soft token compares the MAC's 32 bytes and ignores the rest. A shorter MAC is refused, so this is not a forgery, but PKCS#11 v3.2 §5.15.2 gives `CKR_SIGNATURE_LEN_RANGE` for a MAC of the wrong length. The library checks the length before the call, so its callers are not exposed. Found with `SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken` in the `ock-ready` image.
+- **Proposed action:** Report it upstream. After a `vendor/opencryptoki` bump with the fix, `OpenCryptokiQuirkTests.OverlongHmacVerify_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (a MAC of another length sent straight to C_Verify)
+
 ### [BL-187] Async PIN source for `ShareOrLogin` and `ContextAuthentication`
 - **Area:** .NET API Design
 - **Severity:** Low
