@@ -12,7 +12,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Costs;
 /// The native calls a lookup through <see cref="Pkcs11Session"/> costs on a token that reports the attributes PKCS#11
 /// gives every object (<see cref="ManagedSoftToken.ReportsDefaultAttributes"/>): a search is
 /// <c>C_FindObjectsInit</c>/<c>C_FindObjects</c>/<c>C_FindObjectsFinal</c>, and each object found is read with
-/// <c>C_GetAttributeValue</c>.
+/// <c>C_GetAttributeValue</c>. A search ends only on a <c>C_FindObjects</c> that returns no handle, so it takes two:
+/// one with the matches and one with none.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,7 +34,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Costs;
 /// </list>
 /// <para>
 /// <c>OpenKey</c> was 13 calls for a pair after #24 (three searches, every candidate read, a single key read twice);
-/// it is now 7, as <c>FindKeys</c>. A change to a lookup's cost states its effect by updating these pins.
+/// it is now 8, as <c>FindKeys</c>, with the second <c>C_FindObjects</c> that ends the search. A change to a lookup's cost states its effect by updating these pins.
 /// </para>
 /// </remarks>
 [Collection(FakeModuleCollection.Name)]
@@ -66,7 +67,7 @@ public sealed class LookupCallCountTests : IDisposable
     {
         GeneratePair(PairLabel, PairId).Dispose();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×4",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×4",
             NativeCalls.Of(_token, () => _session.OpenKey(PairLabel).Dispose()));
     }
 
@@ -75,7 +76,7 @@ public sealed class LookupCallCountTests : IDisposable
     {
         GeneratePair(PairLabel, PairId).Dispose();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×4",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×4",
             NativeCalls.Of(_token, () => _session.OpenKey(PairId).Dispose()));
     }
 
@@ -85,7 +86,7 @@ public sealed class LookupCallCountTests : IDisposable
     {
         _session.GenerateAesKey(256, "secret").Dispose();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
             NativeCalls.Of(_token, () => _session.OpenKey("secret").Dispose()));
     }
 
@@ -95,7 +96,7 @@ public sealed class LookupCallCountTests : IDisposable
         using (Pkcs11Key pair = GeneratePair("lone", [0x0C]))
             _session.Core.DestroyObject(pair.PublicHandle);
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
             NativeCalls.Of(_token, () => _session.OpenKey("lone").Dispose()));
     }
 
@@ -107,7 +108,7 @@ public sealed class LookupCallCountTests : IDisposable
         using ObjectTemplate filter = ObjectTemplate.Empty()
             .Attribute(CKA.CKA_CLASS, (ulong)CKO.CKO_PRIVATE_KEY).Label(PairLabel).Build();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
             NativeCalls.Of(_token, () => _session.OpenKey(filter).Dispose()));
     }
 
@@ -120,7 +121,7 @@ public sealed class LookupCallCountTests : IDisposable
         GeneratePair(PairLabel, PairId).Dispose();
         using ObjectTemplate filter = ObjectTemplate.Empty().Label(PairLabel).Build();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×4",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×4",
             NativeCalls.Of(_token, () => _session.FindKeys(filter).Dispose()));
     }
 
@@ -140,7 +141,7 @@ public sealed class LookupCallCountTests : IDisposable
             Assert.Equal(keys, found.Count);
         });
 
-        Assert.Equal($"C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×{2 * keys}", calls);
+        Assert.Equal($"C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×{2 * keys}", calls);
     }
 
     // A key found by its private half looks its public half up on the first use that needs it, once: a search by id
@@ -158,7 +159,7 @@ public sealed class LookupCallCountTests : IDisposable
         var ecdsa = new Mechanism(CKM.CKM_ECDSA_SHA256);
         byte[] signature = key.Sign(ecdsa, new byte[32]);
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×3, C_Verify×1, C_VerifyInit×1",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×3, C_Verify×1, C_VerifyInit×1",
             NativeCalls.Of(_token, () => Assert.True(key.Verify(ecdsa, new byte[32], signature))));
         Assert.Equal("C_GetAttributeValue×2, C_Verify×1, C_VerifyInit×1",
             NativeCalls.Of(_token, () => Assert.True(key.Verify(ecdsa, new byte[32], signature))));
@@ -173,7 +174,7 @@ public sealed class LookupCallCountTests : IDisposable
         using (X509Certificate2 certificate = SelfSigned())
             _session.ImportCertificate(certificate, "cert", [0x0D]).Dispose();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×2",
             NativeCalls.Of(_token, () => _session.OpenCertificate("cert").Dispose()));
     }
 
@@ -186,7 +187,7 @@ public sealed class LookupCallCountTests : IDisposable
             _session.CreateObject(data).Dispose();
         using ObjectTemplate filter = ObjectTemplate.ForData().Label("blob").Build();
 
-        Assert.Equal("C_FindObjects×1, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×3",
+        Assert.Equal("C_FindObjects×2, C_FindObjectsFinal×1, C_FindObjectsInit×1, C_GetAttributeValue×3",
             NativeCalls.Of(_token, () => _session.OpenObject(filter).Dispose()));
     }
 

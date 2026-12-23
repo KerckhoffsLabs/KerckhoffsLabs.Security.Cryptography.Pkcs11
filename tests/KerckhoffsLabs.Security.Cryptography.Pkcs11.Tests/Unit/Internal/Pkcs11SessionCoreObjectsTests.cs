@@ -177,6 +177,50 @@ public sealed class Pkcs11SessionCoreObjectsTests
         Assert.Equal(1, fake.FinalCalls);
     }
 
+    // pkcs11-mock answers every C_FindObjects of a search with the same canned handles and never 0.
+    private sealed class RepeatingFindFake : SessionTestModule
+    {
+        public ulong[] Page = [];
+        public int FindCalls { get; private set; }
+        public int FinalCalls { get; private set; }
+
+        protected override CKR C_FindObjectsInit(NativeCULong session, CK_ATTRIBUTE[] template) => CKR.CKR_OK;
+        protected override CKR C_FindObjectsFinal(NativeCULong session) { FinalCalls++; return CKR.CKR_OK; }
+
+        protected override CKR C_FindObjects(NativeCULong session, Span<NativeCULong> objects, ref NativeCULong objectCount)
+        {
+            FindCalls++;
+            for (int i = 0; i < Page.Length; i++)
+                objects[i] = (NativeCULong)Page[i];
+            objectCount = (NativeCULong)Page.Length;
+            return CKR.CKR_OK;
+        }
+    }
+
+    [Fact]
+    public void FindAllObjects_ModuleRepeatingItsMatches_StopsAtTheFirstPageWithNothingNew()
+    {
+        using var fake = new RepeatingFindFake { Page = [7, 8] };
+        using var s = fake.CreateSession(SessionId);
+
+        List<ObjectHandle> found = s.FindAllObjects([]);
+
+        Assert.Equal([7UL, 8UL], found.Select(h => h.ObjectId));
+        Assert.Equal(2, fake.FindCalls);
+        Assert.Equal(1, fake.FinalCalls);
+    }
+
+    [Fact]
+    public void FindAllObjects_KeepsAPageAsTheModuleGaveIt()
+    {
+        // pkcs11-mock's data-object search returns one handle twice in a page: the page is kept whole, as before.
+        using var fake = new RepeatingFindFake { Page = [5, 5] };
+        using var s = fake.CreateSession(SessionId);
+
+        Assert.Equal([5UL, 5UL], s.FindAllObjects([]).Select(h => h.ObjectId));
+        Assert.Equal(2, fake.FindCalls);
+    }
+
     [Fact]
     public void FindAllObjects_InitError_Throws()
     {
