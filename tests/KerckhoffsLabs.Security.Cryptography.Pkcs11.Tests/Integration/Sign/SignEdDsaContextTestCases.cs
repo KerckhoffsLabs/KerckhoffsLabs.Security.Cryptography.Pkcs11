@@ -79,8 +79,11 @@ internal static class SignEdDsaContextTestCases
                 Assert.True(session.Verify(verifyMech, pub, data, sig), "Ed25519ph round-trip should verify.");
 
                 // The same signature must not verify as a plain (non-prehash) Ed25519 signature:
-                // phFlag selects a different RFC 8032 variant (Ed25519ph vs Ed25519).
-                var plainMech = new Mechanism(CKM.CKM_EDDSA, new CkmEddsaParams(phFlag: false));
+                // phFlag selects a different RFC 8032 variant (Ed25519ph vs Ed25519). Plain Ed25519 is
+                // CKM_EDDSA without a parameter (PKCS#11 v3.2 Table 73, "Not Required"): FreeHSM answers
+                // CKR_MECHANISM_PARAM_INVALID to a block with phFlag clear and no context on an Ed25519 key,
+                // which it reads as Ed25519ctx over an empty context (RFC 8032 §5.1: SHOULD NOT).
+                var plainMech = new Mechanism(CKM.CKM_EDDSA);
                 Assert.False(session.Verify(plainMech, pub, data, sig), "An Ed25519ph signature must not verify as plain Ed25519.");
             }
             finally
