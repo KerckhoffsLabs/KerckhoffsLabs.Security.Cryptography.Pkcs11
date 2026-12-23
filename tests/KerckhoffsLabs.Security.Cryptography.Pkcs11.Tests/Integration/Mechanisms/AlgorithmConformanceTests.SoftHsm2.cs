@@ -34,10 +34,11 @@ public sealed class AlgorithmConformanceTests_SoftHsm(SoftHsmBackendFixture back
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void RsaPkcs1_Plaintext_IsBoundedByKMinus11() => AlgorithmConformanceTestCases.Assert_RsaPkcs1_Plaintext_IsBoundedByKMinus11(_backend);
 
-    // SoftHSM ignores CK_EDDSA_PARAMS: it signs Ed25519ctx, Ed25519ph, Ed448ctx and Ed448ph as pure EdDSA.
+    // SoftHSM takes CK_EDDSA_PARAMS since upstream #892 (it signed every variant as pure EdDSA before). SoftHSM 2.5
+    // has no CKM_EDDSA, so the case skips there.
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(AlgorithmConformanceTestCases.EdDsaVariants), MemberType = typeof(AlgorithmConformanceTestCases))]
-    public void EdDsa_Rfc8032Variant_SignsTheKnownAnswer(string variant) => AlgorithmConformanceTestCases.Assert_EdDsa_Rfc8032Variant_SignsTheKnownAnswer(_backend, variant, signsPureEdDsa: variant is not "Ed448");
+    public void EdDsa_Rfc8032Variant_SignsTheKnownAnswer(string variant) => AlgorithmConformanceTestCases.Assert_EdDsa_Rfc8032Variant_SignsTheKnownAnswer(_backend, variant);
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void Ed25519_MixedOrderPublicKey_SignatureDoesNotVerify() => AlgorithmConformanceTestCases.Assert_Ed25519_MixedOrderPublicKey_SignatureDoesNotVerify(_backend);
@@ -112,10 +113,13 @@ public sealed class AlgorithmConformanceTests_SoftHsm(SoftHsmBackendFixture back
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void RsaX509_Verify_RequiresTheLeadingBytes() => AlgorithmConformanceTestCases.Assert_RsaX509_Verify_RequiresTheLeadingBytes(_backend);
 
-    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.OverlongRawRsaVerifyAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 ends the process on an over-long raw RSA C_Verify")]
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.OverlongRawRsaDataAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 before upstream #926 ends the process on over-long raw RSA data")]
     public void RsaX509_Verify_OfDataLongerThanTheModulus_IsRefused() => AlgorithmConformanceTestCases.Assert_RsaX509_Verify_OfDataLongerThanTheModulus_IsRefused(_backend);
 
-    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.PrivateKeyDigestRefusalAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 digests an EC private key's scalar")]
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.OverlongRawRsaDataAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 before upstream #926 ends the process on over-long raw RSA data")]
+    public void RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange() => AlgorithmConformanceTestCases.Assert_RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange(_backend);
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.PrivateKeyDigestRefusalAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 before upstream #920 digests an EC private key's scalar")]
     public void DigestKey_OfAPrivateKey_IsKeyIndigestible() => AlgorithmConformanceTestCases.Assert_DigestKey_OfAPrivateKey_IsKeyIndigestible(_backend);
 
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]

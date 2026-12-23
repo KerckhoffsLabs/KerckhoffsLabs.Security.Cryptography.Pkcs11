@@ -177,6 +177,36 @@ internal static class WrapUnwrapKeyTestCases
     }
 
     /// <summary>
+    /// The unwrapped AES key reports its length: <c>CKA_VALUE_LEN</c> reads 32 for the 256-bit key that was
+    /// wrapped, though the template leaves it out.
+    /// </summary>
+    /// <remarks>
+    /// An unwrap template must not name <c>CKA_VALUE_LEN</c> (PKCS#11 v3.2 §4.1.2, footnote 6): the mechanism
+    /// supplies it with the value, so the token has to set it. SoftHSM2 left it at 0 until upstream #925, and a
+    /// caller that checks the key's size (the CNSA 2.0 policy does) could not tell what it had made.
+    /// </remarks>
+    /// <param name="backend">The backend under test.</param>
+    /// <param name="wrapMechanism">The AES key-wrap mechanism.</param>
+    internal static void Assert_Unwrap_ReportsTheKeysValueLen(IPkcs11Backend backend, CKM wrapMechanism)
+    {
+        WithWrappedAesKey(backend, wrapMechanism, (session, kek, wrapped) =>
+        {
+            using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+            ObjectHandle unwrapped = session.UnwrapKey(new Mechanism(wrapMechanism), kek, wrapped, [attrClass, attrKeyType, attrToken, attrEncrypt]);
+            try
+            {
+                using var read = session.GetAttributeValue(unwrapped, [CKA.CKA_VALUE_LEN]);
+                Assert.False(read[0].CannotBeRead, "the unwrapped key's CKA_VALUE_LEN cannot be read");
+                Assert.Equal(32UL, read[0].GetValueAsUlong());
+            }
+            finally { session.DestroyObject(unwrapped); }
+        });
+    }
+
+    /// <summary>
     /// An explicit <c>CKA_EXTRACTABLE=true</c> is permitted without opting in, and the resulting key
     /// really is extractable: it wraps again to the bytes it was unwrapped from, every AES key wrap being
     /// deterministic.

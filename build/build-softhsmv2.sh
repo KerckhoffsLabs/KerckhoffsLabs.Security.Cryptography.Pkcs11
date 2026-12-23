@@ -43,9 +43,10 @@ rm -f "${STAMP_FILE}"
 
 echo "Building SoftHSMv2 for ${RID}..."
 
-# We build with autotools: only the autotools path wires up ML-DSA (CKM_ML_DSA) and
-# ML-KEM (CKM_ML_KEM), via `--enable-mldsa` / `--enable-mlkem` defaulting to "detect" — each
-# auto-enables when the OpenSSL backend exposes the algorithm (OpenSSL 3.5+). The CMake build's
+# We build with autotools: only the autotools path wires up ML-DSA (CKM_ML_DSA), ML-KEM
+# (CKM_ML_KEM) and SLH-DSA (CKM_SLH_DSA), via `--enable-mldsa` / `--enable-mlkem` /
+# `--enable-slhdsa` defaulting to "detect" — each auto-enables when the OpenSSL backend exposes
+# the algorithm (OpenSSL 3.5+). The CMake build's
 # ENABLE_MLDSA option is a no-op (it never sets WITH_ML_DSA), so it can never produce a
 # post-quantum-capable token.
 #
@@ -116,7 +117,7 @@ record_build "${STAMP_FILE}" "${STAMP}"
 echo "Installed ${DEST_LIB}"
 echo "Installed ${DEST_UTIL}"
 
-# Log whether ML-DSA/ML-KEM actually compiled in (depends on OpenSSL 3.5+). WITH_ML_DSA/WITH_ML_KEM
+# Log whether ML-DSA/ML-KEM/SLH-DSA actually compiled in (depends on OpenSSL 3.5+). WITH_ML_DSA/WITH_ML_KEM/WITH_SLH_DSA
 # gate the mechanism's entry into SoftHSM's own supportedMechanisms set (SoftHSM.cpp), so
 # C_GetMechanismList already tells the test suite the truth at fixture construction time — no
 # marker file needed, this is diagnostic output only.
@@ -130,4 +131,10 @@ if grep -q '^#define WITH_ML_KEM' "${BUILD_DIR}/config.h" 2>/dev/null; then
   echo "ML-KEM: enabled"
 else
   echo "ML-KEM: not available in this build (OpenSSL < 3.5)"
+fi
+
+if grep -q '^#define WITH_SLH_DSA' "${BUILD_DIR}/config.h" 2>/dev/null; then
+  echo "SLH-DSA: enabled"
+else
+  echo "SLH-DSA: not available in this build (OpenSSL < 3.5)"
 fi

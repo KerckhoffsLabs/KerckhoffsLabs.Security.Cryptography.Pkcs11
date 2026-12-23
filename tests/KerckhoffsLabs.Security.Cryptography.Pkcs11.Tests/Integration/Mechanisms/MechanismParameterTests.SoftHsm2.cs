@@ -12,10 +12,10 @@ public sealed class MechanismParameterTests_SoftHsm(SoftHsmBackendFixture backen
     [MemberData(nameof(MechanismParameterTestCases.AeadParameterFaults), MemberType = typeof(MechanismParameterTestCases))]
     public void AeadParameter_OutOfRange_IsMechanismParamInvalid(string fault)
     {
-        if (fault is "GCM pIv NULL" or "GCM pAAD NULL" && !SoftHsmBackendFixture.SoftHsmSurvivesANullGcmPointer)
-            Assert.Skip("SoftHSM2 copies from a NULL pIv or pAAD and ends the test process");
-        if (fault is "GCM ulIvLen 0" or "GCM ulTagBits 136" && !SoftHsmBackendFixture.SoftHsmRefusesAnOutOfRangeGcmParameterAsInvalid)
-            Assert.Skip("SoftHSM2 takes ulIvLen 0 and refuses ulTagBits 136 with CKR_ARGUMENTS_BAD");
+        if (fault is "GCM pIv NULL" or "GCM pAAD NULL" or "GCM ulIvLen 0" && SoftHsmBackendFixture.IsV240Leg)
+            Assert.Skip("SoftHSM2 before upstream #918 copies from a NULL pIv or pAAD, ending the test process, and takes ulIvLen 0");
+        if (fault == "GCM ulTagBits 136" && !SoftHsmBackendFixture.SoftHsmRefusesAnOutOfRangeGcmTagLengthAsInvalid)
+            Assert.Skip("SoftHSM2 refuses ulTagBits 136 with CKR_ARGUMENTS_BAD");
         MechanismParameterTestCases.Assert_AeadParameter_OutOfRange_IsMechanismParamInvalid(_backend, fault);
     }
 

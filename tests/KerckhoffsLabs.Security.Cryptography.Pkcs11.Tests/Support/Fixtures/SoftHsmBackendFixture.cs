@@ -76,25 +76,34 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // These are static so they can be passed to [Fact(SkipUnless = nameof(...))],
     // which is evaluated before any fixture instance exists. They encode the
     // capability gaps of the SoftHSM build we ship in vendor/softhsmv2 — when
-    // we move to a newer SoftHSM or a real HSM, flip the relevant flag.
+    // we move to a newer SoftHSM or a real HSM, flip the relevant flag. The SoftHSM 2.5 leg runs
+    // the same classes (IsV240Leg), so a gap the vendored build closed stays closed only there.
     //
-    // Real-token coverage gap: AES-CCM, ChaCha20-Poly1305, SP800-108 counter KDF,
-    // and SLH-DSA are NOT implemented by either CI real backend — SoftHSM (these flags) nor opencryptoki
-    // (see [[project_opencryptoki_soft_token_matrix]]: its soft token also lacks all four). Their
-    // parameter marshalling is therefore exercised in CI only by the in-process ManagedSoftToken fake
-    // (the *.Managed.cs tests), which implements each over the BCL primitive. To keep that path honest
-    // the managed KATs pin a published vector where one is compact (AES-CCM: RFC 3610 #1;
-    // ChaCha20-Poly1305: RFC 8439 §2.8.2) and otherwise cross-check against the BCL computed *outside*
-    // the marshalling path (SP800-108: CAVP vectors are variable-format ACVP JSON; SLH-DSA: FIPS 205
-    // signatures are ~17 KB+). Lighting these up on a real token requires a backend that implements them.
+    // AES-CCM and the SP800-108 counter KDF are not implemented by SoftHSM. ChaCha20-Poly1305 (upstream
+    // #899) and SLH-DSA (#862, when built against OpenSSL 3.5+) are, since 3b019dd.
 
-    /// <summary>True if the token supports <see cref="CKM.CKM_CHACHA20_POLY1305"/>.
-    /// SoftHSM 2.7 omits the entire ChaCha20 family.</summary>
-    public static bool SoftHsmSupportsChaCha20Poly1305 => false;
+    /// <summary>True if the token supports <see cref="CKM.CKM_CHACHA20_POLY1305"/>: SoftHSM2 since upstream
+    /// #899, not SoftHSM 2.5. See <see cref="SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes"/>.</summary>
+    public static bool SoftHsmSupportsChaCha20Poly1305 => !IsV240Leg;
 
-    /// <summary>True if the token supports the <see cref="CKK.CKK_CHACHA20"/> key type.
-    /// Same root cause as <see cref="SoftHsmSupportsChaCha20Poly1305"/>.</summary>
-    public static bool SoftHsmSupportsChaCha20KeyType => false;
+    /// <summary>True if the token supports the <see cref="CKK.CKK_CHACHA20"/> key type (and
+    /// <see cref="CKM.CKM_CHACHA20_KEY_GEN"/>), which came with <see cref="SoftHsmSupportsChaCha20Poly1305"/>.</summary>
+    public static bool SoftHsmSupportsChaCha20KeyType => !IsV240Leg;
+
+    /// <summary>
+    /// False while <c>C_EncryptInit</c> and <c>C_DecryptInit(CKM_CHACHA20_POLY1305)</c> read
+    /// <c>CK_SALSA20_CHACHA20_POLY1305_PARAMS.ulNonceLen</c> in bits (64 or 96, <c>SymEncryptInit</c> in
+    /// <c>src/lib/SoftHSM.cpp</c>, whose header names the field <c>nonce_bits</c>) and refuse the 12 bytes the library
+    /// gives it with <c>CKR_MECHANISM_PARAM_INVALID</c>. The v3.2 text has bits ("the length of the nonce in bits");
+    /// NSS, Kryoptic and FreeHSM take bytes, as the library does, so every ChaCha20-Poly1305 operation through
+    /// <c>ChaCha20Poly1305Pkcs11</c> is refused here. KnownAnswerTests_SoftHsm runs the RFC 8439 vector with the
+    /// length in bits and fails once SoftHSM takes bytes. Not yet reported upstream.
+    /// </summary>
+    public const bool SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes = false;
+
+    /// <summary>Gate for the ChaCha20-Poly1305 cases that encrypt or decrypt through the library: see
+    /// <see cref="SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes"/>.</summary>
+    public static bool ChaCha20Poly1305ByteNonceAvailable => SoftHsmAvailable && SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes;
 
     /// <summary>True if the token supports <see cref="CKM.CKM_AES_CCM"/>.
     /// SoftHSM 2.7 omits AES-CCM entirely.</summary>
@@ -145,42 +154,22 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool OaepBlobLengthRefusalAvailable => SoftHsmAvailable && SoftHsmRefusesAnOaepBlobByItsLength;
 
     /// <summary>
-    /// False while freeing one session's objects (its <c>C_CloseSession</c>) while another session of the application
-    /// searches for or reads them is not safe: observed in CI on the parallel close-while-searching case, a read of a
-    /// key whose owning session had just closed answered <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (linux x64), and the test
-    /// host crashed outright on macOS, ubuntu-arm (SIGSEGV, exit 139) and Windows x64, arm64 and x86. PKCS#11 v3.2
-    /// §5.6 frees a closed session's objects, and a concurrent reader may get only
-    /// <c>CKR_OBJECT_HANDLE_INVALID</c>. A use-after-free in SoftHSM's session close path, reported upstream as
-    /// <see href="https://github.com/softhsm/SoftHSMv2/issues/924"/>; no tripwire, since reproducing it can end the
-    /// test process.
+    /// Gate for the parallel close-while-searching case, which does not run on the SoftHSM 2.5 leg. Freeing one
+    /// session's objects (its <c>C_CloseSession</c>) while another session read them was a use-after-free in SoftHSM2
+    /// (<see href="https://github.com/softhsm/SoftHSMv2/issues/924"/>): a read answered
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (linux x64) or the test host crashed (macOS, ubuntu-arm, Windows). Fixed by
+    /// upstream #933, which holds a reference to the object for the call.
     /// </summary>
-    public const bool SoftHsmSurvivesClosingASessionWhileAnotherReadsItsObjects = false;
+    public static bool SessionCloseRaceAvailable => SoftHsmAvailable && !IsV240Leg;
 
     /// <summary>
-    /// Gate for the parallel close-while-searching case: see
-    /// <see cref="SoftHsmSurvivesClosingASessionWhileAnotherReadsItsObjects"/>.
+    /// Gate for the over-long raw RSA sign and verify cases, which do not run on the SoftHSM 2.5 leg. Until upstream
+    /// #926, <c>C_Sign</c> and <c>C_Verify(CKM_RSA_X_509)</c> with more data than the modulus has bytes ended the
+    /// process: <c>AsymSign</c> and <c>AsymVerify</c> in <c>src/lib/SoftHSM.cpp</c> zero-padded the data with
+    /// <c>wipe(size - ulDataLen)</c>, which wrapped around. They answer <c>CKR_DATA_LEN_RANGE</c> now (PKCS#11 v3.2
+    /// §6.1.12, Table 45: at most k bytes).
     /// </summary>
-    public static bool SessionCloseRaceAvailable => SoftHsmAvailable && SoftHsmSurvivesClosingASessionWhileAnotherReadsItsObjects;
-
-    /// <summary>
-    /// False while <c>C_Verify(CKM_RSA_X_509)</c> with more data than the modulus has bytes ends the test process:
-    /// <c>AsymVerify</c> in <c>src/lib/SoftHSM.cpp</c> zero-pads the data to the modulus's length with
-    /// <c>data.wipe(size - ulDataLen)</c>, which wraps around for <c>ulDataLen &gt; size</c>. PKCS#11 v3.2 §6.1.12
-    /// (Table 45: at most k bytes) and §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. Not yet reported upstream.
-    /// </summary>
-    public const bool SoftHsmSurvivesAnOverlongRawRsaVerify = false;
-
-    /// <summary>Gate for the over-long raw RSA verify case: see <see cref="SoftHsmSurvivesAnOverlongRawRsaVerify"/>.</summary>
-    public static bool OverlongRawRsaVerifyAvailable => SoftHsmAvailable && SoftHsmSurvivesAnOverlongRawRsaVerify;
-
-    /// <summary>
-    /// False while <c>C_DigestKey</c> digests the <c>CKA_VALUE</c> of any object that has one, a sensitive EC private
-    /// key's scalar included: <c>C_DigestKey</c> in <c>src/lib/SoftHSM.cpp</c> checks neither the class nor, for
-    /// SHA-1 and SHA-2, <c>CKA_SENSITIVE</c> or <c>CKA_EXTRACTABLE</c>. Confirmed with an imported P-256 key: the
-    /// digest is SHA-256 of its private scalar. PKCS#11 v3.2 §5.12.4 digests "the value of a secret key", and
-    /// §5.1.6 has a key that is not one answer <c>CKR_KEY_INDIGESTIBLE</c>. Not yet reported upstream.
-    /// </summary>
-    public const bool SoftHsmRefusesToDigestAPrivateKey = false;
+    public static bool OverlongRawRsaDataAvailable => SoftHsmAvailable && !IsV240Leg;
 
     /// <summary>
     /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a 32-byte
@@ -203,25 +192,22 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the CKM_DSA digest length case: see <see cref="SoftHsmHoldsDsaToItsDigestLengths"/>.</summary>
     public static bool DsaDigestLengthAvailable => SoftHsmAvailable && SoftHsmHoldsDsaToItsDigestLengths;
 
-    /// <summary>Gate for the private-key <c>C_DigestKey</c> case: see <see cref="SoftHsmRefusesToDigestAPrivateKey"/>.</summary>
-    public static bool PrivateKeyDigestRefusalAvailable => SoftHsmAvailable && SoftHsmRefusesToDigestAPrivateKey;
+    /// <summary>
+    /// Gate for the private-key <c>C_DigestKey</c> case, which does not run on the SoftHSM 2.5 leg. Until upstream #920,
+    /// <c>C_DigestKey</c> digested the <c>CKA_VALUE</c> of any object that had one, a sensitive EC private key's
+    /// scalar included; it answers <c>CKR_KEY_INDIGESTIBLE</c> for a key that is not a secret key now (PKCS#11 v3.2
+    /// §5.12.4, §5.1.6).
+    /// </summary>
+    public static bool PrivateKeyDigestRefusalAvailable => SoftHsmAvailable && !IsV240Leg;
 
     /// <summary>
-    /// False while <c>C_EncryptInit</c> or <c>C_DecryptInit(CKM_AES_GCM)</c> with a NULL <c>pIv</c> behind a
-    /// non-zero <c>ulIvLen</c>, or a NULL <c>pAAD</c> behind a non-zero <c>ulAADLen</c>, ends the test process:
-    /// <c>SymEncryptInit</c> and <c>SymDecryptInit</c> in <c>src/lib/SoftHSM.cpp</c> <c>memcpy</c> from the pointer
-    /// without checking it. PKCS#11 v3.2 §6.13.2 lets <c>pAAD</c> be NULL only when <c>ulAADLen</c> is 0, and
-    /// §5.1.6 has invalid parameters refused (<c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_ARGUMENTS_BAD</c>).
-    /// Confirmed by running each row alone. Not yet reported upstream.
+    /// False while <c>C_EncryptInit</c> or <c>C_DecryptInit(CKM_AES_GCM)</c> refuses <c>ulTagBits</c> 136 with
+    /// <c>CKR_ARGUMENTS_BAD</c> (<c>SymEncryptInit</c> and <c>SymDecryptInit</c> in <c>src/lib/SoftHSM.cpp</c>).
+    /// PKCS#11 v3.2 §6.13.7: a tag of 0 to 128 bits; §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>. Upstream #918 refuses
+    /// an IV of length 0, a NULL <c>pIv</c> and a NULL <c>pAAD</c> behind a non-zero <c>ulAADLen</c> with
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>; before it, the NULL pointers ended the process and the empty IV was taken.
     /// </summary>
-    public const bool SoftHsmSurvivesANullGcmPointer = false;
-
-    /// <summary>
-    /// False while <c>C_EncryptInit</c> or <c>C_DecryptInit(CKM_AES_GCM)</c> takes <c>ulIvLen</c> 0 (<c>CKR_OK</c>)
-    /// and refuses <c>ulTagBits</c> 136 with <c>CKR_ARGUMENTS_BAD</c> (the same functions). PKCS#11 v3.2 §6.13.7: an
-    /// IV of 1 to 2^32 - 1 bytes, a tag of 0 to 128 bits; §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
-    /// </summary>
-    public const bool SoftHsmRefusesAnOutOfRangeGcmParameterAsInvalid = false;
+    public const bool SoftHsmRefusesAnOutOfRangeGcmTagLengthAsInvalid = false;
 
     /// <summary>
     /// False while <c>C_SignInit</c> and <c>C_VerifyInit(CKM_SHA256_RSA_PKCS_PSS)</c> refuse a <c>hashAlg</c> other than
@@ -274,24 +260,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool SoftHsmRefusesAnRsaKeyGenAttributeAsInvalid = false;
 
-    /// <summary>
-    /// False while <c>CKM_EDDSA</c> ignores its <c>CK_EDDSA_PARAMS</c>: an Ed25519ctx signature verifies under another
-    /// context, and an Ed25519ph signature verifies as plain Ed25519, because both are plain Ed25519 (RFC 8032 §5.1).
-    /// SoftHSM issue #619.
-    /// </summary>
-    public const bool SoftHsmTakesEdDsaParams = false;
-
-    /// <summary>Gate for the Ed25519ctx and Ed25519ph cases: see <see cref="SoftHsmTakesEdDsaParams"/>.</summary>
-    public static bool EdDsaParamsAvailable => SoftHsmAvailable && SoftHsmTakesEdDsaParams;
+    /// <summary>Gate for the Ed25519ctx and Ed25519ph cases, which do not run on the SoftHSM 2.5 leg (it has no
+    /// <c>CKM_EDDSA</c>). Until upstream #892, <c>CKM_EDDSA</c> ignored its <c>CK_EDDSA_PARAMS</c> and signed every
+    /// variant as plain Ed25519 or Ed448 (SoftHSM issue #619).</summary>
+    public static bool EdDsaParamsAvailable => SoftHsmAvailable && !IsV240Leg;
 
     /// <summary>
-    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> ignores the second key's <c>CKA_ALLOWED_MECHANISMS</c>:
-    /// a second key whose list leaves the mechanism out is concatenated anyway, and only the base key's list is
-    /// checked, as pkcs11-check found (https://github.com/mingulov/pkcs11-check, 0.3.1, #56.1). PKCS#11 v3.2 §4.8
-    /// Table 26: the list names the mechanisms "allowed to be used with this key", which we read as covering both
-    /// keys of the derivation (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced).
+    /// True where a template the token refuses leaves the object it started behind, so a search by its label finds it:
+    /// SoftHSM 2.5 (and SoftHSM2 before 3b019dd) for the ObjectConformanceTestCases refusals, with the right code.
     /// </summary>
-    public const bool SoftHsmChecksTheSecondKeysAllowedMechanisms = false;
+    internal static bool LeavesARefusedObjectBehind => IsV240Leg;
 
     public SoftHsmBackendFixture()
     {

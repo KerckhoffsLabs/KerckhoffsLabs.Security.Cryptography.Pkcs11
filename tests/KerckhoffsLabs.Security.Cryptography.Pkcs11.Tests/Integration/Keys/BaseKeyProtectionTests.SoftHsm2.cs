@@ -16,8 +16,8 @@ public sealed class BaseKeyProtectionTests_SoftHsm(SoftHsmBackendFixture backend
     [MemberData(nameof(BaseKeyProtectionTestCases.SecondKeyMechanismLists), MemberType = typeof(BaseKeyProtectionTestCases))]
     public void SecondKeysAllowedMechanisms_AreEnforced(string list)
     {
-        if (list == "excludes it" && !SoftHsmBackendFixture.SoftHsmChecksTheSecondKeysAllowedMechanisms)
-            Assert.Skip("SoftHSM2 ignores the second key's CKA_ALLOWED_MECHANISMS (SoftHsmBackendFixture.SoftHsmChecksTheSecondKeysAllowedMechanisms).");
+        if (list == "excludes it" && SoftHsmBackendFixture.IsV240Leg)
+            Assert.Skip("SoftHSM2 before upstream #942 ignores the second key's CKA_ALLOWED_MECHANISMS.");
         BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced(_backend, list);
     }
 

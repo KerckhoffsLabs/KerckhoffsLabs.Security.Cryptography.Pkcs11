@@ -869,7 +869,7 @@ internal static class SessionConformanceTestCases
             var cbcPad = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
 #pragma warning restore KLPKCS11009
             Assert.Equal(expected, session.Encrypt(cbcPad, key, plaintext));
-            ObjectHandle copy = session.CopyObject(key, [attrLabel]); // SoftHSM2 refuses an empty template
+            ObjectHandle copy = session.CopyObject(key, [attrLabel]); // SoftHSM 2.5 refuses an empty template
             made.Add(copy);
             Assert.Equal(expected, session.Encrypt(cbcPad, copy, plaintext));
             Assert.Equal(3, session.FindAllObjects([attrLabel]).Count);
