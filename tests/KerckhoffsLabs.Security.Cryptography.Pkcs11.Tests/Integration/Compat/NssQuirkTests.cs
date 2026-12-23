@@ -295,4 +295,13 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"NSS now holds a key to its CKA_ALLOWED_MECHANISMS ({row}: {failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssEnforcesTheKeysAllowedMechanisms true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void WrapWithTrusted_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("gave the wrapped key", StringComparison.Ordinal),
+            $"NSS no longer wraps a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssHoldsAWrapWithTrustedKeyToATrustedKek true and delete this test.");
+    }
 }

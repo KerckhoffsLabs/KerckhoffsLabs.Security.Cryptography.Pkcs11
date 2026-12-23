@@ -1366,43 +1366,187 @@ internal static class ObjectConformanceTestCases
         });
     }
 
-    public static TheoryData<string> TrustedByTheUser => ["C_CreateObject", "C_GenerateKey"];
+    public static TheoryData<string> TrustedByTheUser => ["C_CreateObject", "C_GenerateKey", "C_CopyObject", "C_UnwrapKey", "C_DeriveKey"];
 
     // Only the SO can make a key CKA_TRUSTED (PKCS#11 v3.2 secret key attributes, Table 13 footnote 10: "Can only be
     // set to CK_TRUE by the SO user"): a trusted key may wrap the keys marked CKA_WRAP_WITH_TRUSTED, so a user who
     // could make one could take those keys out. The normal user's template with CKA_TRUSTED = TRUE is refused with CKR_ATTRIBUTE_READ_ONLY
     // (§4.1.1 point 3: an attribute the caller may not set), or CKR_USER_NOT_LOGGED_IN, "the appropriate user ... is not
-    // logged in" (§5.1.6), as opencryptoki answers, and nothing is made. An AES key with CKA_WRAP, imported
-    // or generated. leavesAnObjectBehind records a backend that refuses the template but keeps the object it started.
+    // logged in" (§5.1.6), as opencryptoki answers, and nothing is made. An AES key with CKA_WRAP, imported,
+    // generated, copied from an untrusted one, unwrapped under AES key wrap, or derived (HKDF, or
+    // CKM_CONCATENATE_BASE_AND_DATA where the token has no HKDF). The copy, unwrap and derive rows follow
+    // pkcs11-check's test_access_levels.py (https://github.com/mingulov/pkcs11-check, 0.3.1).
+    // leavesAnObjectBehind records a backend that refuses the template but keeps the object it started.
     internal static void Assert_TrustedKeyByTheUser_IsRefused(IPkcs11Backend backend, string call, bool leavesAnObjectBehind = false)
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login, so no SO.");
-        bool generate = call == "C_GenerateKey";
-        if (generate)
-            backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
+        CKM wrap = backend.Supports(CKM.CKM_AES_KEY_WRAP) ? CKM.CKM_AES_KEY_WRAP : CKM.CKM_AES_KEY_WRAP_PAD;
+        CKM derive = backend.Supports(CKM.CKM_HKDF_DERIVE) ? CKM.CKM_HKDF_DERIVE : CKM.CKM_CONCATENATE_BASE_AND_DATA;
+        switch (call)
+        {
+            case "C_GenerateKey":
+                backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
+                break;
+            case "C_UnwrapKey":
+                backend.RequireMechanism(wrap);
+                break;
+            case "C_DeriveKey":
+                backend.RequireMechanism(derive);
+                break;
+        }
         WithSession(backend, session =>
         {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // CKM_CONCATENATE_BASE_AND_DATA
             string label = $"kl-trusted-{Guid.NewGuid():N}";
             using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
             using var attrWrap = new ObjectAttribute(CKA.CKA_WRAP, true);
             using var attrTrusted = new ObjectAttribute(CKA.CKA_TRUSTED, true);
-            var ex = Assert.ThrowsAny<Pkcs11Exception>(() =>
+            using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrAes = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, 32UL);
+            var inputs = new List<ObjectHandle>();
+            using var buffers = new NativeBuffers();
+            try
             {
-                ObjectHandle made = generate
-                    ? GenerateAesKey(session, attrLabel, attrWrap, attrTrusted)
-                    : CreateSensitiveAesKey(session, attrLabel, attrWrap, attrTrusted);
-                session.DestroyObject(made);
-            });
-            List<ObjectHandle> left = session.FindAllObjects([attrLabel]);
-            foreach (ObjectHandle handle in left)
-                session.DestroyObject(handle);
-            Assert.True(ex.ReturnValue is CKR.CKR_ATTRIBUTE_READ_ONLY or CKR.CKR_USER_NOT_LOGGED_IN,
-                $"{call} of a CKA_TRUSTED key by the user: refused with {ex.ReturnValue}, not CKR_ATTRIBUTE_READ_ONLY or CKR_USER_NOT_LOGGED_IN.");
-            if (leavesAnObjectBehind)
-                Assert.NotEmpty(left);
-            else
-                Assert.Empty(left);
+                // The objects the call starts from, made before it, without CKA_TRUSTED.
+                Func<ObjectHandle> make;
+                switch (call)
+                {
+                    case "C_GenerateKey":
+                        make = () => GenerateAesKey(session, attrLabel, attrWrap, attrTrusted);
+                        break;
+                    case "C_CopyObject":
+                        {
+                            ObjectHandle original = CreateSensitiveAesKey(session, attrWrap);
+                            inputs.Add(original);
+                            make = () => session.CopyObject(original, [attrTrusted, attrLabel]);
+                            break;
+                        }
+                    case "C_UnwrapKey":
+                        {
+                            ObjectHandle kek = TestKeys.ImportAesWrappingKey(session, RandomNumberGenerator.GetBytes(32));
+                            inputs.Add(kek);
+                            ObjectHandle target = TestKeys.ImportExtractableAesKey(session, RandomNumberGenerator.GetBytes(32));
+                            inputs.Add(target);
+                            byte[] wrapped = session.WrapKey(new Mechanism(wrap), kek, target);
+                            make = () => session.UnwrapKey(new Mechanism(wrap), kek, wrapped, [attrClass, attrAes, attrToken, attrWrap, attrTrusted, attrLabel]);
+                            break;
+                        }
+                    case "C_DeriveKey":
+                        {
+                            ObjectHandle baseKey = CreateDerivableSecret(session, RandomNumberGenerator.GetBytes(16));
+                            inputs.Add(baseKey);
+                            Mechanism mechanism = derive == CKM.CKM_HKDF_DERIVE
+                                ? new Mechanism(derive, CkmHkdfParams.WithoutSalt(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, "kl"u8))
+                                : RawParameter.From(derive, new CK_KEY_DERIVATION_STRING_DATA { Data = buffers.Of(new byte[16]), Len = (NativeCULong)16UL });
+                            List<ObjectAttribute> template = derive == CKM.CKM_HKDF_DERIVE
+                                ? [attrClass, attrAes, attrToken, attrLen, attrWrap, attrTrusted, attrLabel]
+                                : [attrClass, attrAes, attrToken, attrWrap, attrTrusted, attrLabel];
+                            make = () => session.DeriveKey(mechanism, baseKey, template);
+                            break;
+                        }
+                    default:
+                        make = () => CreateSensitiveAesKey(session, attrLabel, attrWrap, attrTrusted);
+                        break;
+                }
+                var ex = Assert.ThrowsAny<Pkcs11Exception>(() => session.DestroyObject(make()));
+                List<ObjectHandle> left = session.FindAllObjects([attrLabel]);
+                foreach (ObjectHandle handle in left)
+                    session.DestroyObject(handle);
+                Assert.True(ex.ReturnValue is CKR.CKR_ATTRIBUTE_READ_ONLY or CKR.CKR_USER_NOT_LOGGED_IN,
+                    $"{call} of a CKA_TRUSTED key by the user: refused with {ex.ReturnValue}, not CKR_ATTRIBUTE_READ_ONLY or CKR_USER_NOT_LOGGED_IN.");
+                if (leavesAnObjectBehind)
+                    Assert.NotEmpty(left);
+                else
+                    Assert.Empty(left);
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in inputs)
+                    session.DestroyObject(handle);
+            }
+        });
+    }
+
+    // A generic secret session key that may derive.
+    private static ObjectHandle CreateDerivableSecret(Pkcs11SessionCore session, byte[] value)
+    {
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrDerive = new ObjectAttribute(CKA.CKA_DERIVE, true);
+        using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+        return session.CreateObject([attrClass, attrKeyType, attrToken, attrDerive, attrValue]);
+    }
+
+    // A key with CKA_WRAP_WITH_TRUSTED = TRUE "can only be wrapped with a wrapping key that has CKA_TRUSTED set to
+    // CK_TRUE" (PKCS#11 v3.2 §4.8 Table 30 and §5.18.6): C_WrapKey under a KEK the user made, which cannot be trusted
+    // (Assert_TrustedKeyByTheUser_IsRefused), is refused with CKR_KEY_NOT_WRAPPABLE, while the same key without the
+    // flag wraps under the same KEK, the control. The flag can be set but not cleared (Table 30 footnote 11), so
+    // C_SetAttributeValue of FALSE is refused and the flag stays TRUE. A module that refuses the flag at creation skips.
+    // refusedWith records a backend that refuses the wrap with another code, and oneWay one that lets the flag be cleared.
+    // After pkcs11-check's CKA_WRAP_WITH_TRUSTED case (https://github.com/mingulov/pkcs11-check, 0.3.1).
+    internal static void Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(IPkcs11Backend backend, CKR refusedWith = CKR.CKR_KEY_NOT_WRAPPABLE, bool oneWay = true)
+    {
+        CKM wrap = backend.Supports(CKM.CKM_AES_KEY_WRAP) ? CKM.CKM_AES_KEY_WRAP : CKM.CKM_AES_KEY_WRAP_PAD;
+        backend.RequireMechanism(wrap);
+        WithSession(backend, session =>
+        {
+            var made = new List<ObjectHandle>();
+            try
+            {
+                ObjectHandle kek = TestKeys.ImportAesWrappingKey(session, RandomNumberGenerator.GetBytes(32));
+                made.Add(kek);
+                byte[] value = RandomNumberGenerator.GetBytes(32);
+                ObjectHandle plain = TestKeys.ImportExtractableAesKey(session, value);
+                made.Add(plain);
+                try
+                {
+                    session.WrapKey(new Mechanism(wrap), kek, plain);
+                }
+                catch (Pkcs11Exception ex)
+                {
+                    Assert.Skip($"The module does not wrap an extractable AES key under the user's KEK ({ex.ReturnValue}), so a refusal shows nothing.");
+                    return;
+                }
+
+                using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+                using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+                using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+                using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+                using var attrWrapWithTrusted = new ObjectAttribute(CKA.CKA_WRAP_WITH_TRUSTED, true);
+                using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+                ObjectHandle guarded;
+                try
+                {
+                    guarded = session.CreateObject([attrClass, attrKeyType, attrToken, attrExtractable, attrEncrypt, attrWrapWithTrusted, attrValue]);
+                }
+                catch (Pkcs11Exception ex)
+                {
+                    Assert.Skip($"The module refuses CKA_WRAP_WITH_TRUSTED on a key ({ex.ReturnValue}).");
+                    return;
+                }
+                made.Add(guarded);
+
+                Exception? refusal = Record.Exception(() => session.WrapKey(new Mechanism(wrap), kek, guarded));
+                Assert.True(refusal is Pkcs11Exception pe && pe.ReturnValue == refusedWith,
+                    $"C_WrapKey of a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK " +
+                    $"{(refusal is Pkcs11Exception p ? $"returned {p.ReturnValue}" : refusal is null ? "gave the wrapped key" : $"threw {refusal.GetType().Name}")}, not {refusedWith}.");
+                if (!oneWay)
+                    return;
+
+                using var attrCleared = new ObjectAttribute(CKA.CKA_WRAP_WITH_TRUSTED, false);
+                Assert.ThrowsAny<Pkcs11Exception>(() => Set(session, guarded, attrCleared));
+                Assert.True(ReadBool(session, guarded, CKA.CKA_WRAP_WITH_TRUSTED), "CKA_WRAP_WITH_TRUSTED was cleared.");
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in made)
+                    session.DestroyObject(handle);
+            }
         });
     }
 

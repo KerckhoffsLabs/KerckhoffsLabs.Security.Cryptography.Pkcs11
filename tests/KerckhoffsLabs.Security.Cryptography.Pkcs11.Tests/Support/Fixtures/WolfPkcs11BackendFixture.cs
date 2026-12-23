@@ -329,6 +329,14 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool WolfPkcs11ChecksTheSaltKeysDerive = false;
 
+    /// <summary>
+    /// False while <c>C_SetAttributeValue</c> clears a key's <c>CKA_WRAP_WITH_TRUSTED</c>: the flag can be set but not
+    /// cleared (PKCS#11 v3.2 §4.8 Table 30 footnote 11), so the user can take off the guard that keeps the key from an
+    /// untrusted KEK, which the module does honour while the flag is set (ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey, which then stops after the
+    /// wrap). Not yet reported upstream. WolfPkcs11QuirkTests.WrapWithTrustedCleared_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11KeepsWrapWithTrustedSet = false;
+
     /// <summary>Gate for the saved digest state case: see <see cref="WolfPkcs11SavesADigestStateIntoAnyBuffer"/>.</summary>
     public static bool UnalignedDigestStateAvailable => WolfPkcs11Available && WolfPkcs11SavesADigestStateIntoAnyBuffer;
 

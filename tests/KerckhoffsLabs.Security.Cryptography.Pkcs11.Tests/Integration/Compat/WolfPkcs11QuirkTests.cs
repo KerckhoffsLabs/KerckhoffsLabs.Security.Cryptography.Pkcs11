@@ -541,4 +541,13 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"wolfPKCS11 no longer salts HKDF with a key whose CKA_DERIVE is FALSE ({failure?.Message ?? "the case passes"}): make " +
             "WolfPkcs11BackendFixture.WolfPkcs11ChecksTheSaltKeysDerive true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void WrapWithTrustedCleared_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"wolfPKCS11 no longer clears CKA_WRAP_WITH_TRUSTED ({failure?.Message ?? "the case passes"}): make " +
+            "WolfPkcs11BackendFixture.WolfPkcs11KeepsWrapWithTrustedSet true and delete this test.");
+    }
 }

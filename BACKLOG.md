@@ -616,6 +616,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
+### [BL-194] Report NSS wrapping a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK, and wolfPKCS11 clearing the flag
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssHoldsAWrapWithTrustedKeyToATrustedKek`), `WolfPkcs11BackendFixture.cs` (`WolfPkcs11KeepsWrapWithTrustedSet`)
+- **Problem:** A key with `CKA_WRAP_WITH_TRUSTED = TRUE` "can only be wrapped with a wrapping key that has CKA_TRUSTED set to CK_TRUE" (PKCS#11 v3.2 §4.8 Table 30). NSS wraps it under any KEK the user made. wolfPKCS11 refuses that wrap but lets `C_SetAttributeValue` clear the flag, which Table 30 footnote 11 forbids. Craton HSM and Kryoptic refuse the wrap with codes other than `CKR_KEY_NOT_WRAPPABLE` (`CKR_KEY_FUNCTION_NOT_PERMITTED`, `CKR_WRAPPING_KEY_HANDLE_INVALID`), recorded on their wrappers. Found with `ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey`. The trusted-KEK leg (an SO-made `CKA_TRUSTED` KEK that does wrap the key) is not yet written.
+- **Proposed action:** Report both upstream. Then add the SO leg, using the SO login of `TokenAdministrationTestCases`.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low

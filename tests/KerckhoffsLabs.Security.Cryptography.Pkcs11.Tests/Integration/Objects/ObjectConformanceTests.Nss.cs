@@ -166,4 +166,12 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
     public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey()
+    {
+        if (!NssBackendFixture.NssHoldsAWrapWithTrustedKeyToATrustedKek)
+            Assert.Skip("NSS wraps a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK (NssBackendFixture.NssHoldsAWrapWithTrustedKeyToATrustedKek).");
+        ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend);
+    }
 }

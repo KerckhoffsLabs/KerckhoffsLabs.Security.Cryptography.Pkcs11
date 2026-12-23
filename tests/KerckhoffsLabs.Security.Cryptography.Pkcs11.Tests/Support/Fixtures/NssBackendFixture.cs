@@ -643,6 +643,15 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool NssEnforcesTheKeysAllowedMechanisms = false;
 
+    /// <summary>
+    /// False while <c>C_WrapKey</c> wraps a key whose <c>CKA_WRAP_WITH_TRUSTED</c> is TRUE under a KEK that is not
+    /// <c>CKA_TRUSTED</c>: such a key "can only be wrapped with a wrapping key that has CKA_TRUSTED set to CK_TRUE" (PKCS#11
+    /// v3.2 §4.8 Table 30), so the flag guards nothing
+    /// (ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey). pkcs11-check 8df40df3 found
+    /// the same. Not yet reported upstream. NssQuirkTests.WrapWithTrusted_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssHoldsAWrapWithTrustedKeyToATrustedKek = false;
+
     public NssBackendFixture()
     {
         string? libPath = Settings.NssLibraryPath ?? BuiltLibraryPath();
