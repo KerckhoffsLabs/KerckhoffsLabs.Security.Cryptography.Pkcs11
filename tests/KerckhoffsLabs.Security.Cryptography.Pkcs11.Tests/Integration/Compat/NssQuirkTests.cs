@@ -316,4 +316,15 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
             "NssBackendFixture.NssNamesADestroyedKeysRole to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("CKA_ALLOWED_MECHANISMS, wider")]
+    [InlineData("CKA_ALLOWED_MECHANISMS, narrower")]
+    public void AllowedMechanismsInACopy_QuirkStillPresent(string change)
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange(_backend, change));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("A copy changed CKA_ALLOWED_MECHANISMS", StringComparison.Ordinal),
+            $"NSS no longer lets a copy change CKA_ALLOWED_MECHANISMS ({change}: {failure?.Message ?? "the case passes"}): lift that " +
+            "row's gate in ObjectConformanceTests_Nss.CopyObject_CannotMakeThatChange and delete this test.");
+    }
 }

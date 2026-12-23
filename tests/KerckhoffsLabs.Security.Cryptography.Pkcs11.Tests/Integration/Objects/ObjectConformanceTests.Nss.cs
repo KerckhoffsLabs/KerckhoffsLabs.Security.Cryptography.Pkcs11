@@ -111,6 +111,15 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void CopyObject_KeepsADataObjectsFields() => ObjectConformanceTestCases.Assert_CopyObject_KeepsADataObjectsFields(_backend);
 
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]
+    public void CopyObject_CannotMakeThatChange(string change)
+    {
+        if (change.StartsWith("CKA_ALLOWED_MECHANISMS", StringComparison.Ordinal) && !NssBackendFixture.NssEnforcesTheKeysAllowedMechanisms)
+            Assert.Skip("NSS does not enforce CKA_ALLOWED_MECHANISMS, and lets a copy change it.");
+        ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange(_backend, change);
+    }
+
     [Fact(SkipUnless = nameof(NssBackendFixture.CopyableAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS has no CKA_COPYABLE")]
     public void UncopyableObject_StaysUncopyable() => ObjectConformanceTestCases.Assert_UncopyableObject_StaysUncopyable(_backend);
 
