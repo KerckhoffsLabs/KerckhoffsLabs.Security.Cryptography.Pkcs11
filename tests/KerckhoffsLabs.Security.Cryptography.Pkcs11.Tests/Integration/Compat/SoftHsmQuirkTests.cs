@@ -1,6 +1,10 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Adapters;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Vectors;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -32,5 +36,17 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
         Assert.True(answers["a 15-byte key"] == "CKR_OK",
             $"C_UnwrapKey(CKM_RSA_PKCS) no longer makes a 15-byte AES key (it answered {answers["a 15-byte key"]}): set " +
             "SoftHsmBackendFixture.SoftHsmChecksAnUnwrappedAesKeyLength to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void MlKemValueImport_QuirkStillPresent()
+    {
+        AcvpVectors.MlKemDecapsulation v = AcvpVectors.MlKemDecapsulations.First(c => c.Reason == "valid decapsulation");
+        Exception? failure = Record.Exception(() => AcvpKnownAnswerTestCases.Assert_MlKem_Decapsulation_Acvp(_backend, v.ParameterSet, v.TcId));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_GENERAL_ERROR },
+            $"An ML-KEM key imported from its CKA_VALUE alone no longer fails C_DecapsulateKey with CKR_GENERAL_ERROR ({failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmDecapsulatesWithAKeyImportedFromItsValue to true and delete this test.");
     }
 }

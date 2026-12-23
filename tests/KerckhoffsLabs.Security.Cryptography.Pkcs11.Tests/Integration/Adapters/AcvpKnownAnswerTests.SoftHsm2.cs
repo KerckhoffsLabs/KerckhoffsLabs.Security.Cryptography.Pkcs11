@@ -10,7 +10,7 @@ public sealed class AcvpKnownAnswerTests_SoftHsm(SoftHsmBackendFixture backend)
 
     public static bool SoftHsmAvailable => SoftHsmBackendFixture.SoftHsmAvailable;
 
-    [Theory(SkipUnless = nameof(SoftHsmAvailable), Skip = "Requires " + nameof(SoftHsmAvailable))]
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.MlKemValueImportAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM cannot decapsulate with an ML-KEM key imported from its CKA_VALUE alone")]
     [MemberData(nameof(AcvpKnownAnswerTestCases.MlKemDecapsulationCases), MemberType = typeof(AcvpKnownAnswerTestCases))]
     public void MlKem_Decapsulation_Acvp(string parameterSet, int tcId) => AcvpKnownAnswerTestCases.Assert_MlKem_Decapsulation_Acvp(_backend, parameterSet, tcId);
 

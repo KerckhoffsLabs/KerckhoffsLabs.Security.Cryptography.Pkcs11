@@ -286,6 +286,19 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
         _ => null,
     };
 
+    /// <summary>
+    /// False while an ML-KEM private key made by <c>C_CreateObject</c> from its <c>CKA_VALUE</c> alone (the FIPS 203
+    /// decapsulation key, as ACVP publishes it) answers <c>C_DecapsulateKey</c> with <c>CKR_GENERAL_ERROR</c>, for a
+    /// valid ciphertext as for a modified one; the same key made with its <c>CKA_SEED</c> beside it decapsulates.
+    /// PKCS#11 v3.2 §6.68.4 makes the seed optional. Found when RequireMlKemParameterSet learned that SoftHSM reports the
+    /// decapsulation key's size range, which had skipped every SoftHSM ML-KEM case. SoftHsmQuirkTests
+    /// .MlKemValueImport_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmDecapsulatesWithAKeyImportedFromItsValue = false;
+
+    /// <summary>Gate for the ACVP ML-KEM decapsulation cases: see <see cref="SoftHsmDecapsulatesWithAKeyImportedFromItsValue"/>.</summary>
+    public static bool MlKemValueImportAvailable => SoftHsmAvailable && SoftHsmDecapsulatesWithAKeyImportedFromItsValue;
+
     /// <summary>Gate for the Ed25519ctx and Ed25519ph cases, which do not run on the SoftHSM 2.5 leg (it has no
     /// <c>CKM_EDDSA</c>). Until upstream #892, <c>CKM_EDDSA</c> ignored its <c>CK_EDDSA_PARAMS</c> and signed every
     /// variant as plain Ed25519 or Ed448 (SoftHSM issue #619).</summary>

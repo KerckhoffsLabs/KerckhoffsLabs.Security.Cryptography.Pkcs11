@@ -113,7 +113,9 @@ internal static class Pkcs11BackendExtensions
     /// would report a min above the 512 key size and this skips cleanly instead of failing with
     /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. <c>CKM_ML_KEM</c> itself is checked first via
     /// <see cref="RequireMechanism"/>. A range of [0, 0] reports nothing (FreeHSM leaves both fields zero for
-    /// all three parameter sets), so it skips nothing.
+    /// all three parameter sets), so it skips nothing. PKCS#11 does not say which key the range measures, and SoftHSM
+    /// reports the decapsulation key's size ([1632, 3168]), so a range that covers either key's size covers the set: the
+    /// decapsulation key is 2 * ek + 32 bytes (FIPS 203 §8: 768k + 96 and 384k + 32).
     /// </summary>
     internal static void RequireMlKemParameterSet(this IPkcs11Backend backend, int encapsulationKeySizeInBytes)
     {
@@ -122,7 +124,8 @@ internal static class Pkcs11BackendExtensions
         MechanismInfo info = slot.GetMechanismInfo(CKM.CKM_ML_KEM_KEY_PAIR_GEN);
         if (info.MaxKeySize == 0)
             return;
-        if ((ulong)encapsulationKeySizeInBytes < info.MinKeySize || (ulong)encapsulationKeySizeInBytes > info.MaxKeySize)
+        bool Covers(int size) => (ulong)size >= info.MinKeySize && (ulong)size <= info.MaxKeySize;
+        if (!Covers(encapsulationKeySizeInBytes) && !Covers(2 * encapsulationKeySizeInBytes + 32))
             Assert.Skip($"Backend's CKM_ML_KEM_KEY_PAIR_GEN key-size range [{info.MinKeySize}, {info.MaxKeySize}] " +
                 $"does not cover a {encapsulationKeySizeInBytes}-byte encapsulation key.");
     }
