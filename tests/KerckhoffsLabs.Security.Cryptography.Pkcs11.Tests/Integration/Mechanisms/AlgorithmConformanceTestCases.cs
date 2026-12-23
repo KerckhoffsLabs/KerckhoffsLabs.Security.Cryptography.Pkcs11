@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
@@ -504,6 +505,75 @@ internal static class AlgorithmConformanceTestCases
                 Assert.Equal(longest, session.Decrypt(pkcs1, priv, session.Encrypt(pkcs1, pub, longest)));
 
                 Assert.ThrowsAny<Pkcs11Exception>(() => session.Encrypt(pkcs1, pub, [.. longest, 0x42]));
+            }
+            finally { session.DestroyObject(priv); session.DestroyObject(pub); }
+        });
+    }
+
+    public static TheoryData<string> RsaPkcs1BadBlocks => ["leading byte not zero", "no separator", "padding string of 7 bytes"];
+
+    // A 256-byte block that is no PKCS#1 v1.5 encryption block (RFC 8017 §7.2.2 step 3), below every 2048-bit
+    // modulus. Random bytes are nonzero where the fault needs them to be, so nothing else ends the padding string.
+    private static byte[] RsaPkcs1BadBlock(string fault)
+    {
+        byte[] s = RandomNumberGenerator.GetBytes(256);
+        for (int i = 0; i < s.Length; i++)
+            s[i] |= 0x01;
+        switch (fault)
+        {
+            case "leading byte not zero": s[0] = 0x01; s[1] = 0x02; break;
+            case "no separator": s[0] = 0x00; s[1] = 0x02; break;
+            default: s[0] = 0x00; s[1] = 0x02; s[2 + 7] = 0x00; break;
+        }
+        return s;
+    }
+
+    // A CKM_RSA_PKCS C_Decrypt of a block that is no encryption block gives the caller nothing of that block, however
+    // the module answers it: refused (CKR_ENCRYPTED_DATA_INVALID; SoftHSM 2.5 says CKR_GENERAL_ERROR), or, from a
+    // module that rejects implicitly (OpenSSL 3.2 and later), answered with a synthetic message. Either way the
+    // caller's buffer holds no 16 bytes of it. The ciphertext is s^e mod n for a block s the test chose, so s, the
+    // raw RSA decryption, is known without the private key: a module that copied it out on the refusal would make a
+    // key allowed only CKM_RSA_PKCS a raw RSA private-key oracle. wolfSSL before 5.9.6 did, up to k bytes, before
+    // failing (RsaPrivateDecryptEx, wolfSSL PR 12166), and so wolfPKCS11, which decrypts into the caller's buffer,
+    // did too. Through the raw dispatch, so the module writes into the test's buffer.
+    internal static void Assert_RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(IPkcs11Backend backend, string fault)
+    {
+        backend.RequireMechanism(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN);
+        backend.RequireMechanismFlags(CKM.CKM_RSA_PKCS, f => f.Decrypt, "CKF_DECRYPT");
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+            var (pub, priv) = TestKeys.GenerateRsa2048KeyPair(session);
+            try
+            {
+                BigInteger n, e;
+                using (var read = session.GetAttributeValue(pub, [CKA.CKA_MODULUS, CKA.CKA_PUBLIC_EXPONENT]))
+                {
+                    n = new BigInteger(read[0].GetValueAsByteArray(), isUnsigned: true, isBigEndian: true);
+                    e = new BigInteger(read[1].GetValueAsByteArray(), isUnsigned: true, isBigEndian: true);
+                }
+
+                byte[] s = RsaPkcs1BadBlock(fault);
+                byte[] c = new byte[256];
+                byte[] raw = BigInteger.ModPow(new BigInteger(s, isUnsigned: true, isBigEndian: true), e, n).ToByteArray(isUnsigned: true, isBigEndian: true);
+                raw.CopyTo(c, c.Length - raw.Length);
+
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                using (var scope = new MechanismParameterScope())
+                {
+                    CK_MECHANISM mech = new Mechanism(CKM.CKM_RSA_PKCS).Marshal(scope, out _);
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_DecryptInit(sid, in mech, (NativeCULong)priv.ObjectId));
+                }
+
+                byte[] output = new byte[256];
+                output.AsSpan().Fill(0xA5);
+                CKR rv = lowLevel.C_Decrypt(sid, c, output, lengthOnly: false, out _);
+                for (int i = 0; i + 16 <= s.Length; i++)
+                {
+                    Assert.True(output.AsSpan().IndexOf(s.AsSpan(i, 16)) < 0,
+                        $"C_Decrypt(CKM_RSA_PKCS) of a block with {fault} ({rv}) wrote bytes {i} to {i + 15} of the raw RSA decryption into the caller's buffer.");
+                }
             }
             finally { session.DestroyObject(priv); session.DestroyObject(pub); }
         });
@@ -1467,8 +1537,33 @@ internal static class AlgorithmConformanceTestCases
     }
 
     // A HashML-DSA signature names the hash it was made over (FIPS 204 §5.4): one over SHA-256(m) does not verify
-    // as one over SHA-384(m).
-    internal static void Assert_HashMlDsa_UnderAnotherHash_DoesNotVerify(IPkcs11Backend backend)
+    // as one over SHA-384(m). strongPrehashOnly records a module that takes only a pre-hash of at least the
+    // parameter set's collision strength (FIPS 204 §5.4, 192 bits for ML-DSA-65), so SHA-384 and SHA-512 instead.
+    internal static void Assert_HashMlDsa_UnderAnotherHash_DoesNotVerify(IPkcs11Backend backend, bool strongPrehashOnly = false)
+    {
+        backend.RequireMechanisms(CKM.CKM_ML_DSA_KEY_PAIR_GEN, CKM.CKM_HASH_ML_DSA);
+        using var session = backend.OpenSession();
+        using var key = GeneratePqcPair(session, CKK.CKK_ML_DSA, CKM.CKM_ML_DSA_KEY_PAIR_GEN, (ulong)CkpMlDsa.CKP_ML_DSA_65);
+        try
+        {
+            var (signedHash, signedDigest, otherHash, otherDigest) = strongPrehashOnly
+                ? (CKM.CKM_SHA384, SHA384.HashData(Message), CKM.CKM_SHA512, SHA512.HashData(Message))
+                : (CKM.CKM_SHA256, SHA256.HashData(Message), CKM.CKM_SHA384, SHA384.HashData(Message));
+            var signedWith = new Mechanism(CKM.CKM_HASH_ML_DSA, new CkmHashPqcSignParams(signedHash));
+            var other = new Mechanism(CKM.CKM_HASH_ML_DSA, new CkmHashPqcSignParams(otherHash));
+            byte[] signature = key.Sign(signedWith, signedDigest);
+
+            Assert.True(key.Verify(signedWith, signedDigest, signature));
+            Assert.False(key.Verify(other, otherDigest, signature));
+        }
+        finally { key.Destroy(); }
+    }
+
+    // A HashML-DSA pre-hash of less collision strength than the parameter set's (SHA-256, 128 bits, under ML-DSA-65,
+    // 192: FIPS 204 §5.4) is a mechanism parameter the module may decline. It signs, and the signature verifies; or the
+    // parameter is refused with CKR_MECHANISM_PARAM_INVALID (PKCS#11 v3.2 §5.1.6), from C_SignInit or C_Sign. Any
+    // other code tells the caller its token failed, not that it declined the hash.
+    internal static void Assert_HashMlDsa_WeakerPrehash_IsTakenOrRefusedAsAParameter(IPkcs11Backend backend)
     {
         backend.RequireMechanisms(CKM.CKM_ML_DSA_KEY_PAIR_GEN, CKM.CKM_HASH_ML_DSA);
         using var session = backend.OpenSession();
@@ -1476,22 +1571,31 @@ internal static class AlgorithmConformanceTestCases
         try
         {
             var sha256 = new Mechanism(CKM.CKM_HASH_ML_DSA, new CkmHashPqcSignParams(CKM.CKM_SHA256));
-            var sha384 = new Mechanism(CKM.CKM_HASH_ML_DSA, new CkmHashPqcSignParams(CKM.CKM_SHA384));
-            byte[] signature = key.Sign(sha256, SHA256.HashData(Message));
-
-            Assert.True(key.Verify(sha256, SHA256.HashData(Message), signature));
-            Assert.False(key.Verify(sha384, SHA384.HashData(Message), signature));
+            byte[] digest = SHA256.HashData(Message);
+            byte[]? signature = null;
+            Exception? refusal = Record.Exception(() => signature = key.Sign(sha256, digest));
+            if (refusal is null)
+                Assert.True(key.Verify(sha256, digest, signature!), "A HashML-DSA signature over SHA-256 under ML-DSA-65 did not verify.");
+            else
+                Assert.True(refusal is Pkcs11Exception { ReturnValue: CKR.CKR_MECHANISM_PARAM_INVALID },
+                    "HashML-DSA over SHA-256 under ML-DSA-65 was refused with " +
+                    $"{(refusal as Pkcs11Exception)?.ReturnValue.ToString() ?? refusal.GetType().Name}.");
         }
         finally { key.Destroy(); }
     }
 
     // === Saved operation state ==================================================
 
+    // Where the caller's state buffer starts, relative to a 16-byte boundary: a CK_BYTE_PTR promises no alignment.
+    public static TheoryData<int> StateBufferOffsets => [0, 1, 8];
+
     // A digest's state saved with C_GetOperationState after the first part, and restored with C_SetOperationState
     // in another session, finishes there to the digest of both parts (PKCS#11 v3.2 §5.6). unsaveable records a
     // module that refuses to save it, and restoreRefused one that refuses to restore it in another session, each
-    // with the code it gives.
-    internal static void Assert_DigestState_SavedAndRestored_FinishesTheDigest(IPkcs11Backend backend, CKR? unsaveable = null, CKR? restoreRefused = null)
+    // with the code it gives. stateOffset saves the state into native memory that many bytes past a 16-byte boundary,
+    // where a managed array lands wherever the GC put it: a module that needs its buffer aligned fails at every run
+    // rather than at some.
+    internal static unsafe void Assert_DigestState_SavedAndRestored_FinishesTheDigest(IPkcs11Backend backend, CKR? unsaveable = null, CKR? restoreRefused = null, int? stateOffset = null)
     {
         backend.RequireMechanism(CKM.CKM_SHA256);
         LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
@@ -1514,26 +1618,38 @@ internal static class AlgorithmConformanceTestCases
                 return;
             }
             Assert.Equal(CKR.CKR_OK, rv);
-            byte[] state = new byte[(int)(ulong)length];
-            Assert.Equal(CKR.CKR_OK, lowLevel.C_GetOperationState(sid, state, lengthOnly: false, out length));
-            state = state[..(int)(ulong)length];
-
-            Assert.Equal(CKR.CKR_OK, lowLevel.C_OpenSession(backend.SlotId, (NativeCULong)(CKF.CKF_SERIAL_SESSION | CKF.CKF_RW_SESSION), out NativeCULong other));
+            int stateLength = (int)(ulong)length;
+            byte* block = stateOffset is int offset ? (byte*)NativeMemory.AlignedAlloc((nuint)(stateLength + 16), 16) + offset : null;
             try
             {
-                CKR restored = lowLevel.C_SetOperationState(other, state, default, default);
-                if (restoreRefused is CKR restoreRefusal)
+                // Zeroed, as a new managed array is: a module that leaves it unwritten restores the same state every run.
+                Span<byte> state = block is null ? new byte[stateLength] : new Span<byte>(block, stateLength);
+                state.Clear();
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_GetOperationState(sid, state, lengthOnly: false, out length));
+                state = state[..(int)(ulong)length];
+
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_OpenSession(backend.SlotId, (NativeCULong)(CKF.CKF_SERIAL_SESSION | CKF.CKF_RW_SESSION), out NativeCULong other));
+                try
                 {
-                    Assert.Equal(restoreRefusal, restored);
-                    return;
+                    CKR restored = lowLevel.C_SetOperationState(other, state, default, default);
+                    if (restoreRefused is CKR restoreRefusal)
+                    {
+                        Assert.Equal(restoreRefusal, restored);
+                        return;
+                    }
+                    Assert.Equal(CKR.CKR_OK, restored);
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_DigestUpdate(other, part2));
+                    byte[] digest = new byte[32];
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_DigestFinal(other, digest, lengthOnly: false, out _));
+                    Assert.Equal(SHA256.HashData([.. part1, .. part2]), digest);
                 }
-                Assert.Equal(CKR.CKR_OK, restored);
-                Assert.Equal(CKR.CKR_OK, lowLevel.C_DigestUpdate(other, part2));
-                byte[] digest = new byte[32];
-                Assert.Equal(CKR.CKR_OK, lowLevel.C_DigestFinal(other, digest, lengthOnly: false, out _));
-                Assert.Equal(SHA256.HashData([.. part1, .. part2]), digest);
+                finally { lowLevel.C_CloseSession(other); }
             }
-            finally { lowLevel.C_CloseSession(other); }
+            finally
+            {
+                if (block is not null)
+                    NativeMemory.AlignedFree(block - stateOffset!.Value);
+            }
 
             // The saving session still holds its own operation, and finishes it to the digest of the first part.
             byte[] own = new byte[32];

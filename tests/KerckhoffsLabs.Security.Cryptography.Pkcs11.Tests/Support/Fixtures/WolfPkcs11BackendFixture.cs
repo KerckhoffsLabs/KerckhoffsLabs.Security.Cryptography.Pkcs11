@@ -295,6 +295,34 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool WolfPkcs11RefusesAGenericSecretLengthAsInvalid = false;
 
+    /// <summary>
+    /// False while <c>CKM_HASH_ML_DSA</c> with a pre-hash of less collision strength than the parameter set's (SHA-256
+    /// under ML-DSA-65 or ML-DSA-87, SHA-384 under ML-DSA-87) passes <c>C_SignInit</c> and is refused by <c>C_Sign</c>
+    /// with <c>CKR_FUNCTION_FAILED</c>. wolfSSL 5.9.6 enforces FIPS 204 §5.4 there (<c>mldsa_check_hash_strength</c>,
+    /// <c>BAD_FUNC_ARG</c>; 5.9.4 signed it), which the token may; wolfPKCS11 maps the refusal so. PKCS#11 v3.2 §5.1.6:
+    /// a parameter the token does not take is <c>CKR_MECHANISM_PARAM_INVALID</c>.
+    /// WolfPkcs11QuirkTests.WeakHashMlDsaPrehash_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11RefusesAWeakHashMlDsaPrehashAsAParameter = false;
+
+    /// <summary>Gate for the weaker HashML-DSA pre-hash case: see <see cref="WolfPkcs11RefusesAWeakHashMlDsaPrehashAsAParameter"/>.</summary>
+    public static bool WeakHashMlDsaPrehashRefusalAvailable => WolfPkcs11Available && WolfPkcs11RefusesAWeakHashMlDsaPrehashAsAParameter;
+
+    /// <summary>
+    /// False while <c>C_GetOperationState</c> of a <c>CKM_SHA256</c> (or <c>CKM_SHA224</c>) digest answers <c>CKR_OK</c> without
+    /// saving the state when the caller's buffer, 8 bytes in (past the <c>CK_MECHANISM_TYPE</c> it writes first), is not
+    /// 16-byte aligned: <c>WP11_GetOperationState</c> (<c>src/internal.c</c>) hands that address to <c>wc_Sha256Copy</c> as the
+    /// destination and ignores its result, and wolfSSL 5.9.6 refuses a misaligned destination there with <c>BAD_ALIGN_E</c>
+    /// (wolfSSL 43cd1723f, x86-64). The buffer keeps what the caller had in it, which <c>C_SetOperationState</c> takes as
+    /// the state, and the restored digest is wrong. A managed buffer lands either way, so about half the runs failed.
+    /// PKCS#11 v3.2 §5.6 (<c>C_GetOperationState</c>) puts no alignment on <c>pOperationState</c>.
+    /// WolfPkcs11QuirkTests.UnalignedDigestState_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11SavesADigestStateIntoAnyBuffer = false;
+
+    /// <summary>Gate for the saved digest state case: see <see cref="WolfPkcs11SavesADigestStateIntoAnyBuffer"/>.</summary>
+    public static bool UnalignedDigestStateAvailable => WolfPkcs11Available && WolfPkcs11SavesADigestStateIntoAnyBuffer;
+
     public WolfPkcs11BackendFixture()
     {
         string? libPath = Settings.WolfPkcs11LibraryPath ?? BuiltLibraryPath();
