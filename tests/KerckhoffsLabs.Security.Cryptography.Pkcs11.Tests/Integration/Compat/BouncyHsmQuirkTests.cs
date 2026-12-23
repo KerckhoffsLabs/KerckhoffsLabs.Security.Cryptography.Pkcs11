@@ -755,4 +755,26 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"An Ed25519 public key whose point is off the curve is no longer made ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void PqcKeyOfTheWrongLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcKey_MalformedValue_IsRefused(_backend, "ML-KEM-768", "a private key 1 byte short"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-KEM-768 private key one byte short is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheLengthOfAPqcKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void MlDsaBadSeed_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, "ML-DSA-65", "a seed that contradicts CKA_VALUE", seedNeedsValue: true));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-DSA-65 private key whose seed contradicts its CKA_VALUE is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheSeedOfAnImportedMlDsaKey to true and delete this test.");
+    }
 }

@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 88, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 44 (16 partly resolved) | Low: 39 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 90, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 40 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -604,6 +604,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (malformed CKA_EC_POINT import)
 
+### [BL-209] A CKA_SEED beside CKA_VALUE goes unchecked on SoftHSM, FreeHSM, BouncyHsm and Craton HSM; SoftHSM cannot decapsulate with a value-only ML-KEM key
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`SoftHsmChecksTheSeedOfAnImportedPqcKey`, `FreeHsmChecksTheSeedOfAnImportedPqcKey`, `BouncyHsmChecksTheSeedOfAnImportedMlDsaKey`, `CratonHsmChecksTheSeedOfAnImportedMlDsaKey`, `SoftHsmDecapsulatesWithAKeyImportedFromItsValue`)
+- **Problem:** `C_CreateObject` of an ML-KEM or ML-DSA private key takes a `CKA_SEED` of the wrong length, or the seed of another key than its `CKA_VALUE`, and stores both (Craton HSM even from a bad seed alone). The keys act as their `CKA_VALUE` in every case we could use, but a token that holds two keys under one handle answers by whichever attribute it reads: a later copy, wrap or re-derivation from the seed would give the other key. Separately, SoftHSM 3b019dd answers `C_DecapsulateKey` with `CKR_GENERAL_ERROR` for an ML-KEM key imported from its `CKA_VALUE` alone (the ACVP form), and reports `CKM_ML_KEM_KEY_PAIR_GEN`'s key-size range in decapsulation-key bytes, which had silently skipped every SoftHSM ML-KEM case since the bump.
+- **Proposed action:** Report upstream. After a bump with a fix, `PqcImportTests_*.PqcPrivateKey_BadSeed_IsRefused` (or the `MlDsaBadSeed_QuirkStillPresent` tripwires) and `SoftHsmQuirkTests.MlKemValueImport_QuirkStillPresent` fail; set the flag to true.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (PQC import)
+
 ## Low
 
 ### [BL-205] Report opencryptoki verifying an HMAC with trailing bytes appended
@@ -765,6 +775,17 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it upstream. After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.CmacOfAnotherLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
+
+
+### [BL-208] Post-quantum keys of the wrong length are imported on NSS, BouncyHsm and Craton HSM
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/` (`NssChecksTheLengthOfAPqcKey`, `BouncyHsmChecksTheLengthOfAPqcKey`, `CratonHsmChecksTheLengthOfAPqcKey`)
+- **Problem:** `C_CreateObject` stores an ML-KEM, ML-DSA or SLH-DSA key whose `CKA_VALUE` is one byte short or long, or is labelled with another parameter set's `CKA_PARAMETER_SET`: NSS for ML-KEM and ML-DSA keys, BouncyHsm for every private key and the ML-KEM and SLH-DSA public keys, Craton HSM for ML-DSA and SLH-DSA keys. FIPS 203 §8, FIPS 204 §4 and FIPS 205 §11 fix the lengths; PKCS#11 v3.2 §5.7 has `CKR_ATTRIBUTE_VALUE_INVALID`. The library reads `CKA_PARAMETER_SET` from the token (`GetMLDsaPrivateKey`), so such a key carries a parameter set its bytes do not have.
+- **Proposed action:** Report upstream. After a bump with a fix, `PqcImportTests_*.PqcKey_MalformedValue_IsRefused` and the `PqcKeyOfTheWrongLength_QuirkStillPresent` tripwires fail; set the flag to true.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (PQC import)
 
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design

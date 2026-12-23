@@ -542,12 +542,30 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     };
 
     /// <summary>
+    /// False while <c>C_CreateObject</c> stores an ML-KEM-768, ML-DSA-65 or SLH-DSA-SHA2-128s private key, or an ML-KEM
+    /// or SLH-DSA public key, whose <c>CKA_VALUE</c> is one byte short or long, or is labelled with another parameter
+    /// set's <c>CKA_PARAMETER_SET</c>; an ML-DSA public key of the wrong length it refuses. FIPS 203 §8, FIPS 204 §4 and
+    /// FIPS 205 §11 fix the lengths; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// BouncyHsmQuirkTests.PqcKeyOfTheWrongLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksTheLengthOfAPqcKey = false;
+
+    /// <summary>
     /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
     /// (y = 2), or is the small-order identity; its P-256 and P-521 points it checks. PKCS#11 v3.2 §4.1.1 and §5.7:
     /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. BouncyHsmQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it
     /// is fixed.
     /// </summary>
     public const bool BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve = false;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of an ML-DSA private key with a <c>CKA_VALUE</c> takes any <c>CKA_SEED</c>
+    /// beside it: 31 or 33 bytes, or the seed of another key. FIPS 204 §6.1: ξ is 32 bytes and fixes the key; PKCS#11
+    /// v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or <c>CKR_TEMPLATE_INCONSISTENT</c>. The key acts as its CKA_VALUE.
+    /// BouncyHsm makes no ML-DSA key from a seed alone and takes no seed on an ML-KEM key.
+    /// BouncyHsmQuirkTests.MlDsaBadSeed_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksTheSeedOfAnImportedMlDsaKey = false;
 
     public BouncyHsmBackendFixture()
     {

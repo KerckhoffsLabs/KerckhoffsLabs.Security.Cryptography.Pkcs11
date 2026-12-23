@@ -357,6 +357,23 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool CratonHsmValidatesAnImportedEcPoint = false;
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores an ML-DSA-65 or SLH-DSA-SHA2-128s public or private key whose
+    /// <c>CKA_VALUE</c> is one byte short or long, or is labelled with another parameter set's <c>CKA_PARAMETER_SET</c>.
+    /// FIPS 204 §4 and FIPS 205 §11 fix the lengths; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// CratonHsmQuirkTests.PqcKeyOfTheWrongLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmChecksTheLengthOfAPqcKey = false;
+
+    /// <summary>
+    /// False while <c>C_CreateObject</c> stores an ML-DSA private key whose <c>CKA_SEED</c> is 31 or 33 bytes, or is the
+    /// seed of another key than its <c>CKA_VALUE</c>. FIPS 204 §6.1: ξ is 32 bytes; PKCS#11 v3.2 §5.7:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or <c>CKR_TEMPLATE_INCONSISTENT</c>. Craton HSM cannot sign with an imported
+    /// ML-DSA key, so the stored key is never used. CratonHsmQuirkTests.MlDsaBadSeed_QuirkStillPresent fails once it
+    /// is fixed.
+    /// </summary>
+    public const bool CratonHsmChecksTheSeedOfAnImportedMlDsaKey = false;
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="CratonHsmReportsThePinCountFlags"/>.</summary>
     public static bool PinCountFlagsAvailable => CratonHsmAvailable && CratonHsmReportsThePinCountFlags;
 

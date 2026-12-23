@@ -381,4 +381,15 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"An Ed25519 public key whose point is off the curve is no longer made ({failure?.Message ?? "the case passes"}): set " +
             "NssBackendFixture.NssChecksAnImportedEdwardsPointIsOnTheCurve to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void PqcKeyOfTheWrongLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcKey_MalformedValue_IsRefused(_backend, "ML-KEM-768", "a public key 1 byte long"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-KEM-768 public key one byte long is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssChecksTheLengthOfAPqcKey to true and delete this test.");
+    }
 }

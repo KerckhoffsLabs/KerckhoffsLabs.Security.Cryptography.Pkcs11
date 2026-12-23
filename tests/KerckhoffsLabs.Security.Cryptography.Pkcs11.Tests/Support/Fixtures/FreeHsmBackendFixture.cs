@@ -90,6 +90,15 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool FreeHsmChecksAnImportedEdwardsPointIsOnTheCurve = false;
 
+    /// <summary>
+    /// False while <c>C_CreateObject</c> of an ML-KEM or ML-DSA private key with a <c>CKA_VALUE</c> takes any
+    /// <c>CKA_SEED</c> beside it: one byte short or long, or the seed of another key. FIPS 203 §7.1 and FIPS 204 §6.1 fix
+    /// the seed's length (64 and 32 bytes) and the key it expands to; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>
+    /// or <c>CKR_TEMPLATE_INCONSISTENT</c>. The key acts as its CKA_VALUE. FreeHSM makes no key from a seed alone.
+    /// PqcImportTests_FreeHsm.PqcPrivateKey_BadSeed_IsRefused fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmChecksTheSeedOfAnImportedPqcKey = false;
+
     public FreeHsmBackendFixture()
     {
         string? libPath = Settings.FreeHsmLibraryPath ?? BuiltLibraryPath();

@@ -702,6 +702,14 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     public const bool NssChecksTheDerLengthOfCkaEcParams = false;
 
     /// <summary>
+    /// False while <c>C_CreateObject</c> stores an ML-KEM-768 or ML-DSA-65 public or private key whose
+    /// <c>CKA_VALUE</c> is one byte short or long, or is labelled with another parameter set's <c>CKA_PARAMETER_SET</c>.
+    /// FIPS 203 §8 and FIPS 204 §4 fix the lengths; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// NssQuirkTests.PqcKeyOfTheWrongLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssChecksTheLengthOfAPqcKey = false;
+
+    /// <summary>
     /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
     /// (y = 2), or is the small-order identity. PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
     /// NssQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it is fixed.
