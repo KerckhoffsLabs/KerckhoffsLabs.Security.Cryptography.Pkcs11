@@ -371,6 +371,14 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the CKM_RSA_PKCS unwrap oracle case: see <see cref="WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike"/>.</summary>
     public static bool UniformRsaPkcs1UnwrapAvailable => WolfPkcs11Available && WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike;
 
+    /// <summary>
+    /// False while <c>C_Verify(CKM_AES_CMAC)</c> of a MAC of another length than 16 bytes answers
+    /// <c>CKR_FUNCTION_FAILED</c>: <c>WP11_Aes_Cmac_Verify</c> in <c>src/internal.c</c> returns <c>BUFFER_E</c> for it,
+    /// which maps so. PKCS#11 v3.2 §5.15.2: <c>CKR_SIGNATURE_LEN_RANGE</c>. The MAC is refused either way. Not yet
+    /// reported upstream. WolfPkcs11QuirkTests.CmacOfAnotherLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11RefusesACmacOfAnotherLengthByLength = false;
+
     public WolfPkcs11BackendFixture()
     {
         string? libPath = Settings.WolfPkcs11LibraryPath ?? BuiltLibraryPath();

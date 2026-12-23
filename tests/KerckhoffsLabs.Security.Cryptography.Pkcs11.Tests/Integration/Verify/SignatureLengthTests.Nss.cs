@@ -16,4 +16,15 @@ public sealed class SignatureLengthTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void Hmac_WrongLengthMac_ReturnsFalse() => SignatureLengthTestCases.Assert_Hmac_WrongLengthMac_ReturnsFalse(_backend);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
+    public void Mac_OfAnotherLength_IsRefusedByTheToken(string mac)
+    {
+        if (mac == "AES-CMAC" && !NssBackendFixture.SupportsCmacVerify)
+            Assert.Skip("NSS softoken refuses C_VerifyInit for CKM_AES_CMAC (https://bugzilla.mozilla.org/show_bug.cgi?id=2075845)");
+        if (mac == "HMAC-SHA256" && !NssBackendFixture.NssChecksAnHmacLengthOnVerify)
+            Assert.Skip("NSS softoken verifies a prefix of the HMAC as the HMAC");
+        SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, mac);
+    }
 }

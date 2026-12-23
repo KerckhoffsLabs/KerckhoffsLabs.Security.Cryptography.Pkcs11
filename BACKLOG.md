@@ -574,6 +574,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
 
+### [BL-202] Lift the NSS truncated-HMAC verify gate once C_Verify checks the MAC length
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksAnHmacLengthOnVerify`)
+- **Problem:** Since NSS 3.126 (68af90f46, Bug 2054695) `C_Verify` of a non-general HMAC compares only `min(macLen, sigLen)` bytes, so the token itself answers `CKR_OK` for any prefix of the right MAC, down to one byte. The library refuses a MAC of the wrong length before the call (`Verify_FixedLengthMac_OfAnotherLength_IsInvalid_EvenWhenTheModuleSaysOk`), so its callers are not exposed; another application on the same token is. PKCS#11 v3.2 §5.15.2: `CKR_SIGNATURE_LEN_RANGE`.
+- **Proposed action:** Report it to NSS (the change was meant for truncated-MAC TLS use, which `CKM_*_HMAC_GENERAL` already covers). After a `vendor/nss` bump with a fix, `NssQuirkTests.TruncatedHmacVerify_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
+
 ## Low
 
 ### [BL-187] Async PIN source for `ShareOrLogin` and `ContextAuthentication`
@@ -715,6 +725,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it upstream. After a `vendor/kryoptic` bump with the fix, `KryopticQuirkTests.CbcPadEncryptShortBufferLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (guard bytes past the declared length)
+
+### [BL-203] Lift the wolfPKCS11 CMAC-length gate once C_Verify refuses a MAC of another length with CKR_SIGNATURE_LEN_RANGE
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/WolfPkcs11BackendFixture.cs` (`WolfPkcs11RefusesACmacOfAnotherLengthByLength`); `vendor/wolfpkcs11/src/internal.c` (`WP11_Aes_Cmac_Verify`)
+- **Problem:** `C_Verify(CKM_AES_CMAC)` of a MAC that is not 16 bytes answers `CKR_FUNCTION_FAILED` (`BUFFER_E`), where PKCS#11 v3.2 §5.15.2 has `CKR_SIGNATURE_LEN_RANGE`. The MAC is refused, so nothing is accepted; a caller cannot tell it from a failing token. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.CmacOfAnotherLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
 
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design

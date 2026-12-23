@@ -13,6 +13,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Verify;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
 
@@ -574,5 +575,14 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
         Assert.True(answers["a 15-byte key"] == "CKR_FUNCTION_FAILED" && answers.Where(a => a.Key != "a 15-byte key").All(a => a.Value == "CKR_WRAPPED_KEY_INVALID"),
             "C_UnwrapKey(CKM_RSA_PKCS) no longer answers a bad block CKR_WRAPPED_KEY_INVALID and a well-formed block around a 15-byte value " +
             $"CKR_FUNCTION_FAILED ({seen}): set WolfPkcs11BackendFixture.WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void CmacOfAnotherLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, "AES-CMAC"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"wolfPKCS11 no longer refuses a CKM_AES_CMAC MAC of another length with CKR_FUNCTION_FAILED ({failure?.Message ?? "the case passes"}): make " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesACmacOfAnotherLengthByLength true and delete this test.");
     }
 }

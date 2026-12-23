@@ -16,4 +16,13 @@ public sealed class SignatureLengthTests_WolfPkcs11(WolfPkcs11BackendFixture bac
 
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     public void Hmac_WrongLengthMac_ReturnsFalse() => SignatureLengthTestCases.Assert_Hmac_WrongLengthMac_ReturnsFalse(_backend);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
+    public void Mac_OfAnotherLength_IsRefusedByTheToken(string mac)
+    {
+        if (mac == "AES-CMAC" && !WolfPkcs11BackendFixture.WolfPkcs11RefusesACmacOfAnotherLengthByLength)
+            Assert.Skip("wolfPKCS11 refuses a CKM_AES_CMAC MAC of another length with CKR_FUNCTION_FAILED");
+        SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, mac);
+    }
 }

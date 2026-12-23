@@ -7,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Verify;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -346,5 +347,14 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("result returned CKR_OK", StringComparison.Ordinal),
             $"NSS no longer truncates a {operation} C_Sign into a 1-byte buffer ({failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssRefusesAMacIntoAShortBuffer true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void TruncatedHmacVerify_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, "HMAC-SHA256"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 16-byte MAC (the MAC is 32 bytes) returned CKR_OK", StringComparison.Ordinal),
+            $"NSS no longer verifies half an HMAC as the HMAC ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssChecksAnHmacLengthOnVerify true and delete this test.");
     }
 }

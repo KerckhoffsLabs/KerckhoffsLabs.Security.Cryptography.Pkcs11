@@ -317,6 +317,13 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// §5.2: <c>CKR_BUFFER_TOO_SMALL</c>. NssQuirkTests.ShortMacBuffer_QuirkStillPresent fails once it is fixed.</summary>
     public const bool NssRefusesAMacIntoAShortBuffer = false;
 
+    /// <summary>False while <c>C_Verify(CKM_SHA256_HMAC)</c> of a MAC shorter than the HMAC answers <c>CKR_OK</c> when
+    /// it is a prefix of the right one: since 3.126 (68af90f46, Bug 2054695) softoken compares only
+    /// <c>min(macLen, sigLen)</c> bytes of a non-general HMAC. A one-byte forgery passes for any caller that does not
+    /// check the length itself (the library does). PKCS#11 v3.2 §5.15.2: <c>CKR_SIGNATURE_LEN_RANGE</c> or
+    /// <c>CKR_SIGNATURE_INVALID</c>. NssQuirkTests.TruncatedHmacVerify_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool NssChecksAnHmacLengthOnVerify = false;
+
     /// <summary>False while <c>C_DecryptUpdate(CKM_AES_CBC_PAD)</c> into a 1-byte buffer answers
     /// <c>CKR_BUFFER_TOO_SMALL</c> after moving the input's last block into its padding buffer
     /// (<c>NSC_DecryptUpdate</c>), so the retry with a buffer large enough decrypts the wrong blocks. PKCS#11 v3.2
