@@ -597,6 +597,15 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
     }
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void InitPinLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"C_InitPIN now refuses a PIN shorter than ulMinPinLen ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheInitPinLength to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void SecondKeysAllowedMechanisms_QuirkStillPresent()
     {
         Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced(_backend, "excludes it"));

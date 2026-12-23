@@ -148,7 +148,7 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void PinCountFlags_QuirkStillPresent()
     {
-        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 5));
+        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 10));
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKF_SO_PIN_COUNT_LOW is not set after a wrong SO PIN", StringComparison.Ordinal),
             $"A wrong SO PIN now raises CKF_SO_PIN_COUNT_LOW ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmReportsThePinCountFlags to true and delete this test.");

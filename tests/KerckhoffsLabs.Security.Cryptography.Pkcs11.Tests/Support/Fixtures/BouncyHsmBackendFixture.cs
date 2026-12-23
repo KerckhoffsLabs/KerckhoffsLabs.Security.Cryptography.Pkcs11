@@ -293,6 +293,17 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     public const bool BouncyHsmEndsASignatureRefusedForWantOfAContextLogin = false;
 
     /// <summary>
+    /// False while <c>C_InitPIN</c> sets a user PIN of any length: <c>InitPINHandler</c> stores it unchecked, though
+    /// <c>C_GetTokenInfo</c> advertises <c>ulMinPinLen</c> 4 and <c>ulMaxPinLen</c> 512, so a 3-byte PIN is set. PKCS#11
+    /// v3.2 §5.1.6: a PIN outside the range is <c>CKR_PIN_LEN_RANGE</c> for a function that sets one.
+    /// BouncyHsmQuirkTests.InitPinLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksTheInitPinLength = false;
+
+    /// <summary>Gate for the C_InitPIN length case: see <see cref="BouncyHsmChecksTheInitPinLength"/>.</summary>
+    public static bool InitPinLengthCheckAvailable => BouncyHsmAvailable && BouncyHsmChecksTheInitPinLength;
+
+    /// <summary>
     /// False while <c>C_CopyObject</c> changes <c>CKA_ALLOWED_MECHANISMS</c>, wider or narrower, with <c>CKR_OK</c>.
     /// PKCS#11 v3.2 §4.1.3: <c>CKA_ALLOWED_MECHANISMS</c> has no footnote 8, so a copy cannot change it. Not yet reported upstream.
     /// BouncyHsmQuirkTests.AllowedMechanismsCopy_QuirkStillPresent fails once it is fixed.

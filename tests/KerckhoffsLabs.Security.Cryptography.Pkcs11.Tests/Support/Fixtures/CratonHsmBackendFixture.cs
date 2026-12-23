@@ -316,7 +316,7 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while <c>C_GetTokenInfo</c> reports only <c>CKF_USER_PIN_LOCKED</c> and <c>CKF_SO_PIN_LOCKED</c> of the PIN
     /// flags (<c>Token::flags</c>, <c>src/token/token.rs</c>): the token counts wrong PINs and locks a PIN after
-    /// <c>max_failed_logins</c> of them (5 unless configured), but a wrong PIN raises no <c>CKF_*_PIN_COUNT_LOW</c>, and
+    /// <c>max_failed_logins</c> of them (10 by default with a configuration file, as the fixture's), but a wrong PIN raises no <c>CKF_*_PIN_COUNT_LOW</c>, and
     /// the last try left no <c>CKF_USER_PIN_FINAL_TRY</c>. PKCS#11 v3.2 CK_TOKEN_INFO: <c>CKF_USER_PIN_COUNT_LOW</c> is
     /// set once a wrong PIN has been entered since the last successful login, <c>CKF_USER_PIN_FINAL_TRY</c> when one
     /// more would lock the PIN. CratonHsmQuirkTests.PinCountFlags_QuirkStillPresent fails once it is fixed.
@@ -447,6 +447,32 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// A private instance of the module, for a case that restarts the module (<see cref="IsolatedModule"/>): one slot,
+    /// whose token state persists (<c>persist_objects</c>) in a store of its own, unlike the fixture's, which keeps its
+    /// tokens in memory, and which locks a PIN after 5 wrong ones (<c>max_failed_logins</c>; 10 by default once a
+    /// configuration file is read). The slot holds no token until the case initializes one.
+    /// </summary>
+    internal IsolatedModule CreateIsolatedModule() => new(LibraryPath, directory =>
+    {
+        string config = Path.Join(directory, "craton_hsm.toml");
+        File.WriteAllText(config,
+            "[token]\n" +
+            "persist_objects = true\n" +
+            "slot_count = 1\n" +
+            $"storage_path = \"{Path.Join(directory, "store").Replace("\\", "\\\\")}\"\n" +
+            "\n" +
+            "[security]\n" +
+            "pbkdf2_iterations = 100000\n" +
+            "max_failed_logins = 5\n" +
+            "\n" +
+            "[audit]\n" +
+            "enabled = false\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(config, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return new Dictionary<string, string> { ["CRATON_HSM_CONFIG"] = config };
+    });
 
     public void Dispose()
     {

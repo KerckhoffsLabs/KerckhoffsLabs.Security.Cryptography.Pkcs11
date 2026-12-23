@@ -39,4 +39,17 @@ public sealed class TokenAdministrationTests_FreeHsm(FreeHsmBackendFixture backe
     // wrong PINs in a row lock a PIN.
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 5);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
+        TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: 5);
+
+    // On a private instance of the module with a token directory of its own: see FreeHsmBackendFixture.CreateIsolatedModule.
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void WrongPins_SurviveAModuleRestart() =>
+        TokenAdministrationTestCases.Assert_WrongPins_SurviveAModuleRestart(_backend, tries: 5, isolate: _backend.CreateIsolatedModule);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
+        TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
 }

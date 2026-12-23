@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
@@ -13,7 +14,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
 [Collection("Kryoptic")]
 public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
 {
-    private readonly IPkcs11Backend _backend = backend;
+    private readonly KryopticBackendFixture _backend = backend;
 
     [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     public void PrivateSecondKey_QuirkStillPresent()
@@ -55,5 +56,16 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_BUFFER_TOO_SMALL reported 48 bytes for a 64-byte result", StringComparison.Ordinal),
             $"Kryoptic no longer reports 48 bytes for a 64-byte CBC-PAD C_Encrypt into a 1-byte buffer ({failure?.Message ?? "the case passes"}): make " +
             "KryopticBackendFixture.KryopticReportsTheCbcPadCiphertextLengthOnAShortBuffer true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void LockFlagAfterInitPin_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() =>
+            TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: 10, initPinClearsTheLockFlag: true));
+        Assert.True(failure is XunitException and not SkipException
+                && failure.Message.Contains("CKF_USER_PIN_LOCKED is still set after the SO's C_InitPIN", StringComparison.Ordinal),
+            $"The SO's C_InitPIN now clears CKF_USER_PIN_LOCKED ({failure?.Message ?? "the case passes"}): set " +
+            "KryopticBackendFixture.KryopticClearsTheLockFlagOnInitPin to true and delete this test.");
     }
 }

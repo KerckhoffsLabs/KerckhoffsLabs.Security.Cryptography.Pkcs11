@@ -176,6 +176,14 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         }
     }
 
+    /// <summary>
+    /// A private instance of the module with a token directory of its own, for a case that restarts the module
+    /// (<see cref="IsolatedModule"/>); its slots hold no token until the case initializes one. It shares the fixture's
+    /// configuration file (FHSM_CONF).
+    /// </summary>
+    internal IsolatedModule CreateIsolatedModule() => new(LibraryPath, directory =>
+        new Dictionary<string, string> { ["FHSM_TOKENS_DIR"] = directory });
+
     private static void SetEnv(string name, string value)
     {
         Environment.SetEnvironmentVariable(name, value);
