@@ -31,4 +31,8 @@ public sealed class TokenAdministrationTests_CratonHsm(CratonHsmBackendFixture b
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void FirstInitToken_TakesAnSoPinOfTheMinimumLength() => TokenAdministrationTestCases.Assert_FirstInitToken_TakesAnSoPinOfTheMinimumLength(_backend, _backend.FreshSlotId);
+
+    // Craton HSM locks a PIN after five wrong ones (max_failed_logins, which the fixture leaves at its default).
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.PinCountFlagsAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Craton HSM reports no CKF_*_PIN_COUNT_LOW or CKF_USER_PIN_FINAL_TRY")]
+    public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 5);
 }

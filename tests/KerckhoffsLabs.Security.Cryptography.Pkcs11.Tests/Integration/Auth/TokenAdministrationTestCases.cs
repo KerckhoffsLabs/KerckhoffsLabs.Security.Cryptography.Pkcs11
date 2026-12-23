@@ -528,15 +528,19 @@ internal static class TokenAdministrationTestCases
     /// the PIN, and then <c>CKF_USER_PIN_LOCKED</c>, after which the right PIN is <c>CKR_PIN_LOCKED</c>. On the scratch
     /// token, through the raw <c>C_Login</c> (the library would refuse a PIN it saw refused, without sending it), and
     /// initialized again at the end. The SO PIN is tried wrong once only: a locked SO PIN could not initialize the
-    /// scratch token again. Wire it only for a module that reports the flags, with its number of tries.
+    /// scratch token again. Wire it only for a module that reports the flags, with its number of tries. A token need
+    /// not lock a PIN at all: CK_TOKEN_INFO sets <c>CKF_USER_PIN_COUNT_LOW</c> on a wrong PIN, whatever the limit, and
+    /// <c>CKF_USER_PIN_FINAL_TRY</c> and <c>CKF_USER_PIN_LOCKED</c> only where there is one. With <paramref name="tries"/>
+    /// null, three wrong user PINs each raise <c>CKF_USER_PIN_COUNT_LOW</c> and neither of the others, and the right PIN
+    /// then logs in and clears it.
     /// </summary>
     /// <param name="backend">The backend.</param>
-    /// <param name="tries">The wrong user PINs in a row that lock the user PIN.</param>
-    internal static void Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(IPkcs11Backend backend, int tries)
+    /// <param name="tries">The wrong user PINs in a row that lock the user PIN, or null for a token that locks none.</param>
+    internal static void Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(IPkcs11Backend backend, int? tries)
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login.");
-        Assert.True(tries >= 2, "A PIN locked by its first wrong try has no final try to report.");
+        Assert.True(tries is null or >= 2, "A PIN locked by its first wrong try has no final try to report.");
         Pkcs11Slot slot = ProvisionScratch(backend, NewLabel("pin-flags"), ScratchUserPin);
         LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
         byte[] wrongSoPin = "kl-not-the-so-9753"u8.ToArray();
@@ -560,20 +564,35 @@ internal static class TokenAdministrationTestCases
                 Assert.Equal(CKR.CKR_OK, lowLevel.C_Logout(session));
                 Assert.False(slot.GetTokenInfo().TokenFlags.SoPinCountLow, "CKF_SO_PIN_COUNT_LOW is still set after the right SO PIN.");
 
-                for (int attempt = 1; attempt < tries; attempt++)
+                if (tries is not int limit)
+                {
+                    for (int attempt = 1; attempt <= 3; attempt++)
+                    {
+                        Assert.Equal(CKR.CKR_PIN_INCORRECT, lowLevel.C_Login(session, CKU.CKU_USER, wrongUserPin));
+                        flags = slot.GetTokenInfo().TokenFlags;
+                        Assert.True(flags.UserPinCountLow, $"CKF_USER_PIN_COUNT_LOW is not set after {attempt} wrong user PINs.");
+                        Assert.False(flags.UserPinFinalTry || flags.UserPinLocked, $"A token that locks no PIN set CKF_USER_PIN_FINAL_TRY or CKF_USER_PIN_LOCKED after {attempt} wrong user PINs.");
+                    }
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_Login(session, CKU.CKU_USER, userPin));
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_Logout(session));
+                    Assert.False(slot.GetTokenInfo().TokenFlags.UserPinCountLow, "CKF_USER_PIN_COUNT_LOW is still set after the right user PIN.");
+                    return;
+                }
+
+                for (int attempt = 1; attempt < limit; attempt++)
                 {
                     Assert.Equal(CKR.CKR_PIN_INCORRECT, lowLevel.C_Login(session, CKU.CKU_USER, wrongUserPin));
                     flags = slot.GetTokenInfo().TokenFlags;
                     Assert.True(flags.UserPinCountLow, $"CKF_USER_PIN_COUNT_LOW is not set after {attempt} wrong user PINs.");
-                    Assert.True(flags.UserPinFinalTry == (attempt == tries - 1),
-                        $"After {attempt} of {tries} wrong user PINs, CKF_USER_PIN_FINAL_TRY is {(flags.UserPinFinalTry ? "set" : "clear")}.");
-                    Assert.False(flags.UserPinLocked, $"{attempt} of {tries} wrong user PINs locked the user PIN.");
+                    Assert.True(flags.UserPinFinalTry == (attempt == limit - 1),
+                        $"After {attempt} of {limit} wrong user PINs, CKF_USER_PIN_FINAL_TRY is {(flags.UserPinFinalTry ? "set" : "clear")}.");
+                    Assert.False(flags.UserPinLocked, $"{attempt} of {limit} wrong user PINs locked the user PIN.");
                 }
 
                 CKR last = lowLevel.C_Login(session, CKU.CKU_USER, wrongUserPin);
                 Assert.True(last is CKR.CKR_PIN_INCORRECT or CKR.CKR_PIN_LOCKED, $"The last wrong user PIN returned {last}.");
                 flags = slot.GetTokenInfo().TokenFlags;
-                Assert.True(flags.UserPinLocked, $"CKF_USER_PIN_LOCKED is not set after {tries} wrong user PINs.");
+                Assert.True(flags.UserPinLocked, $"CKF_USER_PIN_LOCKED is not set after {limit} wrong user PINs.");
                 Assert.False(flags.UserPinFinalTry, "The token reports the user PIN both locked and on its final try.");
                 Assert.Equal(CKR.CKR_PIN_LOCKED, lowLevel.C_Login(session, CKU.CKU_USER, userPin));
             }

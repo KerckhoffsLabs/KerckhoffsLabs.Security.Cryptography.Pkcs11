@@ -5,6 +5,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
@@ -142,5 +143,14 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_USER_NOT_LOGGED_IN },
             $"Craton HSM no longer refuses a public key with nobody logged in ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmMakesPublicKeysWithoutALogin to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void PinCountFlags_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 5));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKF_SO_PIN_COUNT_LOW is not set after a wrong SO PIN", StringComparison.Ordinal),
+            $"A wrong SO PIN now raises CKF_SO_PIN_COUNT_LOW ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmReportsThePinCountFlags to true and delete this test.");
     }
 }

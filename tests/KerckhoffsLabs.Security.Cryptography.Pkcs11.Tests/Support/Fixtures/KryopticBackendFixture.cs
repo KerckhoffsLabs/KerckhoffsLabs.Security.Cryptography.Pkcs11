@@ -304,6 +304,18 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool KryopticRefusesAnHkdfOutputAboveTheRfcLimit = false;
 
+    /// <summary>
+    /// False while <c>CKF_*_PIN_COUNT_LOW</c> is set only when two or three tries are left, and cleared with one left
+    /// (<c>user_flags</c>, <c>src/storage/format.rs</c>, of the 10 tries <c>MAX_LOGIN_ATTEMPTS</c> gives a PIN): the first
+    /// seven wrong user PINs, and a wrong SO PIN, raise no flag, and the ninth gives <c>CKF_USER_PIN_FINAL_TRY</c>
+    /// without <c>CKF_USER_PIN_COUNT_LOW</c>. PKCS#11 v3.2 CK_TOKEN_INFO: <c>CKF_USER_PIN_COUNT_LOW</c> is set once a
+    /// wrong PIN has been entered since the last successful login.
+    /// </summary>
+    public const bool KryopticRaisesThePinCountLowFlagOnAWrongPin = false;
+
+    /// <summary>Gate for the PIN retry flags case: see <see cref="KryopticRaisesThePinCountLowFlagOnAWrongPin"/>.</summary>
+    public static bool PinCountFlagsAvailable => KryopticAvailable && KryopticRaisesThePinCountLowFlagOnAWrongPin;
+
     public KryopticBackendFixture()
     {
         string? libPath = Settings.KryopticLibraryPath ?? BuiltLibraryPath();

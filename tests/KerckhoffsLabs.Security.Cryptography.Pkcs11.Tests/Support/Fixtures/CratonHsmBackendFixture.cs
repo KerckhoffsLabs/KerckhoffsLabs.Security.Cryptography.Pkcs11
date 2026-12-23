@@ -313,6 +313,19 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the RSA public exponent case: see <see cref="CratonHsmKeepsThePublicExponentAsked"/>.</summary>
     public static bool PublicExponentAvailable => CratonHsmAvailable && CratonHsmKeepsThePublicExponentAsked;
 
+    /// <summary>
+    /// False while <c>C_GetTokenInfo</c> reports only <c>CKF_USER_PIN_LOCKED</c> and <c>CKF_SO_PIN_LOCKED</c> of the PIN
+    /// flags (<c>Token::flags</c>, <c>src/token/token.rs</c>): the token counts wrong PINs and locks a PIN after
+    /// <c>max_failed_logins</c> of them (5 unless configured), but a wrong PIN raises no <c>CKF_*_PIN_COUNT_LOW</c>, and
+    /// the last try left no <c>CKF_USER_PIN_FINAL_TRY</c>. PKCS#11 v3.2 CK_TOKEN_INFO: <c>CKF_USER_PIN_COUNT_LOW</c> is
+    /// set once a wrong PIN has been entered since the last successful login, <c>CKF_USER_PIN_FINAL_TRY</c> when one
+    /// more would lock the PIN. CratonHsmQuirkTests.PinCountFlags_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmReportsThePinCountFlags = false;
+
+    /// <summary>Gate for the PIN retry flags case: see <see cref="CratonHsmReportsThePinCountFlags"/>.</summary>
+    public static bool PinCountFlagsAvailable => CratonHsmAvailable && CratonHsmReportsThePinCountFlags;
+
     public CratonHsmBackendFixture()
     {
         string? libPath = Settings.CratonHsmLibraryPath ?? BuiltLibraryPath();
