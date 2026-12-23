@@ -660,6 +660,8 @@ internal sealed partial class Pkcs11SessionCore
 
         try
         {
+            // Only a count of 0 ends the search (PKCS#11 v3.2 §5.7.8): a module may return fewer
+            // handles than asked for and still have more, so a short page is not the last one.
             Span<NativeCULong> objects = stackalloc NativeCULong[256];
             int found;
             do
@@ -671,7 +673,7 @@ internal sealed partial class Pkcs11SessionCore
                 for (int i = 0; i < found; i++)
                     foundObjects.Add(new ObjectHandle((ulong)objects[i]));
             }
-            while (found == objects.Length);
+            while (found > 0);
         }
         finally
         {

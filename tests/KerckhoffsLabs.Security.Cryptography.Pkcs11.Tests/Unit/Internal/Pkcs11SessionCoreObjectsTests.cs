@@ -130,9 +130,9 @@ public sealed class Pkcs11SessionCoreObjectsTests
     }
 
     [Fact]
-    public void FindAllObjects_PaginatesUntilShortPage_AndFinalizes()
+    public void FindAllObjects_PaginatesUntilAnEmptyPage_AndFinalizes()
     {
-        // First page fills the 256-handle buffer (loop continues); second page is short (loop stops).
+        // A full page, a short page and an empty one: only the empty page ends the search.
         using var fake = new FindFake();
         fake.Pages.Enqueue(256);
         fake.Pages.Enqueue(3);
@@ -141,10 +141,40 @@ public sealed class Pkcs11SessionCoreObjectsTests
         List<ObjectHandle> found = s.FindAllObjects([]);
 
         Assert.Equal(259, found.Count);
-        Assert.Equal(2, fake.FindCalls);     // one full page + one short page
+        Assert.Equal(3, fake.FindCalls);     // full page, short page, empty page
         Assert.Equal(1, fake.FinalCalls);    // finalized exactly once
         Assert.Equal(1000UL, found[0].ObjectId);
         Assert.Equal(2002UL, found[^1].ObjectId); // 2nd call -> 2000 + index 2
+    }
+
+    [Fact]
+    public void FindAllObjects_KeepsSearching_AfterAShortPage()
+    {
+        // PKCS#11 signals the end of a search only by a count of 0, so a module that hands out
+        // fewer handles than asked for must still be asked again: stopping at the short page
+        // would drop every object after it.
+        using var fake = new FindFake();
+        fake.Pages.Enqueue(1);
+        fake.Pages.Enqueue(1);
+        fake.Pages.Enqueue(1);
+        using var s = fake.CreateSession(SessionId);
+
+        List<ObjectHandle> found = s.FindAllObjects([]);
+
+        Assert.Equal([1000UL, 2000UL, 3000UL], found.Select(h => h.ObjectId));
+        Assert.Equal(4, fake.FindCalls);
+        Assert.Equal(1, fake.FinalCalls);
+    }
+
+    [Fact]
+    public void FindAllObjects_NoMatch_StopsAtTheFirstEmptyPage()
+    {
+        using var fake = new FindFake();
+        using var s = fake.CreateSession(SessionId);
+
+        Assert.Empty(s.FindAllObjects([]));
+        Assert.Equal(1, fake.FindCalls);
+        Assert.Equal(1, fake.FinalCalls);
     }
 
     [Fact]
