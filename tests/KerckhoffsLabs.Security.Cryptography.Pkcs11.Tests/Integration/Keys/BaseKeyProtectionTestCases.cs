@@ -395,6 +395,192 @@ internal static class BaseKeyProtectionTestCases
         };
     }
 
+    // === A private key, or a key that may not derive, named by the parameter ===
+
+    /// <summary>The private key given as CKM_CONCATENATE_BASE_AND_KEY's second key: "<c>EC</c>" or "<c>RSA</c>".</summary>
+    public static TheoryData<string> PrivateSecondKeys => ["EC", "RSA"];
+
+    // CKM_CONCATENATE_BASE_AND_KEY concatenates "two existing secret keys" (PKCS#11 v3.2 §6.43.4), so a private key
+    // as the second key is refused, and no key is made: a module that took an EC private key's CKA_VALUE, or an RSA
+    // key's encoding, would put the private key into a secret key that can then be cut a byte at a time. The private
+    // key is readable and may derive, so only its class stops the call. The control concatenates a secret second key
+    // first; a module that refuses that skips. After pkcs11-check's test_private_key_as_second_key_is_refused
+    // (https://github.com/mingulov/pkcs11-check, ckr/test_ckr_object.py, 0.3.1).
+    internal static void Assert_PrivateKeyAsTheSecondKey_IsRefused(IPkcs11Backend backend, string keyType)
+    {
+        backend.RequireMechanism(CKM.CKM_CONCATENATE_BASE_AND_KEY);
+        using Pkcs11SessionCore session = TestKeys.OpenLoggedInSession(backend);
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+        string label = $"kl-private-second-key-{Guid.NewGuid():N}";
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        List<ObjectAttribute> readable = [attrClass, attrType, attrToken, attrSensitive, attrExtractable, attrLabel];
+        var made = new List<ObjectHandle>();
+        try
+        {
+            ObjectHandle baseKey = Import(session, made, BaseValue, Protection.None);
+            ObjectHandle clearSecond = Import(session, made, SecondValue, Protection.None);
+            try
+            {
+                made.Add(session.DeriveKey(Parameters(CKM.CKM_CONCATENATE_BASE_AND_KEY, IntPtr.Zero, clearSecond), baseKey, readable));
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"The module refuses the concatenation of two secret keys ({ex.ReturnValue}), so a refusal of a private key shows nothing.");
+                return;
+            }
+
+            byte[] secret;
+            ObjectHandle privateKey;
+            try
+            {
+                privateKey = keyType == "EC" ? ImportEcPrivateKey(session, out secret) : ImportRsaPrivateKey(session, out secret);
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"The module refuses a readable {keyType} private key that may derive ({ex.ReturnValue}).");
+                return;
+            }
+            made.Add(privateKey);
+
+            ObjectHandle? derived = null;
+            Exception? refusal = Record.Exception(() => derived = session.DeriveKey(Parameters(CKM.CKM_CONCATENATE_BASE_AND_KEY, IntPtr.Zero, privateKey), baseKey, readable));
+            if (derived is { } handle)
+            {
+                made.Add(handle);
+                using var value = session.GetAttributeValue(handle, [CKA.CKA_VALUE]);
+                bool leaks = !value[0].CannotBeRead && value[0].GetValueAsByteArray().AsSpan().IndexOf(secret) >= 0;
+                Assert.Fail($"C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY) with an {keyType} private key as the second key made a key{(leaks ? " that holds the private key's bytes" : "")}.");
+            }
+            Assert.True(refusal is Pkcs11Exception, $"C_DeriveKey with an {keyType} private key as the second key threw {refusal?.GetType().Name}.");
+            // The control's key carries the label too.
+            Assert.Single(session.FindAllObjects([attrLabel]));
+        }
+        finally
+        {
+            foreach (ObjectHandle handle in made)
+                session.DestroyObject(handle);
+            TestKeys.LogoutIfRequired(backend, session);
+        }
+    }
+
+    // A readable P-256 private key that may derive; secret is its scalar.
+    private static ObjectHandle ImportEcPrivateKey(Pkcs11SessionCore session, out byte[] secret)
+    {
+        using var ec = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        secret = ec.ExportParameters(includePrivateParameters: true).D!;
+        using var c = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
+        using var t = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_EC);
+        using var tok = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var extractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        using var derive = new ObjectAttribute(CKA.CKA_DERIVE, true);
+        using var prm = new ObjectAttribute(CKA.CKA_EC_PARAMS, TestKeys.EcP256Oid);
+        using var v = new ObjectAttribute(CKA.CKA_VALUE, secret);
+        return session.CreateObject([c, t, tok, sensitive, extractable, derive, prm, v]);
+    }
+
+    // A readable RSA-2048 private key that may derive; secret is its private exponent.
+    private static ObjectHandle ImportRsaPrivateKey(Pkcs11SessionCore session, out byte[] secret)
+    {
+        using var rsa = RSA.Create(2048);
+        RSAParameters k = rsa.ExportParameters(includePrivateParameters: true);
+        secret = k.D!;
+        using var c = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
+        using var t = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_RSA);
+        using var tok = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var extractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        using var derive = new ObjectAttribute(CKA.CKA_DERIVE, true);
+        using var n = new ObjectAttribute(CKA.CKA_MODULUS, k.Modulus!);
+        using var e = new ObjectAttribute(CKA.CKA_PUBLIC_EXPONENT, k.Exponent!);
+        using var d = new ObjectAttribute(CKA.CKA_PRIVATE_EXPONENT, k.D!);
+        using var p = new ObjectAttribute(CKA.CKA_PRIME_1, k.P!);
+        using var q = new ObjectAttribute(CKA.CKA_PRIME_2, k.Q!);
+        using var dp = new ObjectAttribute(CKA.CKA_EXPONENT_1, k.DP!);
+        using var dq = new ObjectAttribute(CKA.CKA_EXPONENT_2, k.DQ!);
+        using var iq = new ObjectAttribute(CKA.CKA_COEFFICIENT, k.InverseQ!);
+        return session.CreateObject([c, t, tok, sensitive, extractable, derive, n, e, d, p, q, dp, dq, iq]);
+    }
+
+    /// <summary>A key a derivation's parameter names, with CKA_DERIVE = FALSE: "<c>CONCATENATE_BASE_AND_KEY, second key</c>" or "<c>HKDF_DERIVE, hSaltKey</c>".</summary>
+    public static TheoryData<string> ParameterKeysThatMayNotDerive => ["CONCATENATE_BASE_AND_KEY, second key", "HKDF_DERIVE, hSaltKey"];
+
+    // CKA_DERIVE is "CK_TRUE if key supports key derivation (i.e., if other keys can be derived from this one)"
+    // (PKCS#11 v3.2 §4.8, Table 26). The second key of a concatenation is as much the source of the derived key as the
+    // base (§6.43.4: "two existing secret keys"), and HKDF's salt key keys the extract step (§6.62), so a key with
+    // CKA_DERIVE = FALSE in either place is refused, with CKR_KEY_FUNCTION_NOT_PERMITTED (§5.1.6), and no key is
+    // made. The control runs the same derivation with the key's CKA_DERIVE TRUE; a module that refuses it skips.
+    // refusedWith records a backend that refuses with another code.
+    // After pkcs11-check's TestDerivePermission.test_key_without_derive_is_refused (concatenated-key, hkdf-salt-key;
+    // https://github.com/mingulov/pkcs11-check, ckr/test_ckr_object.py, 0.3.1).
+    internal static void Assert_ParameterKeyWithDeriveFalse_IsRefused(IPkcs11Backend backend, string key, CKR refusedWith = CKR.CKR_KEY_FUNCTION_NOT_PERMITTED)
+    {
+        bool concatenate = key.StartsWith("CONCATENATE", StringComparison.Ordinal);
+        CKM mechanism = concatenate ? CKM.CKM_CONCATENATE_BASE_AND_KEY : CKM.CKM_HKDF_DERIVE;
+        backend.RequireMechanism(mechanism);
+        using Pkcs11SessionCore session = TestKeys.OpenLoggedInSession(backend);
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+        string label = $"kl-parameter-key-derive-false-{Guid.NewGuid():N}";
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        using var attrValueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, (ulong)PrfOutputLength);
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        List<ObjectAttribute> readable = concatenate
+            ? [attrClass, attrType, attrToken, attrSensitive, attrExtractable, attrLabel]
+            : [attrClass, attrType, attrToken, attrSensitive, attrExtractable, attrValueLen, attrLabel];
+        var made = new List<ObjectHandle>();
+        using var buffers = new NativeBuffers();
+        try
+        {
+            ObjectHandle baseKey = Import(session, made, concatenate ? BaseValue : PrfKeyValue, Protection.None);
+            byte[] value = concatenate ? SecondValue : ParameterKeyValue;
+            ObjectHandle mayDerive = Import(session, made, value, Protection.None);
+            ObjectHandle mayNotDerive;
+            try
+            {
+                mayNotDerive = Import(session, made, value, Protection.None, derive: false);
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"The module refuses a generic secret with CKA_DERIVE = FALSE ({ex.ReturnValue}).");
+                return;
+            }
+            string row = concatenate ? "CONCATENATE_BASE_AND_KEY, second key" : "HKDF_DERIVE, hSaltKey";
+            try
+            {
+                made.Add(session.DeriveKey(ParameterKeyMechanism(buffers, row, mechanism, mayDerive, default), baseKey, readable));
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"{key}: the module refuses the derivation with a key whose CKA_DERIVE is TRUE ({ex.ReturnValue}), so a refusal shows nothing.");
+                return;
+            }
+
+            ObjectHandle? derived = null;
+            Exception? refusal = Record.Exception(() => derived = session.DeriveKey(ParameterKeyMechanism(buffers, row, mechanism, mayNotDerive, default), baseKey, readable));
+            if (derived is { } handle)
+                made.Add(handle);
+            Assert.True(refusal is Pkcs11Exception pe && pe.ReturnValue == refusedWith,
+                $"C_DeriveKey(CKM_{(concatenate ? "CONCATENATE_BASE_AND_KEY" : "HKDF_DERIVE")}) with {(concatenate ? "a second key" : "a salt key")} whose CKA_DERIVE is FALSE " +
+                $"{(refusal is Pkcs11Exception p ? $"returned {p.ReturnValue}" : refusal is null ? "made a key" : $"threw {refusal.GetType().Name}")}.");
+            Assert.Single(session.FindAllObjects([attrLabel]));
+        }
+        finally
+        {
+            foreach (ObjectHandle handle in made)
+                session.DestroyObject(handle);
+            TestKeys.LogoutIfRequired(backend, session);
+        }
+    }
+
     // === One byte of a protected key ===========================================
 
     /// <summary>The one-byte derivations: "<c>EXTRACT_KEY_FROM_KEY</c>", "<c>XOR_BASE_AND_DATA, zeros</c>", "<c>XOR_BASE_AND_DATA, data</c>".</summary>
@@ -513,17 +699,17 @@ internal static class BaseKeyProtectionTestCases
     }
 
     // A secret key that may derive, a generic secret unless keyType says otherwise, with the protection given, and
-    // the mechanisms it is allowed when allowed is not null.
+    // the mechanisms it is allowed when allowed is not null, and CKA_DERIVE as derive says.
     private static ObjectHandle Import(
         Pkcs11SessionCore session, List<ObjectHandle> made, byte[] value, Protection protection, IReadOnlyList<CKM>? allowed = null,
-        CKK keyType = CKK.CKK_GENERIC_SECRET)
+        CKK keyType = CKK.CKK_GENERIC_SECRET, bool derive = true)
     {
         using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
         using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, keyType);
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, protection.Sensitive);
         using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, !protection.Unextractable);
-        using var attrDerive = new ObjectAttribute(CKA.CKA_DERIVE, true);
+        using var attrDerive = new ObjectAttribute(CKA.CKA_DERIVE, derive);
         using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, value);
         using var attrAllowed = allowed is null ? null : new ObjectAttribute(CKA.CKA_ALLOWED_MECHANISMS, allowed);
         List<ObjectAttribute> template = [attrClass, attrType, attrToken, attrSensitive, attrExtractable, attrDerive, attrValue];

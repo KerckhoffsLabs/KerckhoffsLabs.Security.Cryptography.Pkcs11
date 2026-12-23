@@ -486,6 +486,15 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool BouncyHsmFeedsZToTheKdfUnpadded = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> takes a salt key (CKF_HKDF_SALT_KEY) whose <c>CKA_DERIVE</c> is FALSE:
+    /// only the base key's flag is checked. The salt key keys HKDF's extract step (PKCS#11 v3.2 §6.62); §6.62.3 does not bind
+    /// its CKA_DERIVE in so many words, so this is our reading of Table 26
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused). Not yet reported upstream.
+    /// BouncyHsmQuirkTests.SaltKeyWithDeriveFalse_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksTheSaltKeysDerive = false;
+
     public BouncyHsmBackendFixture()
     {
         if (!BouncyHsmAvailable) return;

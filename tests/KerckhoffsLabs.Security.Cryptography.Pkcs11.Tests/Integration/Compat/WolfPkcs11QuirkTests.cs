@@ -8,6 +8,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
@@ -530,5 +531,14 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("Collections differ", StringComparison.Ordinal),
             $"A SHA-256 state saved into a 16-byte aligned buffer now restores to the right digest ({failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11SavesADigestStateIntoAnyBuffer to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void SaltKeyWithDeriveFalse_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, "HKDF_DERIVE, hSaltKey"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made a key", StringComparison.Ordinal),
+            $"wolfPKCS11 no longer salts HKDF with a key whose CKA_DERIVE is FALSE ({failure?.Message ?? "the case passes"}): make " +
+            "WolfPkcs11BackendFixture.WolfPkcs11ChecksTheSaltKeysDerive true and delete this test.");
     }
 }

@@ -38,4 +38,22 @@ public sealed class BaseKeyProtectionTests_Kryoptic(KryopticBackendFixture backe
             Assert.Skip("Kryoptic digests a one-byte key made from a protected key (KryopticBackendFixture.KryopticKeepsAProtectedKeysBytesFromADigest).");
         BaseKeyProtectionTestCases.Assert_OneByteKeyFromAProtectedKey_GivesNoByteAway(_backend, derivation);
     }
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.PrivateSecondKeys), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void PrivateKeyAsTheSecondKey_IsRefused(string row)
+    {
+        if (row == "EC" && !KryopticBackendFixture.KryopticRefusesAPrivateSecondKey)
+            Assert.Skip("Kryoptic concatenates an EC private key as the second key (KryopticBackendFixture.KryopticRefusesAPrivateSecondKey).");
+        BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeysThatMayNotDerive), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeyWithDeriveFalse_IsRefused(string row)
+    {
+        if (row.StartsWith("CONCATENATE", StringComparison.Ordinal) && !KryopticBackendFixture.KryopticChecksTheSecondKeysDerive)
+            Assert.Skip("Kryoptic concatenates a second key whose CKA_DERIVE is FALSE (KryopticBackendFixture.KryopticChecksTheSecondKeysDerive).");
+        BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, row);
+    }
 }

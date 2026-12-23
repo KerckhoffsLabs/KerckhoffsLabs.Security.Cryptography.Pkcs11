@@ -313,6 +313,25 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool KryopticRaisesThePinCountLowFlagOnAWrongPin = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> takes an EC private key as the second key: the
+    /// derived key holds the private scalar after the base key's bytes. The mechanism concatenates "two existing secret
+    /// keys" (PKCS#11 v3.2 §6.43.4), so a readable result gives the private key away
+    /// (BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused). An RSA private key is refused. After
+    /// pkcs11-check's test_private_key_as_second_key_is_refused (0.3.1). Not yet reported upstream.
+    /// KryopticQuirkTests.PrivateSecondKey_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticRefusesAPrivateSecondKey = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> concatenates a second key whose <c>CKA_DERIVE</c> is
+    /// FALSE: only the base key's flag is checked. CKA_DERIVE is "CK_TRUE if key supports key derivation" (PKCS#11 v3.2 §4.8,
+    /// Table 26), and the second key is as much the source of the derived key as the base
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused). Not yet reported upstream.
+    /// KryopticQuirkTests.SecondKeyWithDeriveFalse_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticChecksTheSecondKeysDerive = false;
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="KryopticRaisesThePinCountLowFlagOnAWrongPin"/>.</summary>
     public static bool PinCountFlagsAvailable => KryopticAvailable && KryopticRaisesThePinCountLowFlagOnAWrongPin;
 

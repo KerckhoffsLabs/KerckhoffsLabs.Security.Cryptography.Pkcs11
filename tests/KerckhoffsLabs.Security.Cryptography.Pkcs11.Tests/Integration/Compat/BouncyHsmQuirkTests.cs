@@ -698,4 +698,13 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"ECDH with {kdf} now derives X9.63's key over the 32-byte Z ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmFeedsZToTheKdfUnpadded to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void SaltKeyWithDeriveFalse_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, "HKDF_DERIVE, hSaltKey"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made a key", StringComparison.Ordinal),
+            $"BouncyHsm no longer salts HKDF with a key whose CKA_DERIVE is FALSE ({failure?.Message ?? "the case passes"}): make " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheSaltKeysDerive true and delete this test.");
+    }
 }

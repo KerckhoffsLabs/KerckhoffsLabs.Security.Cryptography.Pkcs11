@@ -262,4 +262,23 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"NSS no longer answers an over-long raw RSA C_Sign with CKR_DEVICE_ERROR ({failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssRefusesOverlongRawRsaSignData true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void PrivateSecondKey_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused(_backend, "EC"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("holds the private key's bytes", StringComparison.Ordinal),
+            $"NSS no longer puts an EC private key into CKM_CONCATENATE_BASE_AND_KEY's result ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssRefusesAPrivateSecondKey true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeysThatMayNotDerive), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeyWithDeriveFalse_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made a key", StringComparison.Ordinal),
+            $"NSS no longer derives with a parameter key whose CKA_DERIVE is FALSE ({row}: {failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssChecksTheParameterKeysDerive true and delete this test.");
+    }
 }

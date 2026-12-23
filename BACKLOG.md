@@ -596,6 +596,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** wolfSSL v5.9.6 bump
 
+### [BL-192] Report Kryoptic and NSS putting an EC private key into CKM_CONCATENATE_BASE_AND_KEY's result
+- **Area:** Security
+- **Severity:** High
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticRefusesAPrivateSecondKey`, `KryopticChecksTheSecondKeysDerive`), `NssBackendFixture.cs` (`NssRefusesAPrivateSecondKey`, `NssChecksTheParameterKeysDerive`)
+- **Problem:** `C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)` with an EC private key as the second key makes a secret key holding the private scalar after the base key's bytes, on Kryoptic and NSS. The mechanism takes "two existing secret keys" (PKCS#11 v3.2 §6.43.4); a readable result, or one cut a byte at a time, gives the private key away. Both also concatenate a second key whose `CKA_DERIVE` is FALSE, and NSS (with BouncyHsm and wolfPKCS11) salts HKDF with such a key. Found with `BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused` and `Assert_ParameterKeyWithDeriveFalse_IsRefused`. Not yet reported upstream.
+- **Proposed action:** Report both upstream (privately: it is a key-extraction path). After a bump with the fix, `KryopticQuirkTests.PrivateSecondKey_QuirkStillPresent` or `NssQuirkTests.PrivateSecondKey_QuirkStillPresent` fails; flip the flag and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low
