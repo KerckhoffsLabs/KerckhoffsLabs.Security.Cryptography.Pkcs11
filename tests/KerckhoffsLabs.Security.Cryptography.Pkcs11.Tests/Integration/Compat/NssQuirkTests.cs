@@ -253,4 +253,13 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"NSS no longer refuses short {mechanism} data with CKR_MECHANISM_PARAM_INVALID ({failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssRefusesShortEncryptDataAsDataLenRange true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void OverlongRawRsaSign_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_DEVICE_ERROR", StringComparison.Ordinal),
+            $"NSS no longer answers an over-long raw RSA C_Sign with CKR_DEVICE_ERROR ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssRefusesOverlongRawRsaSignData true and delete this test.");
+    }
 }

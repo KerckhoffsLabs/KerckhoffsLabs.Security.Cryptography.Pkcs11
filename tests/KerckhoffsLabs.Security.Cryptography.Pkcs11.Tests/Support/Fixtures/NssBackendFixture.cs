@@ -384,6 +384,12 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKR_DATA_LEN_RANGE</c>, or <c>CKR_SIGNATURE_INVALID</c>.</summary>
     public const bool NssRefusesOverlongRawRsaVerifyData = false;
 
+    /// <summary>False while <c>C_Sign(CKM_RSA_X_509)</c> of 257 bytes under a 2048-bit key answers
+    /// <c>CKR_DEVICE_ERROR</c>, as its <c>C_Verify</c> does (<see cref="NssRefusesOverlongRawRsaVerifyData"/>). PKCS#11
+    /// v3.2 §6.1.12 (Table 45: at most k bytes) and §5.1.6: <c>CKR_DATA_LEN_RANGE</c>.
+    /// NssQuirkTests.OverlongRawRsaSign_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool NssRefusesOverlongRawRsaSignData = false;
+
     /// <summary>False while a key derived (<c>CKM_HKDF_DERIVE</c>, <c>CKM_ECDH1_DERIVE</c>) sensitive from a base whose
     /// <c>CKA_ALWAYS_SENSITIVE</c> is TRUE reports <c>CKA_ALWAYS_SENSITIVE</c> FALSE. PKCS#11 v3.2 §6.62.3 and §6.3.17:
     /// the derived key's <c>CKA_ALWAYS_SENSITIVE</c> is its <c>CKA_SENSITIVE</c> when the base's is TRUE.</summary>
@@ -582,6 +588,9 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the over-long raw RSA verify case: see <see cref="NssRefusesOverlongRawRsaVerifyData"/>.</summary>
     public static bool OverlongRawRsaVerifyAvailable => NssAvailable && NssRefusesOverlongRawRsaVerifyData;
+
+    /// <summary>Gate for the over-long raw RSA sign case: see <see cref="NssRefusesOverlongRawRsaSignData"/>.</summary>
+    public static bool OverlongRawRsaSignAvailable => NssAvailable && NssRefusesOverlongRawRsaSignData;
 
     /// <summary>Gate for the RSA-OAEP unwrap length case: see <see cref="NssRefusesAShortCiphertextAsEncryptedDataLenRange"/>.</summary>
     public static bool WrappedKeyLenRangeAvailable => NssAvailable && NssRefusesAShortCiphertextAsEncryptedDataLenRange;

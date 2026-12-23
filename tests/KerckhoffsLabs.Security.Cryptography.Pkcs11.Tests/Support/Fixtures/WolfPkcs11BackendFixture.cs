@@ -187,6 +187,14 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool WolfPkcs11RefusesOverlongRawRsaDataByItsLength = false;
 
+    /// <summary>
+    /// False while <c>C_Sign(CKM_RSA_X_509)</c> with more data than the modulus has bytes answers
+    /// <c>CKR_FUNCTION_FAILED</c>, as its <c>C_Verify</c> does (<see cref="WolfPkcs11RefusesOverlongRawRsaDataByItsLength"/>).
+    /// PKCS#11 v3.2 §6.1.12 (Table 45: at most k bytes) and §5.1.6: <c>CKR_DATA_LEN_RANGE</c>.
+    /// WolfPkcs11QuirkTests.OverlongRawRsaSign_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11RefusesOverlongRawRsaSignDataByItsLength = false;
+
     /// <summary>Gate for cases that read back a derived key: see <see cref="WolfPkcs11DerivedKeysTakeTheTemplatesSensitivity"/>.</summary>
     public static bool DerivedKeyReadbackAvailable => WolfPkcs11Available && WolfPkcs11DerivedKeysTakeTheTemplatesSensitivity;
 
@@ -210,6 +218,9 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the over-long raw RSA verify case: see <see cref="WolfPkcs11RefusesOverlongRawRsaDataByItsLength"/>.</summary>
     public static bool OverlongRawRsaVerifyAvailable => WolfPkcs11Available && WolfPkcs11RefusesOverlongRawRsaDataByItsLength;
+
+    /// <summary>Gate for the over-long raw RSA sign case: see <see cref="WolfPkcs11RefusesOverlongRawRsaSignDataByItsLength"/>.</summary>
+    public static bool OverlongRawRsaSignAvailable => WolfPkcs11Available && WolfPkcs11RefusesOverlongRawRsaSignDataByItsLength;
 
     /// <summary>
     /// False while <c>C_CreateObject</c> of a secret key refuses <c>CKA_CHECK_VALUE</c> in the template, even the value the

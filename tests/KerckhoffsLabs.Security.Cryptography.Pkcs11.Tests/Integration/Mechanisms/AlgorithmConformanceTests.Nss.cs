@@ -110,6 +110,9 @@ public sealed class AlgorithmConformanceTests_Nss(NssBackendFixture backend)
     [Fact(SkipUnless = nameof(NssBackendFixture.OverlongRawRsaVerifyAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS refuses raw RSA data longer than the modulus with CKR_DEVICE_ERROR")]
     public void RsaX509_Verify_OfDataLongerThanTheModulus_IsRefused() => AlgorithmConformanceTestCases.Assert_RsaX509_Verify_OfDataLongerThanTheModulus_IsRefused(_backend);
 
+    [Fact(SkipUnless = nameof(NssBackendFixture.OverlongRawRsaSignAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS refuses raw RSA data longer than the modulus with CKR_DEVICE_ERROR")]
+    public void RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange() => AlgorithmConformanceTestCases.Assert_RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange(_backend);
+
     [Fact(SkipUnless = nameof(NssBackendFixture.PrivateKeyDigestRefusalAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS refuses to digest a private key with CKR_KEY_TYPE_INCONSISTENT")]
     public void DigestKey_OfAPrivateKey_IsKeyIndigestible() => AlgorithmConformanceTestCases.Assert_DigestKey_OfAPrivateKey_IsKeyIndigestible(_backend);
 
