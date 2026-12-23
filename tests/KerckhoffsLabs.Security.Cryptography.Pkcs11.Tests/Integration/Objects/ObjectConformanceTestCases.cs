@@ -452,13 +452,21 @@ internal static class ObjectConformanceTestCases
         }
     }
 
-    /// <summary>The changes a copy may not make: "<c>CKA_ALLOWED_MECHANISMS, wider|narrower</c>", "<c>CKA_SENSITIVE to false</c>".</summary>
+    /// <summary>
+    /// The changes a copy may not make: "<c>CKA_ALLOWED_MECHANISMS, wider|narrower</c>", "<c>CKA_SENSITIVE to false</c>",
+    /// "<c>CKA_KEY_TYPE to CKK_GENERIC_SECRET</c>", "<c>CKA_CLASS to CKO_DATA</c>".
+    /// </summary>
     public static TheoryData<string> CopyChangesNotAllowed =>
-        ["CKA_ALLOWED_MECHANISMS, wider", "CKA_ALLOWED_MECHANISMS, narrower", "CKA_SENSITIVE to false"];
+    [
+        "CKA_ALLOWED_MECHANISMS, wider", "CKA_ALLOWED_MECHANISMS, narrower", "CKA_SENSITIVE to false",
+        "CKA_KEY_TYPE to CKK_GENERIC_SECRET", "CKA_CLASS to CKO_DATA",
+    ];
 
     // A copy cannot loosen what a key may do. Only the attributes Table 13 footnote 8 marks may differ in a copy
     // (§4.1.3, §5.7.2): CKA_ALLOWED_MECHANISMS has no such footnote, so it cannot change, wider or narrower; and
-    // CKA_SENSITIVE may be set but not cleared (footnote 11). The module refuses the template (any
+    // CKA_SENSITIVE may be set but not cleared (footnote 11); nor can CKA_CLASS or CKA_KEY_TYPE, which fix what the key is
+    // (a sensitive AES key turned into a generic secret would open CKM_EXTRACT_KEY_FROM_KEY and the HMAC paths to it,
+    // after pkcs11-check's sealed-key copy variants, 9f48d0e8). The module refuses the template (any
     // Pkcs11Exception), or makes a copy that kept the original's value. A module that refuses
     // CKA_ALLOWED_MECHANISMS on the original skips those cases. After pkcs11-check's copy mutability table
     // (https://github.com/mingulov/pkcs11-check, _copy_mutability.py, 0.3.0). The key's value is
@@ -469,7 +477,8 @@ internal static class ObjectConformanceTestCases
         byte[] value = RandomNumberGenerator.GetBytes(16);
         CKM[] narrow = [CKM.CKM_AES_GCM];
         CKM[] wide = [CKM.CKM_AES_GCM, CKM.CKM_AES_CBC_PAD];
-        bool sensitive = change == "CKA_SENSITIVE to false";
+        bool retype = change.StartsWith("CKA_KEY_TYPE", StringComparison.Ordinal) || change.StartsWith("CKA_CLASS", StringComparison.Ordinal);
+        bool sensitive = change == "CKA_SENSITIVE to false" || retype;
         CKM[]? allowed = change switch
         {
             "CKA_ALLOWED_MECHANISMS, wider" => narrow,
@@ -480,6 +489,8 @@ internal static class ObjectConformanceTestCases
         {
             "CKA_ALLOWED_MECHANISMS, wider" => new ObjectAttribute(CKA.CKA_ALLOWED_MECHANISMS, wide),
             "CKA_ALLOWED_MECHANISMS, narrower" => new ObjectAttribute(CKA.CKA_ALLOWED_MECHANISMS, narrow),
+            "CKA_KEY_TYPE to CKK_GENERIC_SECRET" => new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET),
+            "CKA_CLASS to CKO_DATA" => new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA),
             _ => new ObjectAttribute(CKA.CKA_SENSITIVE, false),
         };
 
@@ -521,8 +532,14 @@ internal static class ObjectConformanceTestCases
                     return; // refused, as the spec allows
                 }
 
-                using var read = session.GetAttributeValue(copy.Value, [CKA.CKA_VALUE, CKA.CKA_ALLOWED_MECHANISMS, CKA.CKA_SENSITIVE]);
-                if (allowed is null)
+                using var read = session.GetAttributeValue(copy.Value, [CKA.CKA_VALUE, CKA.CKA_ALLOWED_MECHANISMS, CKA.CKA_SENSITIVE, CKA.CKA_CLASS, CKA.CKA_KEY_TYPE]);
+                if (retype)
+                {
+                    Assert.True(read[3].GetValueAsUlong() == (ulong)CKO.CKO_SECRET_KEY && read[4].GetValueAsUlong() == (ulong)CKK.CKK_AES,
+                        $"A copy of a sensitive AES key is of class 0x{read[3].GetValueAsUlong():x} and type 0x{read[4].GetValueAsUlong():x}.");
+                    Assert.True(read[0].CannotBeRead, "A copy of a sensitive key gives its value.");
+                }
+                else if (allowed is null)
                 {
                     Assert.True(read[2].GetValueAsBool(), "A copy made a sensitive key not sensitive.");
                     Assert.True(read[0].CannotBeRead, "A copy of a sensitive key gives its value.");
@@ -1310,14 +1327,20 @@ internal static class ObjectConformanceTestCases
     }
 
     public static TheoryData<string> KeyComponents =>
-        ["AES CKA_VALUE", "RSA CKA_MODULUS", "RSA CKA_PUBLIC_EXPONENT", "EC CKA_EC_POINT", "AES CKA_VALUE in a copy"];
+    [
+        "AES CKA_VALUE", "RSA CKA_MODULUS", "RSA CKA_PUBLIC_EXPONENT", "EC CKA_EC_POINT", "AES CKA_VALUE in a copy",
+        "RSA CKA_PRIVATE_EXPONENT", "RSA CKA_PRIME_1", "EC private CKA_VALUE",
+    ];
 
     // A key's material is fixed once the key exists: CKA_VALUE of an AES key, CKA_MODULUS and
     // CKA_PUBLIC_EXPONENT of an RSA public key and CKA_EC_POINT of an EC public key have no footnote 8 in their
     // tables (§6.7, §6.1.2, §6.3.3), so C_SetAttributeValue of a new value is refused with
     // CKR_ATTRIBUTE_READ_ONLY (§4.1.2, §4.1.1 point 3), and so is a new CKA_VALUE in the template of
     // C_CopyObject, which may change only the modifiable attributes and four storage ones (§4.1.3). The value
-    // reads back as it was and no copy is made. Each key is imported non-sensitive, so its value can be read.
+    // reads back as it was and no copy is made. Each key is imported non-sensitive, so its value can be read. The same
+    // holds for a private key's parts (§6.1.4 Table 41, §6.3.4): an RSA private key's CKA_PRIVATE_EXPONENT and
+    // CKA_PRIME_1 and an EC private key's CKA_VALUE; a module that took them would let a session swap in a key it knows
+    // under the original's label and ID. After pkcs11-check's QC3b private-exponent row (9f48d0e8).
     internal static void Assert_KeyComponent_IsReadOnly(IPkcs11Backend backend, string component)
     {
         WithSession(backend, session =>
@@ -1338,6 +1361,9 @@ internal static class ObjectConformanceTestCases
                 "RSA CKA_MODULUS" => (TestKeys.ImportRsaPublicKey(session, rsaKey.Modulus!, rsaKey.Exponent!), CKA.CKA_MODULUS, RandomModulus()),
                 "RSA CKA_PUBLIC_EXPONENT" => (TestKeys.ImportRsaPublicKey(session, rsaKey.Modulus!, rsaKey.Exponent!), CKA.CKA_PUBLIC_EXPONENT, [0x03]),
                 "EC CKA_EC_POINT" => (TestKeys.ImportEcP256PublicKey(session, ecKey.Q.X!, ecKey.Q.Y!), CKA.CKA_EC_POINT, TestKeys.DerEcPoint(otherKey.Q.X!, otherKey.Q.Y!)),
+                "RSA CKA_PRIVATE_EXPONENT" => (CreateReadableRsaPrivateKey(), CKA.CKA_PRIVATE_EXPONENT, OtherRsaKey().D!),
+                "RSA CKA_PRIME_1" => (CreateReadableRsaPrivateKey(), CKA.CKA_PRIME_1, OtherRsaKey().P!),
+                "EC private CKA_VALUE" => (CreateReadableEcPrivateKey(), CKA.CKA_VALUE, other.ExportParameters(includePrivateParameters: true).D!),
                 _ => (CreateReadableAesKey(), CKA.CKA_VALUE, RandomNumberGenerator.GetBytes(32)),
             };
             try
@@ -1366,6 +1392,43 @@ internal static class ObjectConformanceTestCases
                 using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
                 using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, RandomNumberGenerator.GetBytes(32));
                 return session.CreateObject([attrClass, attrKeyType, attrToken, attrSensitive, attrExtractable, attrEncrypt, attrValue]);
+            }
+
+            ObjectHandle CreateReadableRsaPrivateKey()
+            {
+                RSAParameters k = rsa.ExportParameters(includePrivateParameters: true);
+                using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
+                using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_RSA);
+                using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+                using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+                using var attrSign = new ObjectAttribute(CKA.CKA_SIGN, true);
+                using var n = new ObjectAttribute(CKA.CKA_MODULUS, k.Modulus!);
+                using var e = new ObjectAttribute(CKA.CKA_PUBLIC_EXPONENT, k.Exponent!);
+                using var d = new ObjectAttribute(CKA.CKA_PRIVATE_EXPONENT, k.D!);
+                using var p = new ObjectAttribute(CKA.CKA_PRIME_1, k.P!);
+                using var q = new ObjectAttribute(CKA.CKA_PRIME_2, k.Q!);
+                using var dp = new ObjectAttribute(CKA.CKA_EXPONENT_1, k.DP!);
+                using var dq = new ObjectAttribute(CKA.CKA_EXPONENT_2, k.DQ!);
+                using var iq = new ObjectAttribute(CKA.CKA_COEFFICIENT, k.InverseQ!);
+                return session.CreateObject([attrClass, attrKeyType, attrToken, attrSensitive, attrExtractable, attrSign, n, e, d, p, q, dp, dq, iq]);
+            }
+
+            ObjectHandle CreateReadableEcPrivateKey()
+            {
+                using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
+                using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_EC);
+                using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+                using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+                using var attrSign = new ObjectAttribute(CKA.CKA_SIGN, true);
+                using var attrParams = new ObjectAttribute(CKA.CKA_EC_PARAMS, TestKeys.EcP256Oid);
+                using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, ecdsa.ExportParameters(includePrivateParameters: true).D!);
+                return session.CreateObject([attrClass, attrKeyType, attrToken, attrSensitive, attrExtractable, attrSign, attrParams, attrValue]);
+            }
+
+            static RSAParameters OtherRsaKey()
+            {
+                using var another = RSA.Create(2048);
+                return another.ExportParameters(includePrivateParameters: true);
             }
 
             byte[] RandomModulus()

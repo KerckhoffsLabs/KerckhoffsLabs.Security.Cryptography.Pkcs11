@@ -707,4 +707,15 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"BouncyHsm no longer salts HKDF with a key whose CKA_DERIVE is FALSE ({failure?.Message ?? "the case passes"}): make " +
             "BouncyHsmBackendFixture.BouncyHsmChecksTheSaltKeysDerive true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData("RSA CKA_PRIVATE_EXPONENT")]
+    [InlineData("RSA CKA_PRIME_1")]
+    public void PrivateKeyMaterialChange_QuirkStillPresent(string component)
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_KeyComponent_IsReadOnly(_backend, component));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"C_SetAttributeValue no longer changes an RSA private key's {component} ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmFixesPrivateKeyMaterial to true and delete this test.");
+    }
 }

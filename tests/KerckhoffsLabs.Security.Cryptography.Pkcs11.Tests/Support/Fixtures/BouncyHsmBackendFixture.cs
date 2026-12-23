@@ -187,9 +187,22 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool BouncyHsmFixesKeyMaterial = false;
 
-    /// <summary>Whether a key component row runs: see <see cref="BouncyHsmFixesKeyMaterial"/>.</summary>
-    public static bool KeyComponentIsFixed(string component) =>
-        BouncyHsmFixesKeyMaterial || component is not ("RSA CKA_PUBLIC_EXPONENT" or "EC CKA_EC_POINT");
+    /// <summary>
+    /// False while <c>C_SetAttributeValue</c> changes the private material of an RSA private key: a new
+    /// <c>CKA_PRIVATE_EXPONENT</c> or <c>CKA_PRIME_1</c> answers <c>CKR_OK</c>, so a session can swap a key it knows in
+    /// under the original's label and ID. PKCS#11 v3.2 §6.1.4 (no footnote 8), §4.1.2: <c>CKR_ATTRIBUTE_READ_ONLY</c>.
+    /// An EC private key's <c>CKA_VALUE</c> is refused. Not yet reported upstream.
+    /// BouncyHsmQuirkTests.PrivateKeyMaterialChange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmFixesPrivateKeyMaterial = false;
+
+    /// <summary>Whether a key component row runs: see <see cref="BouncyHsmFixesKeyMaterial"/> and <see cref="BouncyHsmFixesPrivateKeyMaterial"/>.</summary>
+    public static bool KeyComponentIsFixed(string component) => component switch
+    {
+        "RSA CKA_PUBLIC_EXPONENT" or "EC CKA_EC_POINT" => BouncyHsmFixesKeyMaterial,
+        "RSA CKA_PRIVATE_EXPONENT" or "RSA CKA_PRIME_1" => BouncyHsmFixesPrivateKeyMaterial,
+        _ => true,
+    };
 
     /// <summary>
     /// False while <c>C_SetAttributeValue</c> changes <c>CKA_MODIFIABLE</c> of an existing object with <c>CKR_OK</c>.

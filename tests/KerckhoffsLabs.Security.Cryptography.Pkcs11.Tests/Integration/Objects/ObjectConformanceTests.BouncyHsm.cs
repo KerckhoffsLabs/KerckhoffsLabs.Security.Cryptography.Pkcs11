@@ -111,7 +111,7 @@ public sealed class ObjectConformanceTests_BouncyHsm(BouncyHsmBackendFixture bac
     public void KeyComponent_IsReadOnly(string component)
     {
         if (!BouncyHsmBackendFixture.KeyComponentIsFixed(component))
-            Assert.Skip("BouncyHsm lets C_SetAttributeValue change a public key's CKA_PUBLIC_EXPONENT or CKA_EC_POINT.");
+            Assert.Skip("BouncyHsm lets C_SetAttributeValue change a public key's CKA_PUBLIC_EXPONENT or CKA_EC_POINT, or an RSA private key's CKA_PRIVATE_EXPONENT or CKA_PRIME_1.");
         ObjectConformanceTestCases.Assert_KeyComponent_IsReadOnly(_backend, component);
     }
 

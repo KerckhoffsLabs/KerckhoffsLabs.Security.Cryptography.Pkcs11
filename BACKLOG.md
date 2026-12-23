@@ -626,6 +626,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
+### [BL-195] Report BouncyHsm letting C_SetAttributeValue change an RSA private key's CKA_PRIVATE_EXPONENT and CKA_PRIME_1
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/BouncyHsmBackendFixture.cs` (`BouncyHsmFixesPrivateKeyMaterial`)
+- **Problem:** `C_SetAttributeValue` of a new `CKA_PRIVATE_EXPONENT` or `CKA_PRIME_1` on an RSA private key answers `CKR_OK`, so a session can swap a key it knows in under the original's label and ID. PKCS#11 v3.2 §6.1.4 gives neither footnote 8, so the answer is `CKR_ATTRIBUTE_READ_ONLY` (§4.1.2). An EC private key's `CKA_VALUE` is refused. The public-key counterpart is `BouncyHsmFixesKeyMaterial`. Found with `ObjectConformanceTestCases.Assert_KeyComponent_IsReadOnly`.
+- **Proposed action:** Report it upstream with the public-key case. After a bump with the fix, `BouncyHsmQuirkTests.PrivateKeyMaterialChange_QuirkStillPresent` fails; flip the flag and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low
