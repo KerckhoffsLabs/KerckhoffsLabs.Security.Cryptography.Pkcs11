@@ -1,3 +1,5 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
@@ -30,5 +32,38 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("The AES key's CKA_CHECK_VALUE is ;", StringComparison.Ordinal),
             $"opencryptoki no longer gives an AES key an empty CKA_CHECK_VALUE ({failure?.Message ?? "the case passes"}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiComputesTheCheckValue to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("encrypt; empty")]
+    [InlineData("sign; empty")]
+    [InlineData("wrapping key; empty")]
+    [InlineData("unwrapping key; empty")]
+    public void EmptyAllowedMechanisms_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was done", StringComparison.Ordinal),
+            $"opencryptoki now refuses the {row} key ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiEnforcesAnEmptyAllowedMechanisms to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void UnwrapDuplicate_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => KekTemplateEnforcementTestCases.Assert_Unwrap_DuplicatesAgainstTheTemplate_KeepTheProtection(_backend, "the template's first"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("is not CKA_SENSITIVE", StringComparison.Ordinal),
+            $"opencryptoki now keeps the KEK's CKA_UNWRAP_TEMPLATE against a later duplicate ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiKeepsTheUnwrapTemplateAgainstADuplicate to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("C_EncapsulateKey public key")]
+    [InlineData("C_DecapsulateKey private key")]
+    public void DestroyedKeyRole_QuirkStillPresent(string role)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, role));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
+            $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiNamesADestroyedKeysRole to true and delete this test.");
     }
 }

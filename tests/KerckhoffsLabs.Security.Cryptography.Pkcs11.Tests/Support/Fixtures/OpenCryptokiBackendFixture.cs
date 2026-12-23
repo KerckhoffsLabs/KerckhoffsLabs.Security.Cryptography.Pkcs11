@@ -251,6 +251,40 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool OpenCryptokiVerifiesAnEmptyHmacStream = false;
 
+    /// <summary>
+    /// False while a key whose <c>CKA_ALLOWED_MECHANISMS</c> is empty still does everything its other attributes let it:
+    /// it encrypts, signs, wraps and unwraps, though it reads the empty list back. A list that names another mechanism
+    /// is enforced. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms allowed with the key, so an empty one allows
+    /// none. Seen on the CI opencryptoki leg (pkcs11-check 8df40df3 reports the same). OpenCryptokiQuirkTests.EmptyAllowedMechanisms_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiEnforcesAnEmptyAllowedMechanisms = false;
+
+    /// <summary>
+    /// False while a C_UnwrapKey template that gives CKA_SENSITIVE twice, the KEK's CKA_UNWRAP_TEMPLATE value first and
+    /// FALSE after it, makes a key that is not sensitive: the module checks the first value against the template and
+    /// keeps the last. PKCS#11 v3.2 §4.1.3 and the CKA_UNWRAP_TEMPLATE rule (§4.10): the unwrapped key must have the
+    /// template's attributes. Seen on the CI opencryptoki leg. OpenCryptokiQuirkTests.UnwrapDuplicate_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiKeepsTheUnwrapTemplateAgainstADuplicate = false;
+
+    /// <summary>
+    /// False while a destroyed ML-KEM key's handle in C_EncapsulateKey and C_DecapsulateKey answers
+    /// <c>CKR_OBJECT_HANDLE_INVALID</c>, where PKCS#11 v3.2 §5.18 gives the key-handle codes. Nothing is made, and the
+    /// library raises <c>Pkcs11ObjectException</c> for both. Seen on the CI opencryptoki leg.
+    /// OpenCryptokiQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="OpenCryptokiNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => OpenCryptokiNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_EncapsulateKey public key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DecapsulateKey private key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
+
     /// <summary>Gate for the empty HMAC verify case: see <see cref="OpenCryptokiVerifiesAnEmptyHmacStream"/>.</summary>
     public static bool EmptyHmacStreamVerifyAvailable => OpenCryptokiAvailable && OpenCryptokiVerifiesAnEmptyHmacStream;
 

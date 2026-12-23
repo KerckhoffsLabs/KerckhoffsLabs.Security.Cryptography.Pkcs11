@@ -38,5 +38,12 @@ public sealed class KeyCapabilityEnforcementTests_SoftHsm(SoftHsmBackendFixture 
 
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(KeyCapabilityEnforcementTestCases.AllowedMechanismLists), MemberType = typeof(KeyCapabilityEnforcementTestCases))]
-    public void AllowedMechanisms_AreEnforced(string row) => KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row);
+    public void AllowedMechanisms_AreEnforced(string row)
+    {
+        // SoftHSM 2.5 predates CKA_ALLOWED_MECHANISMS, and a key that carries the list corrupts its heap (the
+        // softhsm-v240 leg aborted with "corrupted size vs. prev_size"), as in CopyObject_KeepsTheAllowedMechanisms.
+        if (SoftHsmBackendFixture.IsV240Leg)
+            Assert.Skip("SoftHSM 2.5 predates CKA_ALLOWED_MECHANISMS, and a key that carries the list corrupts its heap.");
+        KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row);
+    }
 }

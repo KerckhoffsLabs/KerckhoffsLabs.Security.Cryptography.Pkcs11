@@ -606,12 +606,12 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
-### [BL-193] Report NSS and Craton HSM ignoring a key's own CKA_ALLOWED_MECHANISMS
+### [BL-193] Report NSS, Craton HSM and opencryptoki ignoring a key's own CKA_ALLOWED_MECHANISMS
 - **Area:** Security
 - **Severity:** Medium
 - **Effort:** S
 - **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssEnforcesTheKeysAllowedMechanisms`), `CratonHsmBackendFixture.cs` (`CratonHsmEnforcesTheKeysAllowedMechanisms`)
-- **Problem:** A key whose `CKA_ALLOWED_MECHANISMS` names another mechanism, or is empty, still does what the list leaves out: on NSS it encrypts, signs, derives, wraps and unwraps; on Craton HSM it encrypts, wraps and unwraps (the HMAC and derive rows skip there). Both read the list back as set, so a caller who restricts a key believes it is restricted. PKCS#11 v3.2 §4.8 Table 26. Found with `KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced`. opencryptoki is expected to behave as NSS (pkcs11-check 8df40df3) but is unverified locally. NSS also lets a C_CopyObject template change the list (§4.1.3 forbids it; `NssQuirkTests.AllowedMechanismsInACopy_QuirkStillPresent`).
+- **Problem:** A key whose `CKA_ALLOWED_MECHANISMS` names another mechanism, or is empty, still does what the list leaves out: on NSS it encrypts, signs, derives, wraps and unwraps; on Craton HSM it encrypts, wraps and unwraps (the HMAC and derive rows skip there). Both read the list back as set, so a caller who restricts a key believes it is restricted. PKCS#11 v3.2 §4.8 Table 26. Found with `KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced`. opencryptoki ignores an empty list in the encrypt, sign, wrap and unwrap roles, though it enforces one that names another mechanism (CI opencryptoki leg; `OpenCryptokiBackendFixture.OpenCryptokiEnforcesAnEmptyAllowedMechanisms`). NSS also lets a C_CopyObject template change the list (§4.1.3 forbids it; `NssQuirkTests.AllowedMechanismsInACopy_QuirkStillPresent`).
 - **Proposed action:** Report both upstream. After a bump with the fix, `NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent` or `CratonHsmQuirkTests.KeysAllowedMechanisms_QuirkStillPresent` fails; flip the flag and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
@@ -641,8 +641,18 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Severity:** Low
 - **Effort:** S
 - **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/*BackendFixture.cs` (`*NamesADestroyedKeysRole`, `DestroyedKeyAnswer`)
-- **Problem:** PKCS#11 v3.2 §5.1.6 reports a key handle by its role: `CKR_WRAPPING_KEY_HANDLE_INVALID` for C_WrapKey's wrapping key, `CKR_UNWRAPPING_KEY_HANDLE_INVALID` for C_UnwrapKey's, and `CKR_KEY_HANDLE_INVALID` for the wrapped key and the derive base. The answers are: Kryoptic and BouncyHsm `CKR_OBJECT_HANDLE_INVALID` in every role, ML-KEM included; CratonHsm the same for wrap and unwrap; wolfPKCS11 for the wrapped key, the derive base and ML-KEM; SoftHSM for the derive base; NSS `CKR_KEY_HANDLE_INVALID` for the wrapping and unwrapping keys. None makes an object, and the library raises `Pkcs11ObjectException` for all of these codes (fixed in this group), so callers are not affected. Found with `OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole`.
+- **Problem:** PKCS#11 v3.2 §5.1.6 reports a key handle by its role: `CKR_WRAPPING_KEY_HANDLE_INVALID` for C_WrapKey's wrapping key, `CKR_UNWRAPPING_KEY_HANDLE_INVALID` for C_UnwrapKey's, and `CKR_KEY_HANDLE_INVALID` for the wrapped key and the derive base. The answers are: Kryoptic and BouncyHsm `CKR_OBJECT_HANDLE_INVALID` in every role, ML-KEM included; CratonHsm the same for wrap and unwrap; wolfPKCS11 for the wrapped key, the derive base and ML-KEM; SoftHSM for the derive base; opencryptoki for ML-KEM; NSS `CKR_KEY_HANDLE_INVALID` for the wrapping and unwrapping keys. None makes an object, and the library raises `Pkcs11ObjectException` for all of these codes (fixed in this group), so callers are not affected. Found with `OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole`.
 - **Proposed action:** Report it upstream if a vendor engagement comes up; low priority. Each backend's `DestroyedKeyRole_QuirkStillPresent` fails once its module is fixed.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-204] Report opencryptoki keeping the last of two CKA_SENSITIVE values against CKA_UNWRAP_TEMPLATE
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/OpenCryptokiBackendFixture.cs` (`OpenCryptokiKeepsTheUnwrapTemplateAgainstADuplicate`)
+- **Problem:** A C_UnwrapKey template that gives `CKA_SENSITIVE` twice, the KEK's `CKA_UNWRAP_TEMPLATE` value (TRUE) first and FALSE after it, makes a key that is not sensitive: the template is checked against the first value and the last is stored, so the KEK's template does not protect what it unwraps. PKCS#11 v3.2 §4.10 (CKA_UNWRAP_TEMPLATE). Found on the CI opencryptoki leg with `KekTemplateEnforcementTestCases.Assert_Unwrap_DuplicatesAgainstTheTemplate_KeepTheProtection`; the other order is refused. Our builder never sends a duplicate, so the library's own callers are not exposed.
+- **Proposed action:** Report it upstream. After a `vendor/opencryptoki` bump with the fix, `OpenCryptokiQuirkTests.UnwrapDuplicate_QuirkStillPresent` fails; set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
