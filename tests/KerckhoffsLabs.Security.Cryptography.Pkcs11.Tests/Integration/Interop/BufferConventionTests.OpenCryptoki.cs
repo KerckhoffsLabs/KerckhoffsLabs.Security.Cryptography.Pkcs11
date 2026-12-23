@@ -61,4 +61,10 @@ public sealed class BufferConventionTests_OpenCryptoki(OpenCryptokiBackendFixtur
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.EmptyHmacStreamVerifyAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "opencryptoki answers C_VerifyFinal of an HMAC over no data with CKR_OPERATION_ACTIVE")]
     public void HmacVerify_EmptyStream_IsTheMacOfNothing() => BufferConventionTestCases.Assert_HmacVerify_EmptyStream_IsTheMacOfNothing(_backend);
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void GetSlotList_OneShort_WritesNothingPastIt() => BufferConventionTestCases.Assert_GetSlotList_OneShort_WritesNothingPastIt(_backend);
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void GetMechanismList_OneShort_WritesNothingPastIt() => BufferConventionTestCases.Assert_GetMechanismList_OneShort_WritesNothingPastIt(_backend);
 }

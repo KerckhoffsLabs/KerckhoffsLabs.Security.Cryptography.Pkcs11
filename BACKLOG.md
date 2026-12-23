@@ -696,6 +696,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
 
+### [BL-200] Lift the NSS one-short slot list and short MAC buffer gates once softoken checks the caller's length
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksTheSlotListLength`, `SlotListLengthAvailable`, `NssRefusesAMacIntoAShortBuffer`)
+- **Problem:** `C_GetSlotList` into a list one entry short of the slot count writes every slot past the caller's list and answers `CKR_OK`, as `C_GetMechanismList` does (`NssChecksTheMechanismListLength`); PKCS#11 v3.2 §5.5.2 has `CKR_BUFFER_TOO_SMALL`. The library sizes both lists from the count query, so it overruns only if the count grows in between, and it refuses the answer when it does. Separately, `C_Sign` and `C_SignFinal` of an HMAC or AES-CMAC into a buffer shorter than the MAC write what fits and answer `CKR_OK` (`sftk_SignCopy`), where §5.2 has `CKR_BUFFER_TOO_SMALL`. Not yet reported upstream.
+- **Proposed action:** Report both to NSS. After a `vendor/nss` bump with a fix, `NssQuirkTests.SlotListLength_QuirkStillPresent` or `ShortMacBuffer_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (guard bytes past the declared length)
+
+### [BL-201] Lift the Kryoptic CBC-PAD short-buffer length gate once C_Encrypt reports the ciphertext length
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticReportsTheCbcPadCiphertextLengthOnAShortBuffer`); `vendor/kryoptic/src/ossl/aes.rs` (`AesOperation::encrypt`)
+- **Problem:** A single-part `C_Encrypt(CKM_AES_CBC_PAD)` into a buffer too small answers `CKR_BUFFER_TOO_SMALL` with the length of the input's whole blocks (48 for 56 bytes), which `encrypt_update` computes, not the 64 the padded ciphertext needs, so a caller that allocates what it was told is refused again. The `NULL` length query reports 64, and the library sizes CBC-PAD output itself, so it is not affected. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/kryoptic` bump with the fix, `KryopticQuirkTests.CbcPadEncryptShortBufferLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (guard bytes past the declared length)
+
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design
 - **Severity:** Low

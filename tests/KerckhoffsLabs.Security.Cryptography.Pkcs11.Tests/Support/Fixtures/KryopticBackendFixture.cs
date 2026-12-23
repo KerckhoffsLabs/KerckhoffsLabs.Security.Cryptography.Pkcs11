@@ -356,6 +356,16 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the PIN retry flags case: see <see cref="KryopticRaisesThePinCountLowFlagOnAWrongPin"/>.</summary>
     public static bool PinCountFlagsAvailable => KryopticAvailable && KryopticRaisesThePinCountLowFlagOnAWrongPin;
 
+    /// <summary>
+    /// False while a single-part <c>C_Encrypt(CKM_AES_CBC_PAD)</c> into a buffer too small answers
+    /// <c>CKR_BUFFER_TOO_SMALL</c> with the length of the whole blocks of the input (48 for 56 bytes), not of the
+    /// padded ciphertext (64): <c>AesOperation::encrypt</c> in <c>src/ossl/aes.rs</c> runs <c>encrypt_update</c>, whose
+    /// <c>buf_too_small</c> reports the update's output only. A caller that allocates what it was told is refused
+    /// again. PKCS#11 v3.2 §5.2: the length needed to hold the output. The <c>NULL</c> length query reports 64.
+    /// Not yet reported upstream. KryopticQuirkTests.CbcPadEncryptShortBufferLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticReportsTheCbcPadCiphertextLengthOnAShortBuffer = false;
+
     public KryopticBackendFixture()
     {
         string? libPath = Settings.KryopticLibraryPath ?? BuiltLibraryPath();

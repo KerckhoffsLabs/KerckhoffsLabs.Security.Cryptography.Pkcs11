@@ -47,4 +47,13 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
             $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
             "KryopticBackendFixture.KryopticNamesADestroyedKeysRole to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void CbcPadEncryptShortBufferLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_SingleCall_BufferTooSmall_ReportsAUsableLength(_backend, "AES-CBC-PAD encrypt"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_BUFFER_TOO_SMALL reported 48 bytes for a 64-byte result", StringComparison.Ordinal),
+            $"Kryoptic no longer reports 48 bytes for a 64-byte CBC-PAD C_Encrypt into a 1-byte buffer ({failure?.Message ?? "the case passes"}): make " +
+            "KryopticBackendFixture.KryopticReportsTheCbcPadCiphertextLengthOnAShortBuffer true and delete this test.");
+    }
 }

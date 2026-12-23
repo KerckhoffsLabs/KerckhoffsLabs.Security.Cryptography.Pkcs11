@@ -20,6 +20,8 @@ public sealed class OperationContractTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS softoken refuses an Ed25519 C_Sign into any buffer but 64 bytes with CKR_ARGUMENTS_BAD (https://bugzilla.mozilla.org/show_bug.cgi?id=2075850).");
         if (operation == "Ed448")
             Assert.Skip("NSS softoken has no Ed448.");
+        if (operation is "HMAC-SHA256" or "AES-CMAC" && !NssBackendFixture.NssRefusesAMacIntoAShortBuffer)
+            Assert.Skip("NSS truncates a MAC into a buffer too small and returns CKR_OK");
         if (operation == "SHA-256 digest" && !NssBackendFixture.NssRefusesASinglePartDigestIntoAShortBuffer)
             Assert.Skip("NSS truncates a C_Digest into a buffer too small and returns CKR_OK");
         if (operation == "AES-CBC-PAD decrypt update" && !NssBackendFixture.NssKeepsADecryptUpdateOnAShortBuffer)

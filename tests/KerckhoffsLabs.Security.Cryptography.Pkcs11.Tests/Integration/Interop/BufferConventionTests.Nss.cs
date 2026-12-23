@@ -17,6 +17,8 @@ public sealed class BufferConventionTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS softoken runs classic AES-GCM single-part only, so it has no multi-part final.");
         if (operation == "SHA-256 digest")
             Assert.Skip("NSS softoken truncates a C_DigestFinal into a buffer too small and returns CKR_OK.");
+        if (operation is "HMAC-SHA256 sign" or "AES-CMAC sign" && !NssBackendFixture.NssRefusesAMacIntoAShortBuffer)
+            Assert.Skip("NSS truncates a MAC into a buffer too small and returns CKR_OK");
         BufferConventionTestCases.Assert_MultipartFinal_BufferTooSmall_KeepsTheOperation(_backend, operation);
     }
 
@@ -80,4 +82,10 @@ public sealed class BufferConventionTests_Nss(NssBackendFixture backend)
     [Theory(SkipUnless = nameof(NssBackendFixture.PartialCbcBlockAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS refuses a CBC update that is not whole blocks with CKR_DATA_LEN_RANGE")]
     [MemberData(nameof(BufferConventionTestCases.StreamPieceLengths), MemberType = typeof(BufferConventionTestCases))]
     public void StreamCbc_AnyPieceLength_MatchesBcl(int bufferLength) => BufferConventionTestCases.Assert_StreamCbc_AnyPieceLength_MatchesBcl(_backend, bufferLength);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.SlotListLengthAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS writes the whole slot list past a list too short for it")]
+    public void GetSlotList_OneShort_WritesNothingPastIt() => BufferConventionTestCases.Assert_GetSlotList_OneShort_WritesNothingPastIt(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.MechanismListLengthAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS writes the whole mechanism list past a list too short for it")]
+    public void GetMechanismList_OneShort_WritesNothingPastIt() => BufferConventionTestCases.Assert_GetMechanismList_OneShort_WritesNothingPastIt(_backend);
 }

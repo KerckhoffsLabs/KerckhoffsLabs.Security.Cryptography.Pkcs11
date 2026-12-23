@@ -327,4 +327,24 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"NSS no longer lets a copy change CKA_ALLOWED_MECHANISMS ({change}: {failure?.Message ?? "the case passes"}): lift that " +
             "row's gate in ObjectConformanceTests_Nss.CopyObject_CannotMakeThatChange and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void SlotListLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BufferConventionTestCases.Assert_GetSlotList_OneShort_WritesNothingPastIt(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("(it returned CKR_OK) wrote past the declared count", StringComparison.Ordinal),
+            $"NSS no longer writes its whole slot list past a list one short ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssChecksTheSlotListLength true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("HMAC-SHA256")]
+    [InlineData("AES-CMAC")]
+    public void ShortMacBuffer_QuirkStillPresent(string operation)
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_SingleCall_BufferTooSmall_ReportsAUsableLength(_backend, operation));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("result returned CKR_OK", StringComparison.Ordinal),
+            $"NSS no longer truncates a {operation} C_Sign into a 1-byte buffer ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssRefusesAMacIntoAShortBuffer true and delete this test.");
+    }
 }
