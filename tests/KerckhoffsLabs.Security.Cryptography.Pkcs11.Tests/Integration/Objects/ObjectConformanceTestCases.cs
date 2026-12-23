@@ -1204,12 +1204,21 @@ internal static class ObjectConformanceTestCases
         backend.RequireMechanism(CKM.CKM_ECDSA);
         using var ecdsa = ECDsa.Create(curve == "P-256" ? ECCurve.NamedCurves.nistP256 : ECCurve.NamedCurves.nistP521);
         ECParameters q = ecdsa.ExportParameters(includePrivateParameters: false);
-        ECParameters explicitCurve = ecdsa.ExportExplicitParameters(includePrivateParameters: false);
         byte[] digest = SHA256.HashData("EC public-key import"u8);
         byte[] signature = ecdsa.SignHash(digest, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        (string order, string generatorX) = curve == "P-256" ? (P256Order, P256GeneratorX) : (P521Order, P521GeneratorX);
         return new ValidEcKey(CKK.CKK_EC, TestKeys.EcParams(curve), [0x04, .. q.Q.X!, .. q.Q.Y!], new Mechanism(CKM.CKM_ECDSA),
-            digest, signature, new BigInteger(explicitCurve.Curve.Order, isUnsigned: true, isBigEndian: true), explicitCurve.Curve.G.X);
+            digest, signature, new BigInteger(Convert.FromHexString(order), isUnsigned: true, isBigEndian: true), Convert.FromHexString(generatorX));
     }
+
+    // n and G's x from SEC 2 v2 §2.4.2 and §2.6.1 (FIPS 186-5 / SP 800-186). Constants, not ExportExplicitParameters:
+    // macOS's BCL exports named curves only (PlatformNotSupportedException).
+    private const string P256Order = "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551";
+    private const string P256GeneratorX = "6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296";
+    private const string P521Order =
+        "01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409";
+    private const string P521GeneratorX =
+        "00C6858E06B70404E9CD9E3ECB662395B4429C648139053FB521F828AF606B4D3DBAA14B5E77EFE75928FE1DC127A2FFA8DE3348B3C1856A429BF97E7E31C2E5BD66";
 
     // Ed25519 signs; an X25519 public key has no use but derivation by its private key, so it only imports.
     private static ValidEcKey GenerateCurve25519Key(IPkcs11Backend backend, Pkcs11SessionCore session, bool edwards)
