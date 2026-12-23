@@ -53,6 +53,15 @@ public sealed class AlgorithmConformanceTests_BouncyHsm(BouncyHsmBackendFixture 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData() => AlgorithmConformanceTestCases.Assert_Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData(_backend);
 
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(AlgorithmConformanceTestCases.X963Kdfs), MemberType = typeof(AlgorithmConformanceTestCases))]
+    public void Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(CKD kdf)
+    {
+        if (kdf is CKD.CKD_SHA384_KDF or CKD.CKD_SHA512_KDF or CKD.CKD_SHA3_384_KDF or CKD.CKD_SHA3_512_KDF && !BouncyHsmBackendFixture.BouncyHsmFeedsZToTheKdfUnpadded)
+            Assert.Skip("BouncyHsm pads Z with zeros to the length of a KDF hash longer than it");
+        AlgorithmConformanceTestCases.Assert_Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(_backend, kdf);
+    }
+
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void EcdhCofactor_OnP256_AgreesThePlainSecret() => AlgorithmConformanceTestCases.Assert_EcdhCofactor_OnP256_AgreesThePlainSecret(_backend);
 

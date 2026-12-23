@@ -28,13 +28,13 @@ public sealed class AlgorithmConformanceTests_FreeHsm(FreeHsmBackendFixture back
     [MemberData(nameof(AlgorithmConformanceTestCases.RsaPkcs1BadBlocks), MemberType = typeof(AlgorithmConformanceTestCases))]
     public void RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(string fault) => AlgorithmConformanceTestCases.Assert_RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(_backend, fault);
 
-    // FreeHSM's C_SignInit refuses any CK_EDDSA_PARAMS that selects a context or pre-hash variant.
+    // FreeHSM takes CK_EDDSA_PARAMS with a context or phFlag from 2.11.0; before, its C_SignInit refused them with
+    // CKR_MECHANISM_PARAM_INVALID. Ed25519ctx stays refused in strict mode and by a signed module on the FIPS
+    // provider; the fixture runs neither.
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(AlgorithmConformanceTestCases.EdDsaVariants), MemberType = typeof(AlgorithmConformanceTestCases))]
     public void EdDsa_Rfc8032Variant_SignsTheKnownAnswer(string variant) =>
-        AlgorithmConformanceTestCases.Assert_EdDsa_Rfc8032Variant_SignsTheKnownAnswer(_backend, variant, notTakenBecause: variant is "Ed25519ctx" or "Ed25519ph" or "Ed448ctx" or "Ed448ph"
-            ? "FreeHSM signs pure EdDSA only: CK_EDDSA_PARAMS with a context or phFlag is CKR_MECHANISM_PARAM_INVALID."
-            : null);
+        AlgorithmConformanceTestCases.Assert_EdDsa_Rfc8032Variant_SignsTheKnownAnswer(_backend, variant);
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void Ed25519_MixedOrderPublicKey_SignatureDoesNotVerify() => AlgorithmConformanceTestCases.Assert_Ed25519_MixedOrderPublicKey_SignatureDoesNotVerify(_backend);
@@ -54,10 +54,14 @@ public sealed class AlgorithmConformanceTests_FreeHsm(FreeHsmBackendFixture back
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void DigestKey_IsTheDigestOfTheKeysValue() => AlgorithmConformanceTestCases.Assert_DigestKey_IsTheDigestOfTheKeysValue(_backend);
 
-    // FreeHSM does not offer the X9.63 KDFs, and refuses CKD_SHA256_KDF with CKR_MECHANISM_PARAM_INVALID from 2.8.0
+    // FreeHSM takes the X9.63 KDFs from 2.11.0; it refused CKD_SHA256_KDF with CKR_MECHANISM_PARAM_INVALID from 2.8.0
     // (CKR_ARGUMENTS_BAD before, afchine1337/freehsm#37 E2).
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
-    public void Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData() => AlgorithmConformanceTestCases.Assert_Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData(_backend, refused: CKR.CKR_MECHANISM_PARAM_INVALID);
+    public void Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData() => AlgorithmConformanceTestCases.Assert_Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData(_backend);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(AlgorithmConformanceTestCases.X963Kdfs), MemberType = typeof(AlgorithmConformanceTestCases))]
+    public void Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(CKD kdf) => AlgorithmConformanceTestCases.Assert_Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(_backend, kdf);
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void EcdhCofactor_OnP256_AgreesThePlainSecret() => AlgorithmConformanceTestCases.Assert_EcdhCofactor_OnP256_AgreesThePlainSecret(_backend);

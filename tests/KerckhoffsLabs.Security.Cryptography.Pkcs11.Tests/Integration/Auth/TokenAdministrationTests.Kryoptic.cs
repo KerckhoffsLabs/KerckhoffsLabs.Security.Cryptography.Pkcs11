@@ -29,4 +29,8 @@ public sealed class TokenAdministrationTests_Kryoptic(KryopticBackendFixture bac
 
     [Fact(SkipUnless = nameof(KryopticBackendFixture.PinLengthRangeAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic sets a PIN shorter than its own minimum")]
     public void FirstInitToken_TakesAnSoPinOfTheMinimumLength() => TokenAdministrationTestCases.Assert_FirstInitToken_TakesAnSoPinOfTheMinimumLength(_backend, _backend.FreshSlotId);
+
+    // Kryoptic locks a PIN after ten wrong ones (MAX_LOGIN_ATTEMPTS).
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.PinCountFlagsAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic sets CKF_*_PIN_COUNT_LOW only with two or three tries left")]
+    public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 10);
 }

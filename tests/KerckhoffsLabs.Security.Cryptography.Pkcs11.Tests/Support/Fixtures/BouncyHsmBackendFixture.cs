@@ -463,6 +463,29 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the short encrypt-data case: see <see cref="BouncyHsmRefusesShortEncryptDataAsDataLenRange"/>.</summary>
     public static bool ShortEncryptDataRefusalAvailable => BouncyHsmAvailable && BouncyHsmRefusesShortEncryptDataAsDataLenRange;
 
+    /// <summary>
+    /// False while a wrong PIN raises no <c>CKF_*_PIN_COUNT_LOW</c>: BouncyHsm keeps no count of wrong PINs, and
+    /// <c>GetTokenInfoHandler</c> sets only the <c>CKF_*_PIN_LOCKED</c> flags, from a lock its administration sets; no
+    /// number of wrong PINs locks one. A token need not lock a PIN, but PKCS#11 v3.2 CK_TOKEN_INFO sets
+    /// <c>CKF_USER_PIN_COUNT_LOW</c> (and <c>CKF_SO_PIN_COUNT_LOW</c>) once a wrong PIN has been entered since the last
+    /// successful login. BouncyHsmQuirkTests.PinCountLow_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmRaisesThePinCountLowFlag = false;
+
+    /// <summary>Gate for the PIN retry flags case: see <see cref="BouncyHsmRaisesThePinCountLowFlag"/>.</summary>
+    public static bool PinCountLowAvailable => BouncyHsmAvailable && BouncyHsmRaisesThePinCountLowFlag;
+
+    /// <summary>
+    /// False while ECDH with an X9.63 KDF whose hash is longer than the shared secret Z (SHA-384, SHA-512, SHA3-384 or
+    /// SHA3-512 over a P-256 Z) hashes Z left-padded with zero bytes to the hash's length:
+    /// <c>AgreementWithKdf1Agreement.CalculateAgreement</c> (<c>BouncyHsm.Core/Services/Bc</c>) pads it so, then runs
+    /// BouncyCastle's KDF2 over it. Z is the x-coordinate of the shared point in the field's length, 32 bytes for P-256
+    /// (ANSI X9.63, SEC 1 §3.6.1; PKCS#11 v3.2 §6.3.16), so the derived key matches no other module's. The KDFs whose
+    /// hash is no longer than Z give the right key. BouncyHsmQuirkTests.X963KdfOverAPaddedZ_QuirkStillPresent fails once
+    /// it is fixed.
+    /// </summary>
+    public const bool BouncyHsmFeedsZToTheKdfUnpadded = false;
+
     public BouncyHsmBackendFixture()
     {
         if (!BouncyHsmAvailable) return;

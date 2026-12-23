@@ -28,4 +28,8 @@ public sealed class TokenAdministrationTests_BouncyHsm(BouncyHsmBackendFixture b
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void InitToken_WithAWrongSoPin_KeepsTheToken() => TokenAdministrationTestCases.Assert_InitToken_WithAWrongSoPin_KeepsTheToken(_backend);
+
+    // BouncyHsm locks no PIN, however many wrong ones it is given.
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.PinCountLowAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm raises no CKF_*_PIN_COUNT_LOW after a wrong PIN")]
+    public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: null);
 }

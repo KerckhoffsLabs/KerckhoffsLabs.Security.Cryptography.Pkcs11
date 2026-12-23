@@ -676,4 +676,26 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"C_DeriveKey({mechanism}) of data shorter than the key no longer answers CKR_TEMPLATE_INCONSISTENT ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmRefusesShortEncryptDataAsDataLenRange to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void PinCountLow_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: null));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKF_SO_PIN_COUNT_LOW is not set after a wrong SO PIN", StringComparison.Ordinal),
+            $"A wrong SO PIN now raises CKF_SO_PIN_COUNT_LOW ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmRaisesThePinCountLowFlag to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData(CKD.CKD_SHA384_KDF)]
+    [InlineData(CKD.CKD_SHA512_KDF)]
+    [InlineData(CKD.CKD_SHA3_384_KDF)]
+    [InlineData(CKD.CKD_SHA3_512_KDF)]
+    public void X963KdfOverAPaddedZ_QuirkStillPresent(CKD kdf)
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(_backend, kdf));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("Collections differ", StringComparison.Ordinal),
+            $"ECDH with {kdf} now derives X9.63's key over the 32-byte Z ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmFeedsZToTheKdfUnpadded to true and delete this test.");
+    }
 }

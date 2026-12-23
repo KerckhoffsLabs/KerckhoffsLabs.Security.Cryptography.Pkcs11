@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -1023,8 +1024,8 @@ internal static class AlgorithmConformanceTestCases
 
     // With CKD_SHA256_KDF, ECDH's output is the ANSI X9.63 KDF over Z and the shared data
     // (SHA-256(Z || 00000001 || sharedData) for 32 bytes), with and without shared data. counterStartsAtZero
-    // records a module whose KDF counts from 0, and refused one that does not take the KDF, with its code.
-    internal static void Assert_Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData(IPkcs11Backend backend, bool counterStartsAtZero = false, CKR? refused = null)
+    // records a module whose KDF counts from 0.
+    internal static void Assert_Ecdh_Sha256Kdf_IsX963OverZAndTheSharedData(IPkcs11Backend backend, bool counterStartsAtZero = false)
     {
         backend.RequireMechanisms(CKM.CKM_ECDH1_DERIVE, CKM.CKM_SHA256_HMAC);
         WithSession(backend, session =>
@@ -1035,14 +1036,70 @@ internal static class AlgorithmConformanceTestCases
                 foreach (byte[] shared in new[] { Array.Empty<byte>(), "kl-ecdh-shared-info"u8.ToArray() })
                 {
                     var ecdh = new Mechanism(CKM.CKM_ECDH1_DERIVE, new CkmEcdh1DeriveParams(CKD.CKD_SHA256_KDF, EcdhPeer, shared));
-                    if (refused is CKR refusal)
-                    {
-                        Assert.Equal(refusal, Assert.ThrowsAny<Pkcs11Exception>(() => HmacOfDerived(session, ecdh, priv, 32)).ReturnValue);
-                        continue;
-                    }
                     byte[] expected = SHA256.HashData([.. EcdhZ, 0, 0, 0, counterStartsAtZero ? (byte)0 : (byte)1, .. shared]);
                     Assert.Equal(HMACSHA256.HashData(expected, Message), OrSkip(() => HmacOfDerived(session, ecdh, priv, 32), "CKD_SHA256_KDF"));
                 }
+            }
+            finally { session.DestroyObject(priv); }
+        });
+    }
+
+    // The X9.63 KDFs .NET can check: SHA-224 and SHA3-224 have no .NET hash, so they are left out.
+    public static TheoryData<CKD> X963Kdfs =>
+    [
+        CKD.CKD_SHA1_KDF, CKD.CKD_SHA256_KDF, CKD.CKD_SHA384_KDF, CKD.CKD_SHA512_KDF,
+        CKD.CKD_SHA3_256_KDF, CKD.CKD_SHA3_384_KDF, CKD.CKD_SHA3_512_KDF,
+    ];
+
+    // With an X9.63 KDF (PKCS#11 v3.2 §6.3.16, CKD_SHA*_KDF), ECDH's output is ANSI X9.63's KDF over Z and the shared
+    // data, as long as the template asks: Hash(Z || counter || sharedData) for counter 1, 2, ..., concatenated and cut
+    // to CKA_VALUE_LEN. 80 bytes take two blocks of SHA-512 and four of SHA-1, so a module that stops after the first
+    // block, or counts from 0, gives another key. A KDF the module does not take skips. The library's default policy
+    // refuses CKD_SHA1_KDF before the module sees it, so that row asks under an AllowInsecure lease.
+    internal static void Assert_Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(IPkcs11Backend backend, CKD kdf)
+    {
+        backend.RequireMechanisms(CKM.CKM_ECDH1_DERIVE, CKM.CKM_SHA256_HMAC);
+        (HashAlgorithmName hash, bool available) = kdf switch
+        {
+            CKD.CKD_SHA1_KDF => (HashAlgorithmName.SHA1, true),
+            CKD.CKD_SHA256_KDF => (HashAlgorithmName.SHA256, true),
+            CKD.CKD_SHA384_KDF => (HashAlgorithmName.SHA384, true),
+            CKD.CKD_SHA512_KDF => (HashAlgorithmName.SHA512, true),
+            CKD.CKD_SHA3_256_KDF => (HashAlgorithmName.SHA3_256, SHA3_256.IsSupported),
+            CKD.CKD_SHA3_384_KDF => (HashAlgorithmName.SHA3_384, SHA3_384.IsSupported),
+            CKD.CKD_SHA3_512_KDF => (HashAlgorithmName.SHA3_512, SHA3_512.IsSupported),
+            _ => throw new ArgumentOutOfRangeException(nameof(kdf), kdf, null),
+        };
+        if (!available)
+            Assert.Skip($"This platform's .NET has no {hash.Name} to check {kdf} against.");
+        const int Length = 80;
+        byte[] shared = "kl-ecdh-shared-info"u8.ToArray();
+        byte[] expected = new byte[Length];
+        using (IncrementalHash h = IncrementalHash.CreateHash(hash))
+        {
+            byte[] counter = new byte[4];
+            for (int written = 0, i = 1; written < Length; i++)
+            {
+                BinaryPrimitives.WriteInt32BigEndian(counter, i);
+                h.AppendData(EcdhZ);
+                h.AppendData(counter);
+                h.AppendData(shared);
+                byte[] block = h.GetHashAndReset();
+                int take = Math.Min(block.Length, Length - written);
+                block.AsSpan(0, take).CopyTo(expected.AsSpan(written));
+                written += take;
+            }
+        }
+        WithSession(backend, session =>
+        {
+            ObjectHandle priv = TestKeys.ImportEcP256PrivateKey(session, EcdhScalar);
+            try
+            {
+                var ecdh = new Mechanism(CKM.CKM_ECDH1_DERIVE, new CkmEcdh1DeriveParams(kdf, EcdhPeer, shared));
+                if (kdf == CKD.CKD_SHA1_KDF)
+                    Assert.Throws<CryptoPolicyViolationException>(() => HmacOfDerived(session, ecdh, priv, Length));
+                using IDisposable? insecure = kdf == CKD.CKD_SHA1_KDF ? session.UsePolicy(CryptoPolicy.AllowInsecure) : null;
+                Assert.Equal(HMACSHA256.HashData(expected, Message), OrSkip(() => HmacOfDerived(session, ecdh, priv, Length), kdf.ToString()));
             }
             finally { session.DestroyObject(priv); }
         });
