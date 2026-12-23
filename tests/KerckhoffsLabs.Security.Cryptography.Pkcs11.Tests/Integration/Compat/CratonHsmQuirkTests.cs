@@ -165,4 +165,16 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"Craton HSM now holds a key to its CKA_ALLOWED_MECHANISMS ({row}: {failure?.Message ?? "the case passes"}): make " +
             "CratonHsmBackendFixture.CratonHsmEnforcesTheKeysAllowedMechanisms true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("C_WrapKey wrapping key")]
+    [InlineData("C_WrapKey wrapped key")]
+    [InlineData("C_UnwrapKey unwrapping key")]
+    public void DestroyedKeyRole_QuirkStillPresent(string role)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, role));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
+            $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmNamesADestroyedKeysRole to true and delete this test.");
+    }
 }

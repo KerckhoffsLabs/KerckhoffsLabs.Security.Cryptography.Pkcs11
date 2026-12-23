@@ -337,6 +337,26 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool WolfPkcs11KeepsWrapWithTrustedSet = false;
 
+    /// <summary>
+    /// False while a destroyed key's handle answers <c>CKR_OBJECT_HANDLE_INVALID</c> as the key C_WrapKey wraps,
+    /// C_DeriveKey's base key and the key of C_EncapsulateKey or C_DecapsulateKey; the wrapping and unwrapping keys get
+    /// their own codes. PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet reported upstream.
+    /// WolfPkcs11QuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11NamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="WolfPkcs11NamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => WolfPkcs11NamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapped key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DeriveKey base key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_EncapsulateKey public key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DecapsulateKey private key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
+
     /// <summary>Gate for the saved digest state case: see <see cref="WolfPkcs11SavesADigestStateIntoAnyBuffer"/>.</summary>
     public static bool UnalignedDigestStateAvailable => WolfPkcs11Available && WolfPkcs11SavesADigestStateIntoAnyBuffer;
 

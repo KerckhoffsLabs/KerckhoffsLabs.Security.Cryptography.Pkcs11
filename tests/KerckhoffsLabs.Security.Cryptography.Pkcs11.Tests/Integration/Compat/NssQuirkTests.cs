@@ -3,6 +3,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
@@ -303,5 +304,16 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("gave the wrapped key", StringComparison.Ordinal),
             $"NSS no longer wraps a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK ({failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssHoldsAWrapWithTrustedKeyToATrustedKek true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("C_WrapKey wrapping key")]
+    [InlineData("C_UnwrapKey unwrapping key")]
+    public void DestroyedKeyRole_QuirkStillPresent(string role)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, role));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
+            $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssNamesADestroyedKeysRole to true and delete this test.");
     }
 }

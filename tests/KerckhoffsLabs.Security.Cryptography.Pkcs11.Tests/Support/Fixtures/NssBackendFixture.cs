@@ -652,6 +652,23 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool NssHoldsAWrapWithTrustedKeyToATrustedKek = false;
 
+    /// <summary>
+    /// False while a destroyed key's handle as C_WrapKey's wrapping key or C_UnwrapKey's unwrapping key answers
+    /// <c>CKR_KEY_HANDLE_INVALID</c>. PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet reported upstream.
+    /// NssQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="NssNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => NssNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapping key" => CKR.CKR_KEY_HANDLE_INVALID,
+        "C_UnwrapKey unwrapping key" => CKR.CKR_KEY_HANDLE_INVALID,
+        _ => null,
+    };
+
     public NssBackendFixture()
     {
         string? libPath = Settings.NssLibraryPath ?? BuiltLibraryPath();

@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
@@ -30,5 +31,20 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made a key", StringComparison.Ordinal),
             $"Kryoptic no longer concatenates a second key whose CKA_DERIVE is FALSE ({failure?.Message ?? "the case passes"}): make " +
             "KryopticBackendFixture.KryopticChecksTheSecondKeysDerive true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [InlineData("C_WrapKey wrapping key")]
+    [InlineData("C_WrapKey wrapped key")]
+    [InlineData("C_UnwrapKey unwrapping key")]
+    [InlineData("C_DeriveKey base key")]
+    [InlineData("C_EncapsulateKey public key")]
+    [InlineData("C_DecapsulateKey private key")]
+    public void DestroyedKeyRole_QuirkStillPresent(string role)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, role));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
+            $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
+            "KryopticBackendFixture.KryopticNamesADestroyedKeysRole to true and delete this test.");
     }
 }

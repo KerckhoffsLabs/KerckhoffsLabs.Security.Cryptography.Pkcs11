@@ -78,4 +78,8 @@ public sealed class OperationStateTests_SoftHsm(SoftHsmBackendFixture backend)
             Assert.Skip("SoftHSM 2.5 refuses this short ciphertext with CKR_GENERAL_ERROR.");
         OperationStateTestCases.Assert_ShortCiphertext_Decrypt_IsRefused(_backend, ciphertext);
     }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(OperationStateTestCases.RolesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
+    public void DestroyedKeyInARole_IsReportedByItsRole(string row) => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, row, SoftHsmBackendFixture.DestroyedKeyAnswer(row));
 }

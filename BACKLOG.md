@@ -636,6 +636,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
+### [BL-196] Report modules that answer a destroyed key's handle with CKR_OBJECT_HANDLE_INVALID instead of its role's code
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/*BackendFixture.cs` (`*NamesADestroyedKeysRole`, `DestroyedKeyAnswer`)
+- **Problem:** PKCS#11 v3.2 §5.1.6 reports a key handle by its role: `CKR_WRAPPING_KEY_HANDLE_INVALID` for C_WrapKey's wrapping key, `CKR_UNWRAPPING_KEY_HANDLE_INVALID` for C_UnwrapKey's, and `CKR_KEY_HANDLE_INVALID` for the wrapped key and the derive base. The answers are: Kryoptic and BouncyHsm `CKR_OBJECT_HANDLE_INVALID` in every role, ML-KEM included; CratonHsm the same for wrap and unwrap; wolfPKCS11 for the wrapped key, the derive base and ML-KEM; SoftHSM for the derive base; NSS `CKR_KEY_HANDLE_INVALID` for the wrapping and unwrapping keys. None makes an object, and the library raises `Pkcs11ObjectException` for all of these codes (fixed in this group), so callers are not affected. Found with `OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole`.
+- **Proposed action:** Report it upstream if a vendor engagement comes up; low priority. Each backend's `DestroyedKeyRole_QuirkStillPresent` fails once its module is fixed.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low

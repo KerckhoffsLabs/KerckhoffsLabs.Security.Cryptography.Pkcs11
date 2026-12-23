@@ -260,6 +260,21 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool SoftHsmRefusesAnRsaKeyGenAttributeAsInvalid = false;
 
+    /// <summary>
+    /// False while a destroyed key's handle as C_DeriveKey's base key (CKM_CONCATENATE_BASE_AND_DATA) answers
+    /// <c>CKR_OBJECT_HANDLE_INVALID</c>. PKCS#11 v3.2 §5.1.6 gives <c>CKR_KEY_HANDLE_INVALID</c>; C_WrapKey's and
+    /// C_UnwrapKey's roles get their own codes. Nothing is made either way, and the library raises
+    /// <c>Pkcs11ObjectException</c> for both. SoftHsmQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="SoftHsmNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => SoftHsmNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_DeriveKey base key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
+
     /// <summary>Gate for the Ed25519ctx and Ed25519ph cases, which do not run on the SoftHSM 2.5 leg (it has no
     /// <c>CKM_EDDSA</c>). Until upstream #892, <c>CKM_EDDSA</c> ignored its <c>CK_EDDSA_PARAMS</c> and signed every
     /// variant as plain Ed25519 or Ed448 (SoftHSM issue #619).</summary>

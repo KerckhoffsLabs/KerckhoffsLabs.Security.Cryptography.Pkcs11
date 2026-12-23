@@ -331,6 +331,24 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool CratonHsmEnforcesTheKeysAllowedMechanisms = false;
 
+    /// <summary>
+    /// False while a destroyed key's handle answers <c>CKR_OBJECT_HANDLE_INVALID</c> as C_WrapKey's wrapping key, the
+    /// key it wraps and C_UnwrapKey's unwrapping key (C_DeriveKey and ML-KEM are not offered). PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet
+    /// reported upstream. CratonHsmQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="CratonHsmNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => CratonHsmNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapping key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_WrapKey wrapped key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_UnwrapKey unwrapping key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="CratonHsmReportsThePinCountFlags"/>.</summary>
     public static bool PinCountFlagsAvailable => CratonHsmAvailable && CratonHsmReportsThePinCountFlags;
 
