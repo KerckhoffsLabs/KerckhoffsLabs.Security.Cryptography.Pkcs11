@@ -130,9 +130,9 @@ public sealed class Pkcs11SessionCoreObjectsTests
     }
 
     [Fact]
-    public void FindAllObjects_PaginatesUntilShortPage_AndFinalizes()
+    public void FindAllObjects_PaginatesUntilAnEmptyPage_AndFinalizes()
     {
-        // First page fills the 256-handle buffer (loop continues); second page is short (loop stops).
+        // A full page, a short page and an empty one: only the empty page ends the search.
         using var fake = new FindFake();
         fake.Pages.Enqueue(256);
         fake.Pages.Enqueue(3);
@@ -141,10 +141,84 @@ public sealed class Pkcs11SessionCoreObjectsTests
         List<ObjectHandle> found = s.FindAllObjects([]);
 
         Assert.Equal(259, found.Count);
-        Assert.Equal(2, fake.FindCalls);     // one full page + one short page
+        Assert.Equal(3, fake.FindCalls);     // full page, short page, empty page
         Assert.Equal(1, fake.FinalCalls);    // finalized exactly once
         Assert.Equal(1000UL, found[0].ObjectId);
         Assert.Equal(2002UL, found[^1].ObjectId); // 2nd call -> 2000 + index 2
+    }
+
+    [Fact]
+    public void FindAllObjects_KeepsSearching_AfterAShortPage()
+    {
+        // PKCS#11 signals the end of a search only by a count of 0, so a module that hands out
+        // fewer handles than asked for must still be asked again: stopping at the short page
+        // would drop every object after it.
+        using var fake = new FindFake();
+        fake.Pages.Enqueue(1);
+        fake.Pages.Enqueue(1);
+        fake.Pages.Enqueue(1);
+        using var s = fake.CreateSession(SessionId);
+
+        List<ObjectHandle> found = s.FindAllObjects([]);
+
+        Assert.Equal([1000UL, 2000UL, 3000UL], found.Select(h => h.ObjectId));
+        Assert.Equal(4, fake.FindCalls);
+        Assert.Equal(1, fake.FinalCalls);
+    }
+
+    [Fact]
+    public void FindAllObjects_NoMatch_StopsAtTheFirstEmptyPage()
+    {
+        using var fake = new FindFake();
+        using var s = fake.CreateSession(SessionId);
+
+        Assert.Empty(s.FindAllObjects([]));
+        Assert.Equal(1, fake.FindCalls);
+        Assert.Equal(1, fake.FinalCalls);
+    }
+
+    // pkcs11-mock answers every C_FindObjects of a search with the same canned handles and never 0.
+    private sealed class RepeatingFindFake : SessionTestModule
+    {
+        public ulong[] Page = [];
+        public int FindCalls { get; private set; }
+        public int FinalCalls { get; private set; }
+
+        protected override CKR C_FindObjectsInit(NativeCULong session, CK_ATTRIBUTE[] template) => CKR.CKR_OK;
+        protected override CKR C_FindObjectsFinal(NativeCULong session) { FinalCalls++; return CKR.CKR_OK; }
+
+        protected override CKR C_FindObjects(NativeCULong session, Span<NativeCULong> objects, ref NativeCULong objectCount)
+        {
+            FindCalls++;
+            for (int i = 0; i < Page.Length; i++)
+                objects[i] = (NativeCULong)Page[i];
+            objectCount = (NativeCULong)Page.Length;
+            return CKR.CKR_OK;
+        }
+    }
+
+    [Fact]
+    public void FindAllObjects_ModuleRepeatingItsMatches_StopsAtTheFirstPageWithNothingNew()
+    {
+        using var fake = new RepeatingFindFake { Page = [7, 8] };
+        using var s = fake.CreateSession(SessionId);
+
+        List<ObjectHandle> found = s.FindAllObjects([]);
+
+        Assert.Equal([7UL, 8UL], found.Select(h => h.ObjectId));
+        Assert.Equal(2, fake.FindCalls);
+        Assert.Equal(1, fake.FinalCalls);
+    }
+
+    [Fact]
+    public void FindAllObjects_KeepsAPageAsTheModuleGaveIt()
+    {
+        // pkcs11-mock's data-object search returns one handle twice in a page: the page is kept whole, as before.
+        using var fake = new RepeatingFindFake { Page = [5, 5] };
+        using var s = fake.CreateSession(SessionId);
+
+        Assert.Equal([5UL, 5UL], s.FindAllObjects([]).Select(h => h.ObjectId));
+        Assert.Equal(2, fake.FindCalls);
     }
 
     [Fact]

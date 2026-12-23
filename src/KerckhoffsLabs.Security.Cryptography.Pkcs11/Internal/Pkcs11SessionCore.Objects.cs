@@ -660,18 +660,30 @@ internal sealed partial class Pkcs11SessionCore
 
         try
         {
+            // Only a count of 0 ends the search (PKCS#11 v3.2 §5.7.8): a module may return fewer
+            // handles than asked for and still have more, so a short page is not the last one.
+            // A page that brings no handle the search has not already returned ends it too: a
+            // conforming module never returns a handle twice, and a module that repeats its matches
+            // instead of answering 0 (pkcs11-mock does) would otherwise be asked forever.
             Span<NativeCULong> objects = stackalloc NativeCULong[256];
-            int found;
+            HashSet<ulong> seen = [];
+            bool progressed;
             do
             {
                 rv = _pkcs11Library.C_FindObjects(_sessionId, objects, out NativeCULong objectCount);
                 ThrowIfError(rv, OpFindObjects);
 
-                found = ReportedLength.Written(objectCount, objects.Length, OpFindObjects);
+                int found = ReportedLength.Written(objectCount, objects.Length, OpFindObjects);
+                progressed = false;
                 for (int i = 0; i < found; i++)
-                    foundObjects.Add(new ObjectHandle((ulong)objects[i]));
+                    progressed |= seen.Add((ulong)objects[i]);
+                if (progressed)
+                {
+                    for (int i = 0; i < found; i++)
+                        foundObjects.Add(new ObjectHandle((ulong)objects[i]));
+                }
             }
-            while (found == objects.Length);
+            while (progressed);
         }
         finally
         {
