@@ -45,6 +45,17 @@ public sealed class WrapUnwrapKeyTests_WolfPkcs11(WolfPkcs11BackendFixture backe
         WrapUnwrapKeyTestCases.Assert_Unwrap_ExplicitExtractable_IsAllowed(_backend, wrapMechanism);
     }
 
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [InlineData(CKM.CKM_AES_KEY_WRAP)]
+    [InlineData(CKM.CKM_AES_KEY_WRAP_PAD)]
+    [InlineData(CKM.CKM_AES_KEY_WRAP_KWP)]
+    [InlineData(CKM.CKM_AES_KEY_WRAP_PKCS7)]
+    public void Unwrap_ReportsTheKeysValueLen(CKM wrapMechanism)
+    {
+        _backend.RequireMechanism(wrapMechanism);
+        WrapUnwrapKeyTestCases.Assert_Unwrap_ReportsTheKeysValueLen(_backend, wrapMechanism);
+    }
+
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.EcPrivateKeyUnwrapAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 does not unwrap EC private keys")]
     public void Unwrap_EcPrivateKeyWithoutPublicPoint_Signs() => WrapUnwrapKeyTestCases.Assert_Unwrap_EcPrivateKeyWithoutPublicPoint_Signs(_backend);
 

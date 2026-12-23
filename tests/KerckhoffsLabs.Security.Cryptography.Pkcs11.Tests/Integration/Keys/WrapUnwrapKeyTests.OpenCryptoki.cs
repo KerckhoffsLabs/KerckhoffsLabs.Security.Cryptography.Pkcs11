@@ -48,6 +48,17 @@ public sealed class WrapUnwrapKeyTests_OpenCryptoki(OpenCryptokiBackendFixture b
         WrapUnwrapKeyTestCases.Assert_Unwrap_ExplicitExtractable_IsAllowed(_backend, wrapMechanism);
     }
 
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData(CKM.CKM_AES_KEY_WRAP)]
+    [InlineData(CKM.CKM_AES_KEY_WRAP_PAD)]
+    [InlineData(CKM.CKM_AES_KEY_WRAP_KWP)]
+    [InlineData(CKM.CKM_AES_KEY_WRAP_PKCS7)]
+    public void Unwrap_ReportsTheKeysValueLen(CKM wrapMechanism)
+    {
+        _backend.RequireMechanism(wrapMechanism);
+        WrapUnwrapKeyTestCases.Assert_Unwrap_ReportsTheKeysValueLen(_backend, wrapMechanism);
+    }
+
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     public void Unwrap_EcPrivateKeyWithoutPublicPoint_Signs() => WrapUnwrapKeyTestCases.Assert_Unwrap_EcPrivateKeyWithoutPublicPoint_Signs(_backend);
 

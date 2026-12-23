@@ -322,4 +322,116 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_Managed
         AssertAuthFailure(() => chacha.Decrypt(nonce, ct, tag, destination));
         Assert.All(destination, b => Assert.Equal(0, b));
     });
+
+    // === ulNonceLen in bits (SoftHSM2) =====================================================
+
+    // Imports a known key on the given token and runs the body with its library and a wrapper over the key.
+    private static void WithChaChaOn(ManagedSoftToken token, byte[] key, Action<Pkcs11Library, ChaCha20Poly1305Pkcs11> body)
+    {
+        using var library = token.Load();
+        using var session = ManagedToken.OpenSession(library);
+        using var tpl = ObjectTemplate.ForSecretKey(CKK.CKK_CHACHA20)
+            .Label("chacha").Value(key).Encrypt().Decrypt().Build();
+        using var k = session.ImportKey(tpl);
+        using var chacha = new ChaCha20Poly1305Pkcs11(k);
+        body(library, chacha);
+    }
+
+    private static (byte[] Key, byte[] Nonce, byte[] Aad, byte[] Pt, byte[] Ct, byte[] Tag) BclSealed()
+    {
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        byte[] nonce = RandomNumberGenerator.GetBytes(12);
+        byte[] aad = "aead-header"u8.ToArray();
+        byte[] pt = RandomNumberGenerator.GetBytes(40);
+        byte[] ct = new byte[pt.Length];
+        byte[] tag = new byte[16];
+        using (var bcl = new ChaCha20Poly1305(key))
+            bcl.Encrypt(nonce, pt, ct, tag, aad);
+        return (key, nonce, aad, pt, ct, tag);
+    }
+
+    // SoftHSM2 reads ulNonceLen in bits, as the v3.2 text has it, and refuses the 12 bytes with
+    // CKR_MECHANISM_PARAM_INVALID at C_EncryptInit. The first encryption retries with 96 bits under the same nonce,
+    // which the refused Init never used, and records the form on the library; the next call goes straight to it.
+    [Fact(SkipUnless = nameof(ChaCha20Poly1305.IsSupported), SkipType = typeof(ChaCha20Poly1305), Skip = "Requires " + nameof(ChaCha20Poly1305.IsSupported))]
+    public void Encrypt_TokenReadsTheNonceLengthInBits_RetriesInBits_AndRemembers()
+    {
+        var (key, nonce, aad, pt, bclCt, bclTag) = BclSealed();
+        var token = new ManagedSoftToken { ChaCha20Poly1305NonceLengthInBits = true };
+        WithChaChaOn(token, key, (library, chacha) =>
+        {
+            Assert.Null(ChaCha20Poly1305NonceLength.InBits(library));
+
+            byte[] ct = new byte[pt.Length];
+            byte[] tag = new byte[16];
+            chacha.Encrypt(nonce, pt, ct, tag, aad);
+            Assert.Equal(bclCt, ct);
+            Assert.Equal(bclTag, tag);
+            Assert.True(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.Equal(2, token.EncryptInitCallCount);
+
+            byte[] nonce2 = RandomNumberGenerator.GetBytes(12);
+            chacha.Encrypt(nonce2, pt, ct, tag, aad);
+            Assert.Equal(3, token.EncryptInitCallCount);
+
+            byte[] dec = new byte[pt.Length];
+            chacha.Decrypt(nonce2, ct, tag, dec, aad);
+            Assert.Equal(pt, dec);
+            Assert.Equal(1, token.DecryptInitCallCount);
+        });
+    }
+
+    // The same probe when the first call against the module is a decryption.
+    [Fact(SkipUnless = nameof(ChaCha20Poly1305.IsSupported), SkipType = typeof(ChaCha20Poly1305), Skip = "Requires " + nameof(ChaCha20Poly1305.IsSupported))]
+    public void Decrypt_TokenReadsTheNonceLengthInBits_RetriesInBits_AndRemembers()
+    {
+        var (key, nonce, aad, pt, ct, tag) = BclSealed();
+        var token = new ManagedSoftToken { ChaCha20Poly1305NonceLengthInBits = true };
+        WithChaChaOn(token, key, (library, chacha) =>
+        {
+            byte[] dec = new byte[pt.Length];
+            chacha.Decrypt(nonce, ct, tag, dec, aad);
+            Assert.Equal(pt, dec);
+            Assert.True(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.Equal(2, token.DecryptInitCallCount);
+
+            chacha.Decrypt(nonce, ct, tag, dec, aad);
+            Assert.Equal(3, token.DecryptInitCallCount);
+        });
+    }
+
+    // A module that reads bytes (NSS, Kryoptic, FreeHSM) takes the first form: one Init, and bytes recorded.
+    [Fact(SkipUnless = nameof(ChaCha20Poly1305.IsSupported), SkipType = typeof(ChaCha20Poly1305), Skip = "Requires " + nameof(ChaCha20Poly1305.IsSupported))]
+    public void Encrypt_TokenReadsTheNonceLengthInBytes_IsNotProbed()
+    {
+        var (key, nonce, aad, pt, bclCt, bclTag) = BclSealed();
+        var token = new ManagedSoftToken();
+        WithChaChaOn(token, key, (library, chacha) =>
+        {
+            byte[] ct = new byte[pt.Length];
+            byte[] tag = new byte[16];
+            chacha.Encrypt(nonce, pt, ct, tag, aad);
+            Assert.Equal(bclCt, ct);
+            Assert.Equal(bclTag, tag);
+            Assert.False(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.Equal(1, token.EncryptInitCallCount);
+        });
+    }
+
+    // A failed tag check on a module that reads bits is the module's answer, not a reason to try the other form: it
+    // is reported as a tag mismatch, and nothing is recorded from a decryption that did not succeed.
+    [Fact(SkipUnless = nameof(ChaCha20Poly1305.IsSupported), SkipType = typeof(ChaCha20Poly1305), Skip = "Requires " + nameof(ChaCha20Poly1305.IsSupported))]
+    public void Decrypt_InBits_OfATamperedTag_IsATagMismatch()
+    {
+        var (key, nonce, aad, pt, ct, tag) = BclSealed();
+        tag[0] ^= 1;
+        var token = new ManagedSoftToken { ChaCha20Poly1305NonceLengthInBits = true };
+        WithChaChaOn(token, key, (library, chacha) =>
+        {
+            byte[] dec = new byte[pt.Length];
+            AssertAuthFailure(() => chacha.Decrypt(nonce, ct, tag, dec, aad));
+            Assert.Equal(2, token.DecryptInitCallCount);
+            Assert.Null(ChaCha20Poly1305NonceLength.InBits(library));
+        });
+    }
 }

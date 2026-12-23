@@ -1317,6 +1317,7 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20ChaCha20Po
 KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20ChaCha20Poly1305MsgParams.CopyTagTo(System.Span<byte> destination) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20ChaCha20Poly1305Params
 KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20ChaCha20Poly1305Params.CkmSalsa20ChaCha20Poly1305Params(System.ReadOnlySpan<byte> nonce, System.ReadOnlySpan<byte> aad) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20ChaCha20Poly1305Params.CkmSalsa20ChaCha20Poly1305Params(System.ReadOnlySpan<byte> nonce, System.ReadOnlySpan<byte> aad, bool nonceLengthInBits) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20Params
 KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSalsa20Params.CkmSalsa20Params(System.ReadOnlySpan<byte> blockCounter, System.ReadOnlySpan<byte> nonce, int nonceBits) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams.CkmSp800108KdfParams

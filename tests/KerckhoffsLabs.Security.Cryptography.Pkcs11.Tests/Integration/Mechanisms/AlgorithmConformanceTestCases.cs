@@ -603,6 +603,22 @@ internal static class AlgorithmConformanceTestCases
             Assert.Equal(signature, RawRsaSign(lowLevel, sid, priv, m));
         });
 
+    // C_Sign with CKM_RSA_X_509 takes at most k bytes too (§6.1.12, Table 45): 257 bytes under a 2048-bit key are
+    // CKR_DATA_LEN_RANGE (§5.1.6), and the refusal ends the operation (C_Sign), so the key then signs the right
+    // data, the same signature as before. SoftHSM2 computed k - ulDataLen unchecked and exit()ed the host until
+    // upstream #926.
+    internal static void Assert_RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange(IPkcs11Backend backend) =>
+        WithRawRsa(backend, onToken: false, (lowLevel, sid, pub, priv) =>
+        {
+            byte[] m = RawRsaBlock();
+            byte[] signature = RawRsaSign(lowLevel, sid, priv, m);
+            Assert.Equal(CKR.CKR_OK, RawRsa((k, mech) => lowLevel.C_SignInit(sid, in mech, k), (NativeCULong)priv.ObjectId));
+            CKR rv = lowLevel.C_Sign(sid, [.. m, 0x00], new byte[256], lengthOnly: false, out _);
+            Assert.True(rv == CKR.CKR_DATA_LEN_RANGE, $"C_Sign(CKM_RSA_X_509) of 257 bytes under a 2048-bit key returned {rv}.");
+            Assert.Equal(signature, RawRsaSign(lowLevel, sid, priv, m));
+            Assert.Equal(CKR.CKR_OK, RawRsaVerify(lowLevel, sid, pub, m, signature));
+        });
+
     // === EdDSA ==================================================================
 
     public static TheoryData<string> EdDsaVariants => ["Ed25519ctx", "Ed25519ph", "Ed448", "Ed448ctx", "Ed448ph"];

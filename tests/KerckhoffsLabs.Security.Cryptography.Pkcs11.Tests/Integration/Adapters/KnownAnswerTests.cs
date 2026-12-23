@@ -1,10 +1,14 @@
 using System.Buffers.Binary;
 using System.Text;
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // AES-ECB/CBC/CTR, DES and Triple-DES are unauthenticated or retired, and gated by default. They are what the
@@ -156,9 +160,12 @@ internal static class KnownAnswerTestCases
         finally { TestKeys.LogoutIfRequired(backend, session); }
     }
 
-    // ChaCha20-Poly1305, RFC 8439 section 2.8.2. SoftHSM does not implement this mechanism, so the
-    // test is gated off there; the vector is kept ready (BCL-confirmed) for backends that support it.
-    internal static void Assert_ChaCha20Poly1305_Kat(IPkcs11Backend backend)
+    // ChaCha20-Poly1305, RFC 8439 section 2.8.2. nonceLengthInBits records a module that reads
+    // CK_SALSA20_CHACHA20_POLY1305_PARAMS.ulNonceLen in bits, as the v3.2 text has it ("the length of the nonce in
+    // bits"), where the library, like NSS, Kryoptic and FreeHSM, gives it in bytes: the vector is then run through a
+    // parameter block with ulNonceLen 96, and the library's block (ulNonceLen 12) must be refused with
+    // CKR_MECHANISM_PARAM_INVALID, so the case fails once the module takes bytes too.
+    internal static void Assert_ChaCha20Poly1305_Kat(IPkcs11Backend backend, bool nonceLengthInBits = false)
     {
         byte[] key = H("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
         byte[] nonce = H("070000004041424344454647");
@@ -177,6 +184,23 @@ internal static class KnownAnswerTestCases
             ObjectHandle k = TestKeys.CreateChaCha20Key(session, key);
             try
             {
+                if (nonceLengthInBits)
+                {
+                    var refused = Assert.ThrowsAny<Pkcs11Exception>(() => TestChaCha20Poly1305.Encrypt(session, k, nonce, pt, aad));
+                    Assert.Equal(CKR.CKR_MECHANISM_PARAM_INVALID, refused.ReturnValue);
+                    using var buffers = new NativeBuffers();
+                    var inBits = RawParameter.From(CKM.CKM_CHACHA20_POLY1305, new CK_SALSA20_CHACHA20_POLY1305_PARAMS
+                    {
+                        Nonce = buffers.Of(nonce),
+                        NonceLen = (NativeCULong)(nonce.Length * 8),
+                        AAD = buffers.Of(aad),
+                        AADLen = (NativeCULong)aad.Length,
+                    });
+                    byte[] sealedInBits = session.Encrypt(inBits, k, pt);
+                    Assert.Equal(expected, sealedInBits);
+                    Assert.Equal(pt, session.Decrypt(inBits, k, sealedInBits));
+                    return;
+                }
                 byte[] ctAndTag = TestChaCha20Poly1305.Encrypt(session, k, nonce, pt, aad);
                 Assert.Equal(expected, ctAndTag);
                 Assert.Equal(pt, TestChaCha20Poly1305.Decrypt(session, k, nonce, ctAndTag, aad));

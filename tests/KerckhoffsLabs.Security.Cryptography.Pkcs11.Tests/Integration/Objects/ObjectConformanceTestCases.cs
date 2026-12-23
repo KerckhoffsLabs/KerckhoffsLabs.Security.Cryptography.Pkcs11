@@ -318,7 +318,7 @@ internal static class ObjectConformanceTestCases
                         Assert.Skip("The module does not give the original's CKA_ALLOWED_MECHANISMS back as set.");
                 }
 
-                using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM2 refuses an empty template
+                using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM 2.5 refuses an empty template
                 ObjectHandle copied = session.CopyObject(original, [copyLabel]);
                 copy = copied;
                 using (var read = session.GetAttributeValue(copied, [CKA.CKA_ALLOWED_MECHANISMS]))
@@ -396,7 +396,7 @@ internal static class ObjectConformanceTestCases
             ObjectHandle? copy = null;
             try
             {
-                using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM2 refuses an empty template
+                using var copyLabel = new ObjectAttribute(CKA.CKA_LABEL, "kl-copy"); // SoftHSM 2.5 refuses an empty template
                 ObjectHandle copied = session.CopyObject(original, [copyLabel]);
                 copy = copied;
                 using (var expected = session.GetAttributeValue(original, UsageAttributes))
@@ -1600,7 +1600,7 @@ internal static class ObjectConformanceTestCases
     // CKA_COPYABLE "Can't be set to TRUE once it is set to FALSE" (Table 19): on an object created with
     // CKA_COPYABLE = FALSE, C_SetAttributeValue(CKA_COPYABLE = TRUE) is refused with CKR_ATTRIBUTE_READ_ONLY
     // (§4.1.1 point 3) or leaves it FALSE, and C_CopyObject is still refused with CKR_ACTION_PROHIBITED (§4.1.3).
-    // The copy's template names a label: SoftHSM2 refuses a NULL template with CKR_ARGUMENTS_BAD before it looks
+    // The copy's template names a label: SoftHSM 2.5 refuses a NULL template with CKR_ARGUMENTS_BAD before it looks
     // at CKA_COPYABLE.
     internal static void Assert_UncopyableObject_StaysUncopyable(IPkcs11Backend backend)
     {
@@ -1726,7 +1726,7 @@ internal static class ObjectConformanceTestCases
     // original key. A right guess accepted and a wrong one refused (or two different refusal codes) confirms the
     // guess without CKA_VALUE ever being read. A copy that took the guessed value is a key the template changed,
     // and fails too. A backend that refuses even a copy whose template only restates the key's CKA_LABEL leaves nothing
-    // to compare, and skips (pkcs11-check's control uses an empty template, which SoftHSM2 refuses for its NULL
+    // to compare, and skips (pkcs11-check's control uses an empty template, which SoftHSM 2.5 refuses for its NULL
     // pointer alone). The kept key is checked by use: an AES-ECB (or, without ECB, AES-CBC) block, or an RSA signature, compared with the BCL's
     // under the original key. After pkcs11-check's sealed guess-confirm legs
     // (https://github.com/mingulov/pkcs11-check, _copy_mutability.py, 0.3.1).
@@ -2026,7 +2026,7 @@ internal static class ObjectConformanceTestCases
     // copying the plain template; one that takes both is lenient, not wrong. Which answer a backend gives is recorded
     // (expected), not judged; what fails is a copy whose public value differs from the original's, a refused copy
     // that leaves an object, or two refusals with different codes. pkcs11-check's plain leg is an empty template,
-    // which SoftHSM2 refuses for its NULL pointer alone; restating CKA_LABEL keeps the leg about the key.
+    // which SoftHSM 2.5 refuses for its NULL pointer alone; restating CKA_LABEL keeps the leg about the key.
     // After pkcs11-check's empty/restated copy compare (https://github.com/mingulov/pkcs11-check,
     // _copy_mutability.py, 0.3.1).
     internal static void Assert_PublicKeyCopy_PlainAndRestated_AnswerAsRecorded(IPkcs11Backend backend, string row, PublicKeyCopyAnswer expected = PublicKeyCopyAnswer.RestatedRefused)

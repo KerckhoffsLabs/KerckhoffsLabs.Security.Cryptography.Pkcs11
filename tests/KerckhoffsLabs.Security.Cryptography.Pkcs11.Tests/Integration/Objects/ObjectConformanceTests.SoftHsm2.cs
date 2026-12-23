@@ -18,8 +18,10 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void UncopyableObject_RefusesCopies()
     {
-        // SoftHSM2 answers C_CopyObject of an uncopyable object with CKR_ARGUMENTS_BAD.
-        ObjectConformanceTestCases.Assert_UncopyableObject_RefusesCopies(_backend, CKR.CKR_ARGUMENTS_BAD);
+        // SoftHSM 2.5 refuses the empty template, which the library passes as NULL_PTR with count 0, with
+        // CKR_ARGUMENTS_BAD before it looks at CKA_COPYABLE; SoftHSM2 takes it since upstream #943.
+        ObjectConformanceTestCases.Assert_UncopyableObject_RefusesCopies(_backend,
+            SoftHsmBackendFixture.IsV240Leg ? CKR.CKR_ARGUMENTS_BAD : CKR.CKR_ACTION_PROHIBITED);
     }
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
@@ -76,9 +78,10 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [MemberData(nameof(ObjectConformanceTestCases.MalformedTemplates), MemberType = typeof(ObjectConformanceTestCases))]
     public void MalformedTemplate_CreatesNothing(string malformed)
     {
-        // SoftHSM2 creates an AES key of 13 bytes; it refuses one with no value but leaves the object behind.
+        // SoftHSM2 creates an AES key of 13 bytes; SoftHSM 2.5 refuses one with no value but leaves the object behind.
         ObjectConformanceTestCases.Assert_MalformedTemplate_CreatesNothing(_backend, malformed,
-            acceptedByTheBackend: malformed == "an AES key of 13 bytes", leavesAnObjectBehind: malformed == "an AES key with no value");
+            acceptedByTheBackend: malformed == "an AES key of 13 bytes",
+            leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind && malformed == "an AES key with no value");
     }
 
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
@@ -89,10 +92,10 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [MemberData(nameof(ObjectConformanceTestCases.IncompleteTemplates), MemberType = typeof(ObjectConformanceTestCases))]
     public void IncompleteTemplate_IsTemplateIncomplete(string incomplete)
     {
-        // SoftHSM2 refuses a public or private key template without CKA_MODULUS or CKA_EC_PARAMS but leaves the
+        // SoftHSM 2.5 refuses a public or private key template without CKA_MODULUS or CKA_EC_PARAMS but leaves the
         // object behind, as it does for an AES key with no value.
         ObjectConformanceTestCases.Assert_IncompleteTemplate_IsTemplateIncomplete(_backend, incomplete,
-            leavesAnObjectBehind: incomplete is "RSA public key without CKA_MODULUS" or "RSA private key without CKA_MODULUS"
+            leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind && incomplete is "RSA public key without CKA_MODULUS" or "RSA private key without CKA_MODULUS"
                 or "EC public key without CKA_EC_PARAMS" or "EC private key without CKA_EC_PARAMS");
     }
 
@@ -117,8 +120,8 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [MemberData(nameof(ObjectConformanceTestCases.ProvenanceInATemplate), MemberType = typeof(ObjectConformanceTestCases))]
     public void ProvenanceAttributeInATemplate_IsReadOnly(string row)
     {
-        // SoftHSM2 refuses the template with CKR_ATTRIBUTE_READ_ONLY but leaves the object behind.
-        ObjectConformanceTestCases.Assert_ProvenanceAttributeInATemplate_IsReadOnly(_backend, row, leavesAnObjectBehind: true);
+        // SoftHSM2 refuses the template with CKR_ATTRIBUTE_READ_ONLY; SoftHSM 2.5 leaves the object behind.
+        ObjectConformanceTestCases.Assert_ProvenanceAttributeInATemplate_IsReadOnly(_backend, row, leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind);
     }
 
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
@@ -129,9 +132,9 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
         // src/lib/SoftHSM.cpp:240-244 at 2.5.0; 2.7 checks it), so the NULL one kills the process.
         if (SoftHsmBackendFixture.IsV240Leg && malformed == "C_CreateObject with CKA_TOKEN NULL and ulValueLen 1")
             Assert.Skip("SoftHSM 2.5 dereferences a NULL CKA_TOKEN of length 1 in C_CreateObject and crashes.");
-        // SoftHSM2 refuses each malformed C_CreateObject template with the right code but leaves the object behind.
+        // SoftHSM2 refuses each malformed C_CreateObject template with the right code; SoftHSM 2.5 leaves the object behind.
         ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, malformed,
-            leavesAnObjectBehind: malformed.StartsWith("C_CreateObject", StringComparison.Ordinal));
+            leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind && malformed.StartsWith("C_CreateObject", StringComparison.Ordinal));
     }
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
@@ -151,9 +154,9 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     public void RefusedKeyPairGeneration_LeavesNothing(string refused)
     {
         // SoftHSM2 refuses a CKA_UNIQUE_ID in the private key's template with CKR_ATTRIBUTE_TYPE_INVALID (it has no
-        // such attribute) after it has made the public key, and leaves that key behind.
+        // such attribute) after it has made the public key; SoftHSM 2.5 leaves that key behind.
         ObjectConformanceTestCases.Assert_RefusedKeyPairGeneration_LeavesNothing(_backend, refused,
-            leavesAnObjectBehind: refused == "CKA_UNIQUE_ID in the private key template");
+            leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind && refused == "CKA_UNIQUE_ID in the private key template");
     }
 
     // SoftHSM checks neither the curve nor the length of an imported Ed25519 private key. Its X25519 rows skip: this
@@ -170,9 +173,10 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [MemberData(nameof(ObjectConformanceTestCases.SensitiveCopyGuesses), MemberType = typeof(ObjectConformanceTestCases))]
     public void CopyWithAGuess_AnswersTheSameForARightAndAWrongGuess(string guess) => ObjectConformanceTestCases.Assert_CopyWithAGuess_AnswersTheSameForARightAndAWrongGuess(_backend, guess);
 
-    // SoftHSM2 finds a sensitive key by its CKA_VALUE, byte for byte as §5.7.7 reads: a search confirms a guessed value.
+    // SoftHSM 2.5 finds a sensitive key by its CKA_VALUE, byte for byte as §5.7.7 reads, so a search confirms a guessed
+    // value. SoftHSM2 matches no hidden attribute since upstream #941.
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
-    public void SearchBySensitiveValue_AnswersAsRecorded() => ObjectConformanceTestCases.Assert_SearchBySensitiveValue_AnswersAsRecorded(_backend, matchesTheSensitiveValue: true);
+    public void SearchBySensitiveValue_AnswersAsRecorded() => ObjectConformanceTestCases.Assert_SearchBySensitiveValue_AnswersAsRecorded(_backend, matchesTheSensitiveValue: SoftHsmBackendFixture.IsV240Leg);
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void UniqueId_OfDerivedAndUnwrappedKeys_IsTheirOwn() => ObjectConformanceTestCases.Assert_UniqueId_OfDerivedAndUnwrappedKeys_IsTheirOwn(_backend);
@@ -187,14 +191,14 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void CopyObject_KeepsTheUsage() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheUsage(_backend);
 
-    // SoftHSM2 refuses a wrong CKA_CHECK_VALUE with CKR_ATTRIBUTE_VALUE_INVALID and keeps the object it made. No
+    // SoftHSM2 refuses a wrong CKA_CHECK_VALUE with CKR_ATTRIBUTE_VALUE_INVALID; SoftHSM 2.5 keeps the object it made. No
     // DsaDomainParameters_AreMadeAndGenerated: SoftHSM2 hands CKM_DSA_PARAMETER_GEN's template, CKA_PRIME_BITS with
     // it, on to its own C_CreateObject, which refuses that attribute (CKR_ATTRIBUTE_TYPE_INVALID).
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
-    public void CheckValue_IdentifiesTheValue() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend, leavesAnObjectBehind: true);
+    public void CheckValue_IdentifiesTheValue() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend, leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind);
 
-    // SoftHSM2 refuses CKA_TRUSTED from the user with CKR_ATTRIBUTE_READ_ONLY and keeps the key it made.
+    // SoftHSM2 refuses CKA_TRUSTED from the user with CKR_ATTRIBUTE_READ_ONLY; SoftHSM 2.5 keeps the key it made.
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
-    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call, leavesAnObjectBehind: true);
+    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call, leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind);
 }

@@ -12,10 +12,9 @@ public sealed class SessionParallelTests_SoftHsm(SoftHsmBackendFixture backend)
     public void ParallelSessions_GenerateFindAndDestroyOwnKeys() =>
         SessionParallelTestCases.Assert_ParallelSessions_GenerateFindAndDestroyOwnKeys(_backend);
 
-    // SoftHSM is not safe when one session's objects are freed while another reads them: see
-    // SoftHsmBackendFixture.SoftHsmSurvivesClosingASessionWhileAnotherReadsItsObjects.
-    // Reported upstream: https://github.com/softhsm/SoftHSMv2/issues/924
-    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SessionCloseRaceAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM crashes or answers CKR_ATTRIBUTE_VALUE_INVALID when a session's objects are freed while another session reads them")]
+    // SoftHSM2 before upstream #933 was not safe when one session's objects were freed while another read them
+    // (https://github.com/softhsm/SoftHSMv2/issues/924): see SoftHsmBackendFixture.SessionCloseRaceAvailable.
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SessionCloseRaceAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 before upstream #933 crashes or answers CKR_ATTRIBUTE_VALUE_INVALID when a session's objects are freed while another session reads them")]
     public void ClosingSessionsWithLiveObjects_WhileOtherSessionsSearch_LeavesNoObjectsBehind() =>
         SessionParallelTestCases.Assert_ClosingSessionsWithLiveObjects_WhileOtherSessionsSearch_LeavesNoObjectsBehind(_backend);
 

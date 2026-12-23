@@ -41,10 +41,21 @@ internal sealed partial class ManagedSoftToken
     /// (Kryoptic answers a failed <c>CKM_AES_KEY_WRAP_KWP</c> unwrap with <c>CKR_DEVICE_ERROR</c>).</summary>
     public CKR DecryptFailureResult { get; set; } = CKR.CKR_ENCRYPTED_DATA_INVALID;
 
+    /// <summary>When set, <c>C_EncryptInit</c> and <c>C_DecryptInit(CKM_CHACHA20_POLY1305)</c> read
+    /// <c>CK_SALSA20_CHACHA20_POLY1305_PARAMS.ulNonceLen</c> in bits and refuse any length but 64 or 96 with
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>, as SoftHSM2 does.</summary>
+    public bool ChaCha20Poly1305NonceLengthInBits { get; set; }
+
+    /// <summary>Number of times <c>C_DecryptInit</c> has been invoked.</summary>
+    public int DecryptInitCallCount { get; private set; }
+
     protected override CKR C_DecryptInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key)
-        => IsRsaCipher((CKM)(ulong)mechanism.Mechanism)
+    {
+        DecryptInitCallCount++;
+        return IsRsaCipher((CKM)(ulong)mechanism.Mechanism)
             ? InitRsaCipher((ulong)session, ref mechanism, (ulong)key)
             : InitSym((ulong)session, ref mechanism, (ulong)key);
+    }
 
     protected override CKR C_Encrypt(NativeCULong session, ReadOnlySpan<byte> data, NativeBuffer<byte> encryptedData, ref NativeCULong encryptedDataLen)
         => _rsaEncOps.ContainsKey((ulong)session)
@@ -87,7 +98,13 @@ internal sealed partial class ManagedSoftToken
             case CKM.CKM_CHACHA20_POLY1305:
                 {
                     var p = UnmanagedMemory.Read<CK_SALSA20_CHACHA20_POLY1305_PARAMS>(mech.Parameter);
-                    iv = ReadPtr(p.Nonce, (int)p.NonceLen);
+                    int nonceLen = (int)p.NonceLen;
+                    if (ChaCha20Poly1305NonceLengthInBits)
+                    {
+                        if (nonceLen is not (64 or 96)) return CKR.CKR_MECHANISM_PARAM_INVALID;
+                        nonceLen /= 8;
+                    }
+                    iv = ReadPtr(p.Nonce, nonceLen);
                     aad = ReadPtr(p.AAD, (int)p.AADLen);
                     tagLen = 16;
                     break;

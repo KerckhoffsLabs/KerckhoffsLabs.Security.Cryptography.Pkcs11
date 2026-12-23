@@ -504,4 +504,13 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"The user's session no longer loses a public key made with nobody logged in ({failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11KeepsPublicKeysMadeWithoutALogin to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void OverlongRawRsaSign_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_RsaX509_Sign_OfDataLongerThanTheModulus_IsDataLenRange(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"An over-long raw RSA C_Sign no longer answers CKR_FUNCTION_FAILED ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesOverlongRawRsaSignDataByItsLength to true and delete this test.");
+    }
 }

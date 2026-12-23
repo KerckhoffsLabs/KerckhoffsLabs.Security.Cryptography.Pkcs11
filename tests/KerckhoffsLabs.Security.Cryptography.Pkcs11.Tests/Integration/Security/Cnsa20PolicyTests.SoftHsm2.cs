@@ -22,7 +22,7 @@ public sealed class Cnsa20PolicyTests_SoftHsm(SoftHsmBackendFixture backend)
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void AesKw_UnwrapsAes256() =>
-        Cnsa20PolicyTestCases.Assert_AesKw_UnwrapsAes256(_backend, tokenReportsNoValueLenOnUnwrap: true);
+        Cnsa20PolicyTestCases.Assert_AesKw_UnwrapsAes256(_backend, tokenReportsNoValueLenOnUnwrap: SoftHsmBackendFixture.IsV240Leg);
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void AesKw_UnwrapOfAes128_IsRefused_AndLeavesNoKey() =>

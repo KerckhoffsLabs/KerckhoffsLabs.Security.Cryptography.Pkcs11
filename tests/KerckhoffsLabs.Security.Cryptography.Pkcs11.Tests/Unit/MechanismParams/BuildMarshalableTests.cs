@@ -433,6 +433,23 @@ public sealed class BuildMarshalableTests
         AssertBlockHolds(s.AAD, aad);
     }
 
+    // The v3.2 text, and SoftHSM2, read ulNonceLen in bits: the same nonce, its length counted in bits.
+    [Fact]
+    public void Salsa20ChaCha20Poly1305Params_NonceLengthInBits_MarshalsTheLengthInBits()
+    {
+        byte[] nonce = [0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C];
+        byte[] aad = [0x91, 0x92];
+        var p = new CkmSalsa20ChaCha20Poly1305Params(nonce, aad, nonceLengthInBits: true);
+        using var scope = new MechanismParameterScope();
+
+        var s = p.BuildMarshalable(scope).Read<CK_SALSA20_CHACHA20_POLY1305_PARAMS>();
+
+        Assert.Equal(96UL, (ulong)s.NonceLen);
+        Assert.Equal(2UL, (ulong)s.AADLen);
+        AssertBlockHolds(s.Nonce, nonce);
+        AssertBlockHolds(s.AAD, aad);
+    }
+
     [Fact]
     public void X3dhInitiateParams_MarshalsItsFields()
     {

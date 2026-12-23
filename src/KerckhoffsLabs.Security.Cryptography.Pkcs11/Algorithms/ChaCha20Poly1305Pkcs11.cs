@@ -56,6 +56,27 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    // A module that reads ulNonceLen in bits (SoftHSM2) refuses the 12 the library gives as an invalid length, at the
+    // Init. Only that refusal sends the first call against a module to the bits form; any other answer is the module's.
+    private static bool IsNonceLengthRefusal(Pkcs11Exception ex, string init)
+        => ex.ReturnValue == CKR.CKR_MECHANISM_PARAM_INVALID && ex.Method == init;
+
+    private void EncryptClassic(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext,
+        Span<byte> tag, ReadOnlySpan<byte> associatedData, bool nonceLengthInBits)
+    {
+        var mechanism = new Mechanism(CKM.CKM_CHACHA20_POLY1305,
+            new CkmSalsa20ChaCha20Poly1305Params(nonce, associatedData, nonceLengthInBits));
+        AeadEncryption.EncryptConcatenated(_key, mechanism, plaintext, ciphertext, tag, "ChaCha20-Poly1305 encrypt");
+    }
+
+    private void DecryptClassic(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
+        Span<byte> plaintext, ReadOnlySpan<byte> associatedData, bool nonceLengthInBits)
+    {
+        var mechanism = new Mechanism(CKM.CKM_CHACHA20_POLY1305,
+            new CkmSalsa20ChaCha20Poly1305Params(nonce, associatedData, nonceLengthInBits));
+        AeadDecryption.DecryptConcatenated(_key, mechanism, ciphertext, tag, plaintext, "ChaCha20-Poly1305 decrypt");
+    }
+
     private static void ValidateNonceAndTag(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> tag)
     {
         AeadSizes.RequireLegal(NonceByteSizes, nonce.Length, "Nonce length", nameof(nonce));
@@ -96,11 +117,36 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         // The v2.40 single-part path first: C_EncryptInit and one call, two round trips where
         // the v3.0 message API takes three, written straight into the caller's spans (#199). PKCS#11
         // expects ciphertext || tag concatenated.
-        var legacyMech = new Mechanism(CKM.CKM_CHACHA20_POLY1305,
-            new CkmSalsa20ChaCha20Poly1305Params(nonce, associatedData));
         try
         {
-            AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "ChaCha20-Poly1305 encrypt");
+            Pkcs11Library library = _key.Session.Library;
+            if (ChaCha20Poly1305NonceLength.InBits(library) is bool known)
+            {
+                EncryptClassic(nonce, plaintext, ciphertext, tag, associatedData, nonceLengthInBits: known);
+                return;
+            }
+
+            try
+            {
+                EncryptClassic(nonce, plaintext, ciphertext, tag, associatedData, nonceLengthInBits: false);
+            }
+            catch (Pkcs11Exception ex) when (IsNonceLengthRefusal(ex, "C_EncryptInit"))
+            {
+                // Refused at C_EncryptInit, so nothing was encrypted and the nonce is still unused: the same
+                // nonce, its length given in bits, is a first use, not a reuse.
+                try
+                {
+                    EncryptClassic(nonce, plaintext, ciphertext, tag, associatedData, nonceLengthInBits: true);
+                }
+                catch (Pkcs11Exception retry) when (retry.Method == "C_EncryptInit")
+                {
+                    // Neither form taken: the module's answer to the conventional one is the one to report.
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex);
+                }
+                ChaCha20Poly1305NonceLength.Record(library, inBits: true);
+                return;
+            }
+            ChaCha20Poly1305NonceLength.Record(library, inBits: false);
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
@@ -154,11 +200,33 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         // The v2.40 single-part path first: C_DecryptInit and one call, two round trips where
         // the v3.0 message API takes three, written straight into the caller's spans (#199). PKCS#11
         // expects ciphertext || tag concatenated.
-        var legacyMech = new Mechanism(CKM.CKM_CHACHA20_POLY1305,
-            new CkmSalsa20ChaCha20Poly1305Params(nonce, associatedData));
         try
         {
-            AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "ChaCha20-Poly1305 decrypt");
+            Pkcs11Library library = _key.Session.Library;
+            if (ChaCha20Poly1305NonceLength.InBits(library) is bool known)
+            {
+                DecryptClassic(nonce, ciphertext, tag, plaintext, associatedData, nonceLengthInBits: known);
+                return;
+            }
+
+            try
+            {
+                DecryptClassic(nonce, ciphertext, tag, plaintext, associatedData, nonceLengthInBits: false);
+            }
+            catch (Pkcs11Exception ex) when (IsNonceLengthRefusal(ex, "C_DecryptInit"))
+            {
+                try
+                {
+                    DecryptClassic(nonce, ciphertext, tag, plaintext, associatedData, nonceLengthInBits: true);
+                }
+                catch (Pkcs11Exception retry) when (retry.Method == "C_DecryptInit")
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex);
+                }
+                ChaCha20Poly1305NonceLength.Record(library, inBits: true);
+                return;
+            }
+            ChaCha20Poly1305NonceLength.Record(library, inBits: false);
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
