@@ -3,7 +3,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 
 /// <summary>
 /// Raised when a PKCS#11 call fails with an object- or attribute-related return value
-/// (CKR_OBJECT_*, CKR_ATTRIBUTE_*).
+/// (CKR_OBJECT_*, CKR_KEY_HANDLE_INVALID, CKR_WRAPPING_KEY_HANDLE_INVALID, CKR_UNWRAPPING_KEY_HANDLE_INVALID,
+/// CKR_ATTRIBUTE_*).
 /// </summary>
 /// <remarks>
 /// Not sealed so that <see cref="Pkcs11AmbiguousObjectException"/> — an object lookup that matched
