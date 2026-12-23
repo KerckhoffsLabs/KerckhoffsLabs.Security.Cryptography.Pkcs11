@@ -29,6 +29,14 @@ public sealed class TokenLoginTests_WolfPkcs11(WolfPkcs11BackendFixture backend)
     public void AlwaysAuthenticateKey_SignsWithContextLogin() =>
         TokenLoginTestCases.Assert_AlwaysAuthenticateKey_SignsWithContextLogin(_backend);
 
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.ContextLoginAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 has no context-specific login, and refuses CKA_ALWAYS_AUTHENTICATE = TRUE with CKR_ATTRIBUTE_VALUE_INVALID")]
+    public void AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession() =>
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(_backend);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.ContextLoginAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 has no context-specific login, and refuses CKA_ALWAYS_AUTHENTICATE = TRUE with CKR_ATTRIBUTE_VALUE_INVALID")]
+    public void AlwaysAuthenticateKey_DecryptsWithContextLogin() =>
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(_backend);
+
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     public void PrivateKeyAfterTheLoginEnded_RefusedWithLoginEnded() =>
         TokenLoginTestCases.Assert_PrivateKeyAfterTheLoginEnded_RefusedWithLoginEnded(_backend);

@@ -31,6 +31,14 @@ public sealed class TokenLoginTests_Nss(NssBackendFixture backend)
         TokenLoginTestCases.Assert_AlwaysAuthenticateKey_SignsWithContextLogin(_backend);
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession() =>
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void AlwaysAuthenticateKey_DecryptsWithContextLogin() =>
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void WriteProtectedToken_OpensReadOnly() =>
         TokenLoginTestCases.Assert_WriteProtectedToken_OpensReadOnly(_backend);
 }

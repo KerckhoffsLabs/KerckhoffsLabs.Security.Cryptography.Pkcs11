@@ -36,6 +36,27 @@ public sealed class TokenLoginTests_BouncyHsm(BouncyHsmBackendFixture backend)
             contextPin: token.SignaturePin);
     }
 
+    // See BouncyHsmBackendFixture.BouncyHsmEndsASignatureRefusedForWantOfAContextLogin.
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession()
+    {
+        BouncyHsmQualifiedAreaToken token = _backend.QualifiedAreaToken
+            ?? throw SkipException.ForSkip(_backend.QualifiedAreaUnavailableReason ?? "BouncyHsm's qualified-area token is not set up.");
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(token, tokenMarksTheKey: true,
+            contextPin: token.SignaturePin,
+            refusalEndsTheOperation: BouncyHsmBackendFixture.BouncyHsmEndsASignatureRefusedForWantOfAContextLogin);
+    }
+
+    // The qualified area marks sign-only keys only, so a decryption key gets no CKA_ALWAYS_AUTHENTICATE and the case skips.
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void AlwaysAuthenticateKey_DecryptsWithContextLogin()
+    {
+        BouncyHsmQualifiedAreaToken token = _backend.QualifiedAreaToken
+            ?? throw SkipException.ForSkip(_backend.QualifiedAreaUnavailableReason ?? "BouncyHsm's qualified-area token is not set up.");
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(token, tokenMarksTheKey: true,
+            contextPin: token.SignaturePin);
+    }
+
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void PrivateKeyAfterTheLoginEnded_RefusedWithLoginEnded() =>
         TokenLoginTestCases.Assert_PrivateKeyAfterTheLoginEnded_RefusedWithLoginEnded(_backend);

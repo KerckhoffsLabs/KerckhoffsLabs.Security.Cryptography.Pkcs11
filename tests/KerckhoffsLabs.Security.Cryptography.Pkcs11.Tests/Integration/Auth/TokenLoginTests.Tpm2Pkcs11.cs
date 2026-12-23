@@ -35,6 +35,14 @@ public sealed class TokenLoginTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backend)
     public void AlwaysAuthenticateKey_SignsWithContextLogin() =>
         TokenLoginTestCases.Assert_AlwaysAuthenticateKey_SignsWithContextLogin(_backend, tokenKeys: true);
 
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SignOnlyKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 maps CKA_VERIFY onto the TPM decrypt attribute, so a sign-only key pair is refused")]
+    public void AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession() =>
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(_backend, tokenKeys: true);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void AlwaysAuthenticateKey_DecryptsWithContextLogin() =>
+        TokenLoginTestCases.Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(_backend, tokenKeys: true);
+
     // See Tpm2Pkcs11BackendFixture.Tpm2Pkcs11RefusesAWrongPinAsIncorrect.
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.WrongPinRefusalAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11's FAPI store answers a wrong PIN with CKR_GENERAL_ERROR")]
     public void WrongPin_SentOnce_ThenRefusedBeforeTheModule() =>
