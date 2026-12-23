@@ -76,6 +76,18 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool EmptyDigestStreamAvailable => BouncyHsmAvailable && BouncyHsmFinishesAnEmptyDigestStream;
 
     /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_RSA_PKCS)</c> tells a block that is no PKCS#1 v1.5 encryption block from one
+    /// that is but holds no AES key: the first is refused with <c>CKR_WRAPPED_KEY_LEN_RANGE</c> (a 256-byte blob under
+    /// a 2048-bit key, so not a length the token could refuse), a well-formed block around a 15-byte value with
+    /// <c>CKR_GENERAL_ERROR</c>. That difference is a Bleichenbacher oracle on the RSA key. Not yet reported upstream.
+    /// BouncyHsmQuirkTests.RsaPkcs1UnwrapOracle_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike = false;
+
+    /// <summary>Gate for the CKM_RSA_PKCS unwrap oracle case: see <see cref="BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike"/>.</summary>
+    public static bool UniformRsaPkcs1UnwrapAvailable => BouncyHsmAvailable && BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike;
+
+    /// <summary>
     /// False while the native client refuses <c>ulSignatureLen == 0</c> in <c>C_Verify</c> with
     /// <c>CKR_ARGUMENTS_BAD</c> (<c>bouncy-pkcs11.c</c>, as does <c>C_VerifyFinal</c>), where an empty signature is simply invalid. Not yet
     /// reported upstream. BouncyHsmQuirkTests.EmptySignature_QuirkStillPresent fails once it is fixed.

@@ -733,4 +733,15 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmNamesADestroyedKeysRole to true and delete this test.");
     }
+
+    // BouncyHsm refuses a bad CKM_RSA_PKCS block and a 15-byte AES value with different codes.
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void RsaPkcs1UnwrapOracle_QuirkStillPresent()
+    {
+        var answers = AlgorithmConformanceTestCases.RsaPkcs1UnwrapAnswers(_backend, out _);
+        string seen = string.Join("; ", answers.Select(a => $"{a.Key}: {a.Value}"));
+        Assert.True(answers["a 15-byte key"] == "CKR_GENERAL_ERROR" && answers.Where(a => a.Key != "a 15-byte key").All(a => a.Value == "CKR_WRAPPED_KEY_LEN_RANGE"),
+            "C_UnwrapKey(CKM_RSA_PKCS) no longer answers a bad block CKR_WRAPPED_KEY_LEN_RANGE and a well-formed block around a 15-byte value " +
+            $"CKR_GENERAL_ERROR ({seen}): set BouncyHsmBackendFixture.BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike to true and delete this test.");
+    }
 }

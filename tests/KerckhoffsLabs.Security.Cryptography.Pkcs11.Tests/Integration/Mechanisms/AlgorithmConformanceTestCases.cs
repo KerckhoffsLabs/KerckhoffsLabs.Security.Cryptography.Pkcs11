@@ -580,6 +580,220 @@ internal static class AlgorithmConformanceTestCases
         });
     }
 
+    // === Decryption oracles =====================================================
+
+    // Where an EME-OAEP encoding can be wrong once it decrypts below the modulus.
+    private static readonly string[] RsaOaepFaults =
+        ["leading byte not zero", "lHash mismatch", "another label", "no separator", "nonzero byte in the padding string"];
+
+    // An RFC 8017 §7.1.1 EME-OAEP encoding (SHA-256, MGF1-SHA-256, empty label) of message into k bytes, wrong
+    // in the one place fault names, or valid for "none".
+    private static byte[] RsaOaepBlock(string fault, byte[] message, int k = 256)
+    {
+        const int hLen = 32;
+        byte[] lHash = SHA256.HashData(fault == "another label" ? "another label"u8 : []);
+        byte[] db = new byte[k - hLen - 1];
+        lHash.CopyTo(db, 0);
+        int separator = db.Length - message.Length - 1;
+        db[separator] = 0x01;
+        message.CopyTo(db, separator + 1);
+        switch (fault)
+        {
+            case "lHash mismatch": db[7] ^= 0x01; break;
+            case "no separator": db.AsSpan(hLen).Clear(); break;
+            case "nonzero byte in the padding string": db[hLen + 3] = 0x02; break;
+        }
+        byte[] seed = RandomNumberGenerator.GetBytes(hLen);
+        byte[] maskedDb = Xor(db, Mgf1Sha256(seed, db.Length));
+        byte[] maskedSeed = Xor(seed, Mgf1Sha256(maskedDb, hLen));
+        return [(byte)(fault == "leading byte not zero" ? 0x01 : 0x00), .. maskedSeed, .. maskedDb];
+    }
+
+    private static byte[] Mgf1Sha256(byte[] seed, int length)
+    {
+        byte[] mask = new byte[(length + 31) / 32 * 32];
+        byte[] input = new byte[seed.Length + 4];
+        seed.CopyTo(input, 0);
+        for (int counter = 0; counter * 32 < length; counter++)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(seed.Length), counter);
+            SHA256.HashData(input, mask.AsSpan(counter * 32));
+        }
+        return mask[..length];
+    }
+
+    private static byte[] Xor(byte[] a, byte[] b)
+    {
+        byte[] r = new byte[a.Length];
+        for (int i = 0; i < a.Length; i++)
+            r[i] = (byte)(a[i] ^ b[i]);
+        return r;
+    }
+
+    private static (BigInteger N, BigInteger E) ReadRsaPublic(Pkcs11SessionCore session, ObjectHandle pub)
+    {
+        using var read = session.GetAttributeValue(pub, [CKA.CKA_MODULUS, CKA.CKA_PUBLIC_EXPONENT]);
+        return (new BigInteger(read[0].GetValueAsByteArray(), isUnsigned: true, isBigEndian: true),
+            new BigInteger(read[1].GetValueAsByteArray(), isUnsigned: true, isBigEndian: true));
+    }
+
+    // s^e mod n, as a k-byte ciphertext: what an RSA public-key operation makes of the block s.
+    private static byte[] RawRsaEncrypt(BigInteger n, BigInteger e, byte[] s)
+    {
+        byte[] c = new byte[s.Length];
+        byte[] raw = BigInteger.ModPow(new BigInteger(s, isUnsigned: true, isBigEndian: true), e, n).ToByteArray(isUnsigned: true, isBigEndian: true);
+        raw.CopyTo(c, c.Length - raw.Length);
+        return c;
+    }
+
+    // A CKM_RSA_PKCS_OAEP decryption that fails must fail the same way wherever the encoding is wrong (RFC 8017
+    // §7.1.2 note: an opponent who can tell the failures apart, above all a nonzero leading byte from the rest,
+    // recovers the plaintext; Manger, CRYPTO 2001). Each block is a ciphertext below the modulus whose EME-OAEP
+    // encoding is wrong in one place, built by the test, so the module's raw decryption is known to be that
+    // encoding. All of them must be refused with one return code, and through the library with one exception
+    // type and one message, so our mapping adds no distinction either; a valid control, from the same encoder,
+    // then decrypts on the same key and session. A ciphertext of the wrong length or not below the modulus is
+    // refused on public facts alone, so it is not compared here (Decrypt_CiphertextNotBelowTheModulus_Throws).
+    internal static void Assert_RsaOaep_DecryptFailures_AreIndistinguishable(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN, CKM.CKM_RSA_PKCS_OAEP);
+        backend.RequireMechanismFlags(CKM.CKM_RSA_PKCS_OAEP, f => f.Decrypt, "CKF_DECRYPT");
+        WithSession(backend, session =>
+        {
+            var (pub, priv) = TestKeys.GenerateRsa2048KeyPair(session);
+            try
+            {
+                var (n, e) = ReadRsaPublic(session, pub);
+                byte[] message = Message.AsSpan(0, 32).ToArray();
+                OrSkip(() => session.Decrypt(OaepSha256, priv, RawRsaEncrypt(n, e, RsaOaepBlock("none", message))), "OAEP with SHA-256");
+
+                var answers = new List<(string Fault, CKR ReturnValue, Type Type, string Message)>();
+                foreach (string fault in RsaOaepFaults)
+                {
+                    for (int sample = 0; sample < 3; sample++)
+                    {
+                        byte[] c = RawRsaEncrypt(n, e, RsaOaepBlock(fault, message));
+                        var ex = Assert.ThrowsAny<Pkcs11Exception>(() => session.Decrypt(OaepSha256, priv, c));
+                        answers.Add((fault, ex.ReturnValue, ex.GetType(), ex.Message));
+                    }
+                }
+                string seen = string.Join("; ", answers.GroupBy(a => a.Fault).Select(g => $"{g.Key}: {string.Join(", ", g.Select(a => a.ReturnValue).Distinct())}"));
+                Assert.True(answers.Select(a => a.ReturnValue).Distinct().Count() == 1, $"CKM_RSA_PKCS_OAEP C_Decrypt tells its decoding failures apart: {seen}.");
+                Assert.True(answers.Select(a => (a.Type, a.Message)).Distinct().Count() == 1,
+                    $"The library tells CKM_RSA_PKCS_OAEP decoding failures apart: {string.Join(", ", answers.Select(a => $"{a.Type.Name} \"{a.Message}\"").Distinct())}.");
+
+                Assert.Equal(message, session.Decrypt(OaepSha256, priv, RawRsaEncrypt(n, e, RsaOaepBlock("none", message))));
+            }
+            finally { session.DestroyObject(priv); session.DestroyObject(pub); }
+        });
+    }
+
+    // The CKM_RSA_PKCS unwrap faults: the decryption ones, a block type other than 02, and a well-formed block
+    // around a value no AES key has the length of. The last is what a C_UnwrapKey oracle tells from the others.
+    private static readonly string[] RsaPkcs1UnwrapFaults =
+        ["leading byte not zero", "no separator", "padding string of 7 bytes", "block type not 02", "a 15-byte key"];
+
+    private static byte[] RsaPkcs1UnwrapBlock(string fault)
+    {
+        switch (fault)
+        {
+            case "block type not 02":
+                {
+                    byte[] s = RsaPkcs1BadBlock("no separator");
+                    s[1] = 0x01;
+                    s[^17] = 0x00;
+                    return s;
+                }
+            case "a 15-byte key":
+                {
+                    byte[] s = RsaPkcs1BadBlock("no separator");
+                    s[^16] = 0x00;
+                    return s;
+                }
+            default:
+                return RsaPkcs1BadBlock(fault);
+        }
+    }
+
+    // C_UnwrapKey with CKM_RSA_PKCS runs the decryption C_Decrypt does, then checks the value against the
+    // template, so a module can tell a block that is no encryption block from one that is but holds no AES key:
+    // that difference is a Bleichenbacher oracle (ROBOT, Marvin) that recovers any key wrapped under the RSA key.
+    // Every faulty block, three of each kind, must get one answer: one refusal code, one message and no object,
+    // or, from a module that rejects implicitly, CKR_OK with a key of the synthetic value (destroyed; it is not
+    // compared). A key of 15 bytes is never made, unless makesAnAesKeyOfAnyLength declares that the module does.
+    // Unwrapping under CKM_RSA_PKCS needs the AllowInsecure policy.
+    internal static void Assert_RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike(IPkcs11Backend backend, bool makesAnAesKeyOfAnyLength = false)
+    {
+        var answers = RsaPkcs1UnwrapAnswers(backend, out bool leftAnObject);
+        string seen = string.Join("; ", answers.Select(a => $"{a.Key}: {a.Value}"));
+        Assert.False(leftAnObject, $"C_UnwrapKey(CKM_RSA_PKCS) of a faulty block left an object behind ({seen}).");
+        Assert.True(makesAnAesKeyOfAnyLength || !answers["a 15-byte key"].Contains("CKR_OK", StringComparison.Ordinal), "C_UnwrapKey(CKM_RSA_PKCS) made an AES key of 15 bytes.");
+        var refusals = answers.Values.SelectMany(v => v.Split(", ")).Where(v => v != "CKR_OK").Distinct().ToList();
+        Assert.True(refusals.Count <= 1, $"C_UnwrapKey(CKM_RSA_PKCS) tells its faulty blocks apart: {seen}.");
+    }
+
+    // What C_UnwrapKey(CKM_RSA_PKCS) answers each fault in RsaPkcs1UnwrapFaults, three blocks of each: the distinct
+    // return codes (CKR_OK for a key made, then destroyed), each paired with the library's message for it, which
+    // must be one per code. leftAnObject is whether a search for the template's label finds anything after.
+    internal static IReadOnlyDictionary<string, string> RsaPkcs1UnwrapAnswers(IPkcs11Backend backend, out bool leftAnObject)
+    {
+        backend.RequireMechanism(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN);
+        backend.RequireMechanismFlags(CKM.CKM_RSA_PKCS, f => f.Unwrap, "CKF_UNWRAP");
+        var answers = new Dictionary<string, string>();
+        bool left = false;
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+            var (pub, priv) = TestKeys.GenerateRsa2048KeyPair(session);
+            try
+            {
+                var (n, e) = ReadRsaPublic(session, pub);
+                var pkcs1 = new Mechanism(CKM.CKM_RSA_PKCS);
+                string label = $"kl-unwrap-oracle-{Guid.NewGuid():N}";
+                using Template template = new(
+                [
+                    new(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY), new(CKA.CKA_KEY_TYPE, CKK.CKK_AES), new(CKA.CKA_TOKEN, false),
+                    new(CKA.CKA_ENCRYPT, true), new(CKA.CKA_SENSITIVE, true), new(CKA.CKA_LABEL, label),
+                ]);
+
+                // The control: a well-formed block around a 32-byte value unwraps.
+                byte[] good = RsaPkcs1BadBlock("no separator");
+                good[^33] = 0x00;
+                session.DestroyObject(OrSkip(() => session.UnwrapKey(pkcs1, priv, RawRsaEncrypt(n, e, good), template.Attributes), "an AES key unwrapped with CKM_RSA_PKCS"));
+
+                var messages = new Dictionary<CKR, HashSet<string>>();
+                foreach (string fault in RsaPkcs1UnwrapFaults)
+                {
+                    var codes = new SortedSet<string>(StringComparer.Ordinal);
+                    for (int sample = 0; sample < 3; sample++)
+                    {
+                        byte[] c = RawRsaEncrypt(n, e, RsaPkcs1UnwrapBlock(fault));
+                        try
+                        {
+                            session.DestroyObject(session.UnwrapKey(pkcs1, priv, c, template.Attributes));
+                            codes.Add("CKR_OK");
+                        }
+                        catch (Pkcs11Exception ex)
+                        {
+                            codes.Add(ex.ReturnValue.ToString());
+                            if (!messages.TryGetValue(ex.ReturnValue, out var forCode))
+                                messages[ex.ReturnValue] = forCode = [];
+                            forCode.Add($"{ex.GetType().Name}: {ex.Message}");
+                        }
+                    }
+                    answers[fault] = string.Join(", ", codes);
+                }
+                foreach (var (code, forCode) in messages)
+                    Assert.True(forCode.Count == 1, $"The library answers {code} from C_UnwrapKey in more than one way: {string.Join(" | ", forCode)}.");
+                using var search = new Template([new(CKA.CKA_LABEL, label)]);
+                left = session.FindAllObjects(search.Attributes).Count > 0;
+            }
+            finally { session.DestroyObject(priv); session.DestroyObject(pub); }
+        });
+        leftAnObject = left;
+        return answers;
+    }
+
     // === Raw RSA ================================================================
 
     // A 2048-bit signing key pair for CKM_RSA_X_509, on the token when asked: the lock a module takes on a token

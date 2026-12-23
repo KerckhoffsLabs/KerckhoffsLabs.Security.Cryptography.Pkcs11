@@ -554,6 +554,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** Final review of the token login model (PR #365, finding I1)
 
+### [BL-197] Lift the wolfPKCS11 CKM_RSA_PKCS unwrap-oracle gate once every bad block gets one answer
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/WolfPkcs11BackendFixture.cs` (`WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike`, `UniformRsaPkcs1UnwrapAvailable`)
+- **Problem:** `C_UnwrapKey(CKM_RSA_PKCS)` into an AES template refuses a block that is no PKCS#1 v1.5 encryption block (leading byte, block type, separator, short padding string) with `CKR_WRAPPED_KEY_INVALID`, and a well-formed block around a 15-byte value with `CKR_FUNCTION_FAILED`. A caller who can submit wrapped keys learns whether a chosen ciphertext is PKCS#1-conforming: a Bleichenbacher oracle (ROBOT, Marvin) that recovers any key wrapped under the RSA key. Not yet reported upstream.
+- **Proposed action:** Report it upstream (one code for every failure after the RSA decryption, or implicit rejection). After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.RsaPkcs1UnwrapOracle_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
+
+### [BL-198] Lift the BouncyHsm CKM_RSA_PKCS unwrap-oracle gate once every bad block gets one answer
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/BouncyHsmBackendFixture.cs` (`BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike`, `UniformRsaPkcs1UnwrapAvailable`)
+- **Problem:** `C_UnwrapKey(CKM_RSA_PKCS)` into an AES template refuses a block that is no PKCS#1 v1.5 encryption block with `CKR_WRAPPED_KEY_LEN_RANGE` (for a 256-byte blob under a 2048-bit key), and a well-formed block around a 15-byte value with `CKR_GENERAL_ERROR`. The difference is a Bleichenbacher oracle on the RSA key, as in BL-197. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/bouncyhsm` bump with the fix, `BouncyHsmQuirkTests.RsaPkcs1UnwrapOracle_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
+
 ## Low
 
 ### [BL-187] Async PIN source for `ShareOrLogin` and `ContextAuthentication`
@@ -665,6 +685,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it upstream. After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.WeakHashMlDsaPrehash_QuirkStillPresent` fails. Then set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** wolfSSL v5.9.6 bump
+
+### [BL-199] Lift the SoftHSM2 unwrapped-AES-key-length gate once C_UnwrapKey checks the length
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/SoftHsmBackendFixture.cs` (`SoftHsmChecksAnUnwrappedAesKeyLength`); `vendor/softhsmv2/src/lib/SoftHSM.cpp` (`C_UnwrapKey`)
+- **Problem:** `C_UnwrapKey` checks the unwrapped value's length for a ChaCha20 key only, so a `CKM_RSA_PKCS` block around a 15-byte value becomes a 15-byte `CKK_AES` key (PKCS#11 v3.2 §6.7.1: 16, 24 or 32 bytes; §5.18.4: `CKR_WRAPPED_KEY_INVALID`). With OpenSSL's implicit rejection, a bad block also gives a key, of a synthetic value and length, so SoftHSM2 tells no fault from another and is no unwrap oracle. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/softhsmv2` bump with the fix, `SoftHsmQuirkTests.UnwrappedAesKeyLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
 
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design

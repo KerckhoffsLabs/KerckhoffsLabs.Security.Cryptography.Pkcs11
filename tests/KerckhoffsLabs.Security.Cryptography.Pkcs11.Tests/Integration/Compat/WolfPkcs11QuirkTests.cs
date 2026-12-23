@@ -564,4 +564,15 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11NamesADestroyedKeysRole to true and delete this test.");
     }
+
+    // wolfPKCS11 refuses a bad CKM_RSA_PKCS block and a 15-byte AES value with different codes.
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void RsaPkcs1UnwrapOracle_QuirkStillPresent()
+    {
+        var answers = AlgorithmConformanceTestCases.RsaPkcs1UnwrapAnswers(_backend, out _);
+        string seen = string.Join("; ", answers.Select(a => $"{a.Key}: {a.Value}"));
+        Assert.True(answers["a 15-byte key"] == "CKR_FUNCTION_FAILED" && answers.Where(a => a.Key != "a 15-byte key").All(a => a.Value == "CKR_WRAPPED_KEY_INVALID"),
+            "C_UnwrapKey(CKM_RSA_PKCS) no longer answers a bad block CKR_WRAPPED_KEY_INVALID and a well-formed block around a 15-byte value " +
+            $"CKR_FUNCTION_FAILED ({seen}): set WolfPkcs11BackendFixture.WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike to true and delete this test.");
+    }
 }
