@@ -1212,6 +1212,57 @@ internal static class ObjectConformanceTestCases
         });
     }
 
+    /// <summary>The order CKA_SENSITIVE is given twice in: "<c>TRUE then FALSE</c>" or "<c>FALSE then TRUE</c>".</summary>
+    public static TheoryData<string> ConflictingDuplicates => ["TRUE then FALSE", "FALSE then TRUE"];
+
+    // A template that names CKA_SENSITIVE twice, once TRUE and once FALSE, gives the attribute two values: §4.1.1 point 5
+    // (a set of values that cannot be satisfied together) makes it CKR_TEMPLATE_INCONSISTENT. A module that takes one of
+    // them anyway departs from that, but what it makes must say what it is: refused (any Pkcs11Exception, with nothing
+    // left by label), or an AES key that reads CKA_SENSITIVE = FALSE, or one that reads TRUE and keeps its CKA_VALUE from
+    // being read. A key that claims CKA_SENSITIVE and gives its value fails. SoftHSM2, NSS and Craton HSM take the last
+    // value and FreeHSM the first, each making an honest readable key. The template goes through the session core as
+    // given; the library's own policy refuses any CKA_SENSITIVE = FALSE, so the case runs under AllowInsecure. After
+    // pkcs11-check's test_create_object_with_conflicting_values (https://github.com/mingulov/pkcs11-check,
+    // test_attribute_fuzz.py, 0.3.1), which judges it the same way.
+    internal static void Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(IPkcs11Backend backend, string order)
+    {
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+            string label = $"kl-duplicate-{Guid.NewGuid():N}";
+            using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+            using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, RandomNumberGenerator.GetBytes(32));
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+            using var attrReadable = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+            List<ObjectAttribute> template = order == "TRUE then FALSE"
+                ? [attrClass, attrKeyType, attrToken, attrEncrypt, attrValue, attrLabel, attrSensitive, attrReadable]
+                : [attrClass, attrKeyType, attrToken, attrEncrypt, attrValue, attrLabel, attrReadable, attrSensitive];
+            ObjectHandle? made = null;
+            try
+            {
+                Exception? refusal = Record.Exception(() => made = session.CreateObject(template));
+                if (made is null)
+                {
+                    Assert.True(refusal is Pkcs11Exception, $"CKA_SENSITIVE {order}: C_CreateObject threw {refusal?.GetType().Name}.");
+                    Assert.Empty(session.FindAllObjects([attrLabel]));
+                    return;
+                }
+                using var read = session.GetAttributeValue(made.Value, [CKA.CKA_SENSITIVE, CKA.CKA_VALUE]);
+                Assert.False(read[0].GetValueAsBool() && !read[1].CannotBeRead,
+                    $"CKA_SENSITIVE {order}: the key made reads CKA_SENSITIVE = TRUE and gives its CKA_VALUE.");
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in session.FindAllObjects([attrLabel]))
+                    session.DestroyObject(handle);
+            }
+        });
+    }
+
     // === Read-only attributes ==================================================
 
     // The token gives every object a CKA_UNIQUE_ID of its own, and nobody else can (§4.4.1): two objects and

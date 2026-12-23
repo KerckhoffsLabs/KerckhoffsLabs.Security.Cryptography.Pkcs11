@@ -22,4 +22,8 @@ public sealed class KekTemplateEnforcementTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void Unwrap_OmittedAttributeTemplate_TreatsAsInherited() => KekTemplateEnforcementTestCases.Assert_Unwrap_OmittedAttributeTemplate_TreatsAsInherited(_backend);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.KekTemplateEnforcementAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS does not enforce a wrapping key's CKA_WRAP_TEMPLATE or CKA_UNWRAP_TEMPLATE")]
+    [MemberData(nameof(KekTemplateEnforcementTestCases.DuplicatesAgainstTheUnwrapTemplate), MemberType = typeof(KekTemplateEnforcementTestCases))]
+    public void Unwrap_DuplicatesAgainstTheTemplate_KeepTheProtection(string row) => KekTemplateEnforcementTestCases.Assert_Unwrap_DuplicatesAgainstTheTemplate_KeepTheProtection(_backend, row);
 }

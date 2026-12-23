@@ -153,4 +153,8 @@ public sealed class ObjectConformanceTests_Kryoptic(KryopticBackendFixture backe
         // Kryoptic refuses the wrap with CKR_WRAPPING_KEY_HANDLE_INVALID.
         ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend, refusedWith: CKR.CKR_WRAPPING_KEY_HANDLE_INVALID);
     }
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
 }

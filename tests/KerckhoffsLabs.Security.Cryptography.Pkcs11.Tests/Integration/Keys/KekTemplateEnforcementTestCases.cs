@@ -236,4 +236,60 @@ internal static class KekTemplateEnforcementTestCases
                 core.DestroyObject(handle);
         }
     }
+
+    // === Attributes given twice against CKA_UNWRAP_TEMPLATE ====================
+
+    /// <summary>Which value of CKA_SENSITIVE and CKA_EXTRACTABLE comes first: "<c>the template's first</c>" or "<c>the forbidden first</c>".</summary>
+    public static TheoryData<string> DuplicatesAgainstTheUnwrapTemplate => ["the template's first", "the forbidden first"];
+
+    // The KEK's CKA_UNWRAP_TEMPLATE imposes CKA_SENSITIVE = TRUE and CKA_EXTRACTABLE = FALSE. A C_UnwrapKey template that
+    // gives each twice, once as the KEK's template says and once the other way, must not get the forbidden value past
+    // the check: a module that checks one occurrence and stores the other unwraps a readable key from a KEK that
+    // promises none. It refuses the call (any Pkcs11Exception, CKR_TEMPLATE_INCONSISTENT by §5.18.7, with nothing left
+    // by label), or unwraps a key that is sensitive and not extractable. Through the session core, which sends the
+    // template as given, under AllowInsecure, since the library refuses any CKA_SENSITIVE = FALSE itself. After
+    // pkcs11-check's test_unwrap_template_with_repeated_attributes (https://github.com/mingulov/pkcs11-check,
+    // test_nested_template_enforcement_extended.py, 0.3.1).
+    internal static void Assert_Unwrap_DuplicatesAgainstTheTemplate_KeepTheProtection(IPkcs11Backend backend, string order)
+    {
+        backend.RequireMechanisms(CKM.CKM_AES_KEY_WRAP);
+        using var session = OpenSession(backend);
+        using var kek = session.GenerateAesKeyEncryptionKey();
+        using var target = GenerateWrappableTargetKey(session);
+        byte[] wrapped = Wrap(kek, target);
+        var core = session.Core;
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+
+        string label = $"kl-unwrap-duplicate-{Guid.NewGuid():N}";
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+        using var attrReadable = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var attrUnextractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, false);
+        using var attrExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        List<ObjectAttribute> template = order == "the template's first"
+            ? [attrClass, attrKeyType, attrToken, attrLabel, attrSensitive, attrUnextractable, attrReadable, attrExtractable]
+            : [attrClass, attrKeyType, attrToken, attrLabel, attrReadable, attrExtractable, attrSensitive, attrUnextractable];
+        ObjectHandle? made = null;
+        try
+        {
+            Exception? refusal = Record.Exception(() => made = core.UnwrapKey(new Mechanism(CKM.CKM_AES_KEY_WRAP), kek.PrivateHandle, wrapped, template));
+            if (made is null)
+            {
+                Assert.True(refusal is Pkcs11Exception, $"{order}: C_UnwrapKey threw {refusal?.GetType().Name}.");
+                Assert.Empty(core.FindAllObjects([attrLabel]));
+                return;
+            }
+            using var read = core.GetAttributeValue(made.Value, [CKA.CKA_SENSITIVE, CKA.CKA_EXTRACTABLE]);
+            Assert.True(read[0].GetValueAsBool(), $"{order}: the unwrapped key is not CKA_SENSITIVE, which the KEK's CKA_UNWRAP_TEMPLATE imposes.");
+            Assert.False(read[1].GetValueAsBool(), $"{order}: the unwrapped key is CKA_EXTRACTABLE, which the KEK's CKA_UNWRAP_TEMPLATE forbids.");
+        }
+        finally
+        {
+            foreach (ObjectHandle handle in core.FindAllObjects([attrLabel]))
+                core.DestroyObject(handle);
+        }
+    }
 }

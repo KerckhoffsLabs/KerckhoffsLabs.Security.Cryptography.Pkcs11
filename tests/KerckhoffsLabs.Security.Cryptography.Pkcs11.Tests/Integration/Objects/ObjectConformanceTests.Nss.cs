@@ -174,4 +174,8 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS wraps a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK (NssBackendFixture.NssHoldsAWrapWithTrustedKeyToATrustedKek).");
         ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend);
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
 }

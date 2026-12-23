@@ -189,4 +189,8 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
         // Craton HSM refuses the wrap with CKR_KEY_FUNCTION_NOT_PERMITTED.
         ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend, refusedWith: CKR.CKR_KEY_FUNCTION_NOT_PERMITTED);
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
 }
