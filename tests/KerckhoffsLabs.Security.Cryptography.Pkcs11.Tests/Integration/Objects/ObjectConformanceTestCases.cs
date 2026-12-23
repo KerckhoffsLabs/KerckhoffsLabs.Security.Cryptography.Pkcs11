@@ -656,7 +656,8 @@ internal static class ObjectConformanceTestCases
     // tables do not require a key to have (the RSA CRT values, the ML-DSA and ML-KEM seed) may instead be
     // CKR_ATTRIBUTE_TYPE_INVALID, the answer for an attribute the key does not hold (case 2), with the same
     // length. Then one read of every secret part, an attribute the key type does not have, CKA_LABEL and
-    // CKA_KEY_TYPE answers one of those two codes, marks the first ones unavailable and still fills the last two.
+    // CKA_KEY_TYPE answers one of those two codes, marks the first ones unavailable, leaves their slices of the
+    // buffer as they were, and still fills the last two, under two different fills.
     internal static void Assert_SensitivePrivateKey_HidesItsSecretParts(IPkcs11Backend backend, string keyType)
     {
         (CKM generation, CKK type, CKA[] required, CKA[] optional, CKA foreign) = keyType switch
@@ -725,34 +726,45 @@ internal static class ObjectConformanceTestCases
                         Assert.True(written.All(b => b == 0), $"{keyType} {part}: the module wrote into the buffer of a value it may not reveal.");
                     }
 
-                    // The mixed read: each attribute in its own slice of the buffer.
+                    // The mixed read: each attribute in its own slice of the buffer, filled first. The refused slices
+                    // keep the fill byte for byte. Read twice, with two fills, so that a label or key type read back
+                    // is one the module wrote, not one the fill happened to hold.
                     CKA[] hidden = [.. required, .. optional, foreign];
                     const int slice = 512;
                     int sliceCount = hidden.Length + 2;
                     Assert.True(sliceCount * slice <= bufferLength);
-                    CK_ATTRIBUTE[] mixed = [.. hidden.Append(CKA.CKA_LABEL).Append(CKA.CKA_KEY_TYPE).Select((attribute, i) => new CK_ATTRIBUTE
+                    foreach (byte fill in (byte[])[0xA5, 0x5A])
                     {
-                        type = (NativeCULong)(ulong)attribute,
-                        value = buffer + (i * slice),
-                        valueLen = (NativeCULong)(ulong)slice,
-                    })];
-                    CKR mixedRv = lowLevel.C_GetAttributeValue(sid, key, mixed);
-                    Assert.True(mixedRv is CKR.CKR_ATTRIBUTE_SENSITIVE or CKR.CKR_ATTRIBUTE_TYPE_INVALID, $"{keyType} mixed read: C_GetAttributeValue returned {mixedRv}.");
-                    for (int i = 0; i < hidden.Length; i++)
-                    {
-                        Assert.True((ulong)mixed[i].valueLen == CK.CK_UNAVAILABLE_INFORMATION,
-                            $"{keyType} mixed read: {hidden[i]}'s ulValueLen is {(ulong)mixed[i].valueLen}, not CK_UNAVAILABLE_INFORMATION.");
+                        CK_ATTRIBUTE[] mixed = [.. hidden.Append(CKA.CKA_LABEL).Append(CKA.CKA_KEY_TYPE).Select((attribute, i) => new CK_ATTRIBUTE
+                        {
+                            type = (NativeCULong)(ulong)attribute,
+                            value = buffer + (i * slice),
+                            valueLen = (NativeCULong)(ulong)slice,
+                        })];
+                        byte[] filled = new byte[sliceCount * slice];
+                        filled.AsSpan().Fill(fill);
+                        Marshal.Copy(filled, 0, buffer, filled.Length);
+                        CKR mixedRv = lowLevel.C_GetAttributeValue(sid, key, mixed);
+                        Marshal.Copy(buffer, filled, 0, filled.Length);
+                        Assert.True(mixedRv is CKR.CKR_ATTRIBUTE_SENSITIVE or CKR.CKR_ATTRIBUTE_TYPE_INVALID, $"{keyType} mixed read: C_GetAttributeValue returned {mixedRv}.");
+                        for (int i = 0; i < hidden.Length; i++)
+                        {
+                            Assert.True((ulong)mixed[i].valueLen == CK.CK_UNAVAILABLE_INFORMATION,
+                                $"{keyType} mixed read: {hidden[i]}'s ulValueLen is {(ulong)mixed[i].valueLen}, not CK_UNAVAILABLE_INFORMATION.");
+                            int written = filled.AsSpan(i * slice, slice).IndexOfAnyExcept(fill);
+                            Assert.True(written < 0, $"{keyType} mixed read: the module wrote into {hidden[i]}'s slice, at byte {written}, though it refused it.");
+                        }
+                        byte[] labelBytes = System.Text.Encoding.UTF8.GetBytes(label);
+                        Assert.True((ulong)mixed[^2].valueLen == (ulong)labelBytes.Length, $"{keyType} mixed read: CKA_LABEL's ulValueLen is {(ulong)mixed[^2].valueLen}.");
+                        byte[] readLabel = new byte[labelBytes.Length];
+                        Marshal.Copy(mixed[^2].value, readLabel, 0, readLabel.Length);
+                        Assert.Equal(labelBytes, readLabel);
+                        int ulongSize = Unsafe.SizeOf<NativeCULong>();
+                        Assert.True((ulong)mixed[^1].valueLen == (ulong)ulongSize, $"{keyType} mixed read: CKA_KEY_TYPE's ulValueLen is {(ulong)mixed[^1].valueLen}.");
+                        byte[] readType = new byte[ulongSize];
+                        Marshal.Copy(mixed[^1].value, readType, 0, ulongSize);
+                        Assert.Equal((ulong)type, (ulong)MemoryMarshal.Read<NativeCULong>(readType));
                     }
-                    byte[] labelBytes = System.Text.Encoding.UTF8.GetBytes(label);
-                    Assert.True((ulong)mixed[^2].valueLen == (ulong)labelBytes.Length, $"{keyType} mixed read: CKA_LABEL's ulValueLen is {(ulong)mixed[^2].valueLen}.");
-                    byte[] readLabel = new byte[labelBytes.Length];
-                    Marshal.Copy(mixed[^2].value, readLabel, 0, readLabel.Length);
-                    Assert.Equal(labelBytes, readLabel);
-                    int ulongSize = Unsafe.SizeOf<NativeCULong>();
-                    Assert.True((ulong)mixed[^1].valueLen == (ulong)ulongSize, $"{keyType} mixed read: CKA_KEY_TYPE's ulValueLen is {(ulong)mixed[^1].valueLen}.");
-                    byte[] readType = new byte[ulongSize];
-                    Marshal.Copy(mixed[^1].value, readType, 0, ulongSize);
-                    Assert.Equal((ulong)type, (ulong)MemoryMarshal.Read<NativeCULong>(readType));
                 }
                 finally { Marshal.FreeHGlobal(buffer); }
             }
