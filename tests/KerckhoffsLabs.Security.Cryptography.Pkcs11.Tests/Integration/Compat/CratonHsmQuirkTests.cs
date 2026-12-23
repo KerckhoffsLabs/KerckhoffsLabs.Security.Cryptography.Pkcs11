@@ -153,4 +153,16 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"A wrong SO PIN now raises CKF_SO_PIN_COUNT_LOW ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmReportsThePinCountFlags to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("encrypt; empty")]
+    [InlineData("wrapping key; names another")]
+    [InlineData("unwrapping key; empty")]
+    public void KeysAllowedMechanisms_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was done", StringComparison.Ordinal),
+            $"Craton HSM now holds a key to its CKA_ALLOWED_MECHANISMS ({row}: {failure?.Message ?? "the case passes"}): make " +
+            "CratonHsmBackendFixture.CratonHsmEnforcesTheKeysAllowedMechanisms true and delete this test.");
+    }
 }

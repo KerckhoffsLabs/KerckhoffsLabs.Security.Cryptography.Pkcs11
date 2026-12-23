@@ -323,6 +323,14 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool CratonHsmReportsThePinCountFlags = false;
 
+    /// <summary>
+    /// False while a key's own <c>CKA_ALLOWED_MECHANISMS</c> is not enforced: a key whose list names another mechanism,
+    /// or is empty, still encrypts with <c>CKM_AES_CBC_PAD</c> and wraps and unwraps with <c>CKM_AES_KEY_WRAP</c>.
+    /// PKCS#11 v3.2 §4.8 Table 26 (KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced). Not yet
+    /// reported upstream. CratonHsmQuirkTests.KeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmEnforcesTheKeysAllowedMechanisms = false;
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="CratonHsmReportsThePinCountFlags"/>.</summary>
     public static bool PinCountFlagsAvailable => CratonHsmAvailable && CratonHsmReportsThePinCountFlags;
 

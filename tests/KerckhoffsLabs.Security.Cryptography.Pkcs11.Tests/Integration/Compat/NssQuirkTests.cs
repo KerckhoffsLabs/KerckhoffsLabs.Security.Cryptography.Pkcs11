@@ -281,4 +281,18 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"NSS no longer derives with a parameter key whose CKA_DERIVE is FALSE ({row}: {failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssChecksTheParameterKeysDerive true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("encrypt; empty")]
+    [InlineData("sign; names another")]
+    [InlineData("derive base; names another")]
+    [InlineData("wrapping key; empty")]
+    [InlineData("unwrapping key; names another")]
+    public void KeysAllowedMechanisms_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was done", StringComparison.Ordinal),
+            $"NSS now holds a key to its CKA_ALLOWED_MECHANISMS ({row}: {failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssEnforcesTheKeysAllowedMechanisms true and delete this test.");
+    }
 }

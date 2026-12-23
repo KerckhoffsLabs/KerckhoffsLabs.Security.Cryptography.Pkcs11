@@ -35,4 +35,13 @@ public sealed class KeyCapabilityEnforcementTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.KemUsageRefusalAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS encapsulates and decapsulates under keys without the usage")]
     public void Decapsulate_WithDecapsulateFalse_IsKeyFunctionNotPermitted() => KeyCapabilityEnforcementTestCases.Assert_Kem_WithCapabilityFalse_IsKeyFunctionNotPermitted(_backend, encapsulate: false);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(KeyCapabilityEnforcementTestCases.AllowedMechanismLists), MemberType = typeof(KeyCapabilityEnforcementTestCases))]
+    public void AllowedMechanisms_AreEnforced(string row)
+    {
+        if (!row.EndsWith("names it", StringComparison.Ordinal) && !NssBackendFixture.NssEnforcesTheKeysAllowedMechanisms)
+            Assert.Skip("NSS ignores a key's own CKA_ALLOWED_MECHANISMS (NssBackendFixture.NssEnforcesTheKeysAllowedMechanisms).");
+        KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row);
+    }
 }

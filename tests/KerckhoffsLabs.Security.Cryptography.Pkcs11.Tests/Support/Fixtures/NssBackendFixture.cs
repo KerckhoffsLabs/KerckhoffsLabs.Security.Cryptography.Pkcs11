@@ -634,6 +634,15 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool NssChecksTheParameterKeysDerive = false;
 
+    /// <summary>
+    /// False while a key's own <c>CKA_ALLOWED_MECHANISMS</c> is not enforced: a key whose list names another mechanism,
+    /// or is empty, still encrypts, signs, derives, wraps and unwraps with the one it leaves out, and the list reads back as
+    /// set. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key"
+    /// (KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced). Not yet reported upstream.
+    /// NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssEnforcesTheKeysAllowedMechanisms = false;
+
     public NssBackendFixture()
     {
         string? libPath = Settings.NssLibraryPath ?? BuiltLibraryPath();

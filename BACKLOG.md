@@ -606,6 +606,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
+### [BL-193] Report NSS and Craton HSM ignoring a key's own CKA_ALLOWED_MECHANISMS
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssEnforcesTheKeysAllowedMechanisms`), `CratonHsmBackendFixture.cs` (`CratonHsmEnforcesTheKeysAllowedMechanisms`)
+- **Problem:** A key whose `CKA_ALLOWED_MECHANISMS` names another mechanism, or is empty, still does what the list leaves out: on NSS it encrypts, signs, derives, wraps and unwraps; on Craton HSM it encrypts, wraps and unwraps (the HMAC and derive rows skip there). Both read the list back as set, so a caller who restricts a key believes it is restricted. PKCS#11 v3.2 §4.8 Table 26. Found with `KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced`. opencryptoki is expected to behave as NSS (pkcs11-check 8df40df3) but is unverified locally.
+- **Proposed action:** Report both upstream. After a bump with the fix, `NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent` or `CratonHsmQuirkTests.KeysAllowedMechanisms_QuirkStillPresent` fails; flip the flag and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low
