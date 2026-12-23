@@ -586,6 +586,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** CI crash on PR #458
 
+### [BL-190] Lift the wolfPKCS11 unaligned-digest-state gate once C_GetOperationState saves into any buffer
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/WolfPkcs11BackendFixture.cs` (`WolfPkcs11SavesADigestStateIntoAnyBuffer`, `UnalignedDigestStateAvailable`); `vendor/wolfpkcs11/src/internal.c` (`WP11_GetOperationState`)
+- **Problem:** Since wolfSSL 5.9.6, `wc_Sha256Copy` and `wc_Sha224Copy` refuse a destination that is not 16-byte aligned on x86-64 (`BAD_ALIGN_E`, wolfSSL 43cd1723f). wolfPKCS11 v2.2.0 copies the hash context straight into the caller's `pOperationState`, 8 bytes in, and ignores the result, so `C_GetOperationState` of a SHA-256 or SHA-224 digest answers `CKR_OK` without saving anything when that address is misaligned, and the state restored from it finishes to a wrong digest. PKCS#11 v3.2 §5.6 puts no alignment on the buffer. Not yet reported upstream; the draft is with the maintainer.
+- **Proposed action:** Report it to wolfSSL/wolfPKCS11 (copy through an aligned context, and check the copy's result). After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.UnalignedDigestState_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** wolfSSL v5.9.6 bump
+
+### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/WolfPkcs11BackendFixture.cs` (`WolfPkcs11RefusesAWeakHashMlDsaPrehashAsAParameter`, `WeakHashMlDsaPrehashRefusalAvailable`)
+- **Problem:** wolfSSL 5.9.6 refuses a HashML-DSA pre-hash of less collision strength than the parameter set's (FIPS 204 §5.4: SHA-256 under ML-DSA-65 or -87), which a token may do. wolfPKCS11 v2.2.0 lets `C_SignInit` through and answers `C_Sign` with `CKR_FUNCTION_FAILED`, so a caller cannot tell a declined hash from a failing token; PKCS#11 v3.2 §5.1.6 has `CKR_MECHANISM_PARAM_INVALID`. Not yet reported upstream; the draft is with the maintainer.
+- **Proposed action:** Report it upstream. After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.WeakHashMlDsaPrehash_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** wolfSSL v5.9.6 bump
+
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design
 - **Severity:** Low
@@ -772,7 +792,7 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Raised by:** QA C
 
 ### [BL-155] ⚠️ PARTIALLY RESOLVED — Vendored submodules are pinned to untagged upstream commits, with no in-tree record of why and no review gate on bumps
-- **Status:** Partially resolved 2026-10-29 (#211, #128, #242, #243, #261, the FreeHSM v2.5.1, v2.6.0, v2.6.1, v2.7.0, v2.8.0, v2.9.0 and v2.10.0 bumps, the opencryptoki v3.28.0 bump, the NSS 3.133, 3.134 and 3.135 bumps, the Kryoptic v1.5.5 bump, the BouncyHsm v2.4.0 bump, the Craton HSM v0.11.5 bump, and the SoftHSMv2 3b019dd bump). `.github/CODEOWNERS` assigns every path to the maintainer, and the main ruleset requires a code owner's review (#211, 2026-10-19). The `ci.yml` comment described the opencryptoki pin correctly as master after v3.27.0 (#128). NSS, Kryoptic, BouncyHsm, pkcs11-mock, FreeHSM, opencryptoki and Craton HSM are pinned to release tags (`NSS_3_135_RTM`, `v1.5.5`, `v2.4.0`, `v2.0.0`, `v2.10.0`, `v3.28.0`, `v0.11.5`; #242, #243, #261 and the FreeHSM, opencryptoki, NSS, Kryoptic, BouncyHsm and Craton HSM bumps). BouncyHsm had sat on `8592a1d1`, an untagged harrison314/BouncyHsm main commit past v2.3.4, since #288; v2.4.0 is a tag again. craton-hsm-core had no upstream tags through v0.11.2 (`0ac399ea`, its version bump); upstream tags releases since, and v0.11.5 is one.
+- **Status:** Partially resolved 2026-10-29 (#211, #128, #242, #243, #261, the FreeHSM v2.5.1, v2.6.0, v2.6.1, v2.7.0, v2.8.0, v2.9.0 and v2.10.0 bumps, the opencryptoki v3.28.0 bump, the NSS 3.133, 3.134 and 3.135 bumps, the Kryoptic v1.5.5 bump, the BouncyHsm v2.4.0 bump, the Craton HSM v0.11.5 bump, the SoftHSMv2 3b019dd bump, and the wolfSSL v5.9.6 bump). `.github/CODEOWNERS` assigns every path to the maintainer, and the main ruleset requires a code owner's review (#211, 2026-10-19). The `ci.yml` comment described the opencryptoki pin correctly as master after v3.27.0 (#128). NSS, Kryoptic, BouncyHsm, pkcs11-mock, FreeHSM, opencryptoki, Craton HSM and wolfSSL are pinned to release tags (`NSS_3_135_RTM`, `v1.5.5`, `v2.4.0`, `v2.0.0`, `v2.10.0`, `v3.28.0`, `v0.11.5`, `v5.9.6-stable`; #242, #243, #261 and the FreeHSM, opencryptoki, NSS, Kryoptic, BouncyHsm and Craton HSM bumps). BouncyHsm had sat on `8592a1d1`, an untagged harrison314/BouncyHsm main commit past v2.3.4, since #288; v2.4.0 is a tag again. craton-hsm-core had no upstream tags through v0.11.2 (`0ac399ea`, its version bump); upstream tags releases since, and v0.11.5 is one.
 - **Area:** Release Eng
 - **Severity:** Low
 - **Effort:** S
