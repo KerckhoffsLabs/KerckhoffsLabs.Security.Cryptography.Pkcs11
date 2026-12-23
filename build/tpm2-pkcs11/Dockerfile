@@ -135,20 +135,16 @@ RUN cd wolftpm \
 # The TCG's TPM 2.0 reference implementation, as its simulator (tpm2-simulator, speaking the mssim
 # protocol): the third TPM the fixture can run, the one the specification itself describes. Built with
 # its autotools files, which upstream keeps for the move to CMake but no longer supports (CMake on Linux
-# is experimental and installs in stages); two patches make them build here:
+# is experimental and installs in stages); tcg-tpm-autotools-vendor-command.patch makes them build here:
+# the autotools build leaves out the vendor command handler (Vendor_TCG_Test.c) the CMake build links,
+# so the simulator didn't link. Not reported upstream.
 #
-# tcg-tpm-openssl-4.patch: the reference code reaches into OpenSSL's private struct bignum_st, so it
-# refuses an OpenSSL newer than the ones checked (up to 3.5). Wolfi has 4.0; the struct is unchanged
-# in 4.0.3's crypto/bn/bn_local.h, so the check is moved past 4.0.
-#
-# tcg-tpm-autotools-vendor-command.patch: the autotools build leaves out the vendor command handler
-# (Vendor_TCG_Test.c) the CMake build links, so the simulator didn't link.
-#
-# Neither is reported upstream. OpenSSL 3.0 deprecated some of what it calls; those warnings stay warnings.
+# The reference code reaches into OpenSSL's private struct bignum_st, so it refuses an OpenSSL newer
+# than the ones checked; since V184.1 that is up to 4.0, which Wolfi has. OpenSSL 3.0 deprecated some
+# of what it calls; those warnings stay warnings.
 COPY --from=tcg-tpm . tcg-tpm
-COPY tcg-tpm-openssl-4.patch tcg-tpm-autotools-vendor-command.patch /src/
+COPY tcg-tpm-autotools-vendor-command.patch /src/
 RUN cd tcg-tpm \
-    && patch -p1 < /src/tcg-tpm-openssl-4.patch \
     && patch -p1 < /src/tcg-tpm-autotools-vendor-command.patch \
     && cd TPMCmd \
     && ./bootstrap \
