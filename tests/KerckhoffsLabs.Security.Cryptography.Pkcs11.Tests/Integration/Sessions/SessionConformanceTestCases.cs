@@ -1568,6 +1568,273 @@ internal static class SessionConformanceTestCases
         finally { TestKeys.LogoutIfRequired(backend, other); }
     }
 
+    // === Session limits and closing ============================================
+
+    // A ulong from C_GetTokenInfo that is a number: neither CK_UNAVAILABLE_INFORMATION nor CK_EFFECTIVELY_INFINITE.
+    private static bool IsFinite(ulong value) => value != CK.CK_UNAVAILABLE_INFORMATION && value != CK.CK_EFFECTIVELY_INFINITE;
+
+    // Opens sessions on the slot until the module refuses one, at most limit + 1 tries; returns the sessions opened and
+    // the refusal (CKR_OK if none came).
+    private static (List<NativeCULong> Opened, CKR Refusal) OpenUntilRefused(LowLevelPkcs11Library lowLevel, NativeCULong slot, bool readWrite, ulong limit)
+    {
+        var opened = new List<NativeCULong>();
+        ulong flags = CKF.CKF_SERIAL_SESSION | (readWrite ? CKF.CKF_RW_SESSION : 0UL);
+        for (ulong i = 0; i <= limit; i++)
+        {
+            CKR rv = lowLevel.C_OpenSession(slot, (NativeCULong)flags, out NativeCULong session);
+            if (rv != CKR.CKR_OK)
+                return (opened, rv);
+            opened.Add(session);
+        }
+        return (opened, CKR.CKR_OK);
+    }
+
+    /// <summary>
+    /// A token that advertises a finite <c>ulMaxSessionCount</c> or <c>ulMaxRwSessionCount</c> (CK_TOKEN_INFO) enforces
+    /// it: sessions open up to the limit, counting those the application already had, and the next is
+    /// <c>CKR_SESSION_COUNT</c> (§5.6.1); at the read/write limit a read-only session still opens; and closing one
+    /// session makes room for the next. <c>ulSessionCount</c> and <c>ulRwSessionCount</c>, where reported, count the
+    /// sessions opened. The library's session lending and its <c>CKR_SESSION_COUNT</c> explanations rely on the limits
+    /// meaning what they say. A limit above <paramref name="cap"/> is not tried.
+    /// </summary>
+    internal static void Assert_AdvertisedSessionLimits_AreEnforced(IPkcs11Backend backend, ulong cap = 2048)
+    {
+        Pkcs11Slot slot = Slot(backend);
+        TokenInfo info = slot.GetTokenInfo();
+        ulong max = info.MaxSessionCount;
+        ulong maxRw = info.MaxRwSessionCount;
+        bool sessionsTried = IsFinite(max) && max <= cap;
+        bool rwTried = IsFinite(maxRw) && maxRw <= cap && (!IsFinite(max) || maxRw < max);
+        if (!sessionsTried && !rwTried)
+        {
+            Assert.Skip($"The token advertises ulMaxSessionCount {max} and ulMaxRwSessionCount {maxRw}: no finite limit of at " +
+                $"most {cap} to try.");
+        }
+
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        var opened = new List<NativeCULong>();
+        try
+        {
+            if (rwTried)
+            {
+                ulong openRw = info.RwSessionCount;
+                (List<NativeCULong> rw, CKR refusal) = OpenUntilRefused(lowLevel, backend.SlotId, readWrite: true, maxRw);
+                opened.AddRange(rw);
+                AssertRv(CKR.CKR_SESSION_COUNT, refusal, $"C_OpenSession (read/write) past ulMaxRwSessionCount {maxRw}, after {rw.Count}");
+                if (IsFinite(openRw))
+                {
+                    Assert.True(openRw + (ulong)rw.Count == maxRw,
+                        $"The token refused a read/write session with {openRw} + {rw.Count} open, and advertises ulMaxRwSessionCount {maxRw}.");
+                }
+                ulong reportedRw = slot.GetTokenInfo().RwSessionCount;
+                if (IsFinite(reportedRw))
+                    Assert.Equal(maxRw, reportedRw);
+
+                if (!IsFinite(max) || (ulong)opened.Count + info.SessionCount < max)
+                {
+                    AssertRv(CKR.CKR_OK, lowLevel.C_OpenSession(backend.SlotId, (NativeCULong)CKF.CKF_SERIAL_SESSION, out NativeCULong readOnly),
+                        "C_OpenSession (read-only) at the read/write limit");
+                    opened.Add(readOnly);
+                }
+
+                AssertRv(CKR.CKR_OK, lowLevel.C_CloseSession(rw[^1]), "C_CloseSession");
+                opened.Remove(rw[^1]);
+                AssertRv(CKR.CKR_OK, lowLevel.C_OpenSession(backend.SlotId, (NativeCULong)(CKF.CKF_SERIAL_SESSION | CKF.CKF_RW_SESSION), out NativeCULong again),
+                    "C_OpenSession (read/write) after one closed");
+                opened.Add(again);
+            }
+
+            if (sessionsTried)
+            {
+                ulong open = slot.GetTokenInfo().SessionCount;
+                (List<NativeCULong> more, CKR refusal) = OpenUntilRefused(lowLevel, backend.SlotId, readWrite: false, max);
+                opened.AddRange(more);
+                AssertRv(CKR.CKR_SESSION_COUNT, refusal, $"C_OpenSession past ulMaxSessionCount {max}, after {more.Count} more");
+                if (IsFinite(open))
+                {
+                    Assert.True(open + (ulong)more.Count == max,
+                        $"The token refused a session with {open} + {more.Count} open, and advertises ulMaxSessionCount {max}.");
+                }
+                ulong reported = slot.GetTokenInfo().SessionCount;
+                if (IsFinite(reported))
+                    Assert.Equal(max, reported);
+
+                NativeCULong last = opened[^1];
+                AssertRv(CKR.CKR_OK, lowLevel.C_CloseSession(last), "C_CloseSession");
+                opened.Remove(last);
+                AssertRv(CKR.CKR_OK, lowLevel.C_OpenSession(backend.SlotId, (NativeCULong)CKF.CKF_SERIAL_SESSION, out NativeCULong again),
+                    "C_OpenSession after one closed");
+                opened.Add(again);
+            }
+        }
+        finally
+        {
+            foreach (NativeCULong session in opened)
+                lowLevel.C_CloseSession(session);
+        }
+    }
+
+    private static unsafe CKR CreateDataObject(LowLevelPkcs11Library lowLevel, NativeCULong session, byte[] label, out NativeCULong handle)
+    {
+        byte no = 0;
+        NativeCULong dataClass = (NativeCULong)(ulong)CKO.CKO_DATA;
+        fixed (byte* labelPtr = label)
+        {
+            CK_ATTRIBUTE[] template =
+            [
+                new() { type = (NativeCULong)(ulong)CKA.CKA_CLASS, value = (IntPtr)(&dataClass), valueLen = (NativeCULong)(ulong)sizeof(NativeCULong) },
+                new() { type = (NativeCULong)(ulong)CKA.CKA_TOKEN, value = (IntPtr)(&no), valueLen = (NativeCULong)1UL },
+                new() { type = (NativeCULong)(ulong)CKA.CKA_LABEL, value = (IntPtr)labelPtr, valueLen = (NativeCULong)(ulong)label.Length },
+            ];
+            return lowLevel.C_CreateObject(session, template, out handle);
+        }
+    }
+
+    private static unsafe ulong CountLabelled(LowLevelPkcs11Library lowLevel, NativeCULong session, byte[] label)
+    {
+        fixed (byte* labelPtr = label)
+        {
+            CK_ATTRIBUTE[] template = [new() { type = (NativeCULong)(ulong)CKA.CKA_LABEL, value = (IntPtr)labelPtr, valueLen = (NativeCULong)(ulong)label.Length }];
+            AssertRv(CKR.CKR_OK, lowLevel.C_FindObjectsInit(session, template), "C_FindObjectsInit");
+            var found = new NativeCULong[4];
+            CKR rv = lowLevel.C_FindObjects(session, found, out NativeCULong count);
+            AssertRv(CKR.CKR_OK, lowLevel.C_FindObjectsFinal(session), "C_FindObjectsFinal");
+            AssertRv(CKR.CKR_OK, rv, "C_FindObjects");
+            return (ulong)count;
+        }
+    }
+
+    /// <summary>
+    /// <c>C_CloseSession</c> and <c>C_CloseAllSessions</c> on a real module, through the raw dispatch, with their return
+    /// codes checked. Closing the session that logged in leaves the others in the user's state (a login is the
+    /// application's, §5.6); <c>C_CloseAllSessions</c> then closes every session on the slot, so each handle is
+    /// <c>CKR_SESSION_HANDLE_INVALID</c>, the token is logged out (§5.6.4: closing the last session logs the user out) and
+    /// the session objects are gone (§5.6.2). On the scratch token where the fixture has one, initialized afresh; otherwise
+    /// on the fixture's token, only while the application has no session open there, which the call would close too.
+    /// </summary>
+    internal static void Assert_CloseAllSessions_InvalidatesEveryHandleAndLogsOut(IPkcs11Backend backend)
+    {
+        NativeCULong slotId;
+        ReadOnlyMemory<byte> userPin;
+        if (backend.ScratchSlotId is { } scratch)
+        {
+            Integration.Auth.TokenAdministrationTestCases.ProvisionScratch(backend, $"kl-closeall-{Guid.NewGuid():N}"[..24],
+                Integration.Auth.TokenAdministrationTestCases.ScratchUserPin);
+            slotId = scratch;
+            userPin = Integration.Auth.TokenAdministrationTestCases.ScratchUserPin.ToArray();
+        }
+        else
+        {
+            ulong open = Slot(backend).GetTokenInfo().SessionCount;
+            if (open != 0)
+            {
+                string count = open == CK.CK_UNAVAILABLE_INFORMATION ? "does not report ulSessionCount" : $"reports ulSessionCount {open}";
+                Assert.Skip($"The fixture's token {count}, and it has no scratch token: C_CloseAllSessions could close sessions " +
+                    "the case did not open.");
+            }
+            slotId = backend.SlotId;
+            userPin = backend.UserPin;
+        }
+
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        bool login = backend.RequiresUserLogin;
+        byte[] label = System.Text.Encoding.ASCII.GetBytes($"kl-closeall-o-{Guid.NewGuid():N}");
+        NativeCULong first = OpenRawSession(lowLevel, slotId);
+        NativeCULong second = OpenRawSession(lowLevel, slotId);
+        NativeCULong readOnly = OpenRawSession(lowLevel, slotId, readWrite: false);
+        bool closedAll = false;
+        try
+        {
+            if (login)
+                AssertRv(CKR.CKR_OK, lowLevel.C_Login(first, CKU.CKU_USER, userPin.Span), "C_Login");
+            AssertRv(CKR.CKR_OK, CreateDataObject(lowLevel, second, label, out _), "C_CreateObject (a session object)");
+
+            AssertRv(CKR.CKR_OK, lowLevel.C_CloseSession(first), "C_CloseSession of the session that logged in");
+            AssertRv(CKR.CKR_SESSION_HANDLE_INVALID, lowLevel.C_GetSessionInfo(first, out _), "C_GetSessionInfo on the closed session");
+            Assert.Equal(login ? CKS.CKS_RW_USER_FUNCTIONS : CKS.CKS_RW_PUBLIC_SESSION, (CKS)(ulong)SessionInfo(lowLevel, second).State);
+            Assert.Equal(login ? CKS.CKS_RO_USER_FUNCTIONS : CKS.CKS_RO_PUBLIC_SESSION, (CKS)(ulong)SessionInfo(lowLevel, readOnly).State);
+            Assert.Equal(1UL, CountLabelled(lowLevel, readOnly, label));
+
+            AssertRv(CKR.CKR_OK, lowLevel.C_CloseAllSessions(slotId), "C_CloseAllSessions");
+            closedAll = true;
+            AssertRv(CKR.CKR_SESSION_HANDLE_INVALID, lowLevel.C_GetSessionInfo(second, out _), "C_GetSessionInfo after C_CloseAllSessions");
+            AssertRv(CKR.CKR_SESSION_HANDLE_INVALID, lowLevel.C_GetSessionInfo(readOnly, out _), "C_GetSessionInfo (read-only) after C_CloseAllSessions");
+            AssertRv(CKR.CKR_SESSION_HANDLE_INVALID, lowLevel.C_CloseSession(second), "C_CloseSession after C_CloseAllSessions");
+
+            NativeCULong after = OpenRawSession(lowLevel, slotId);
+            try
+            {
+                Assert.Equal(CKS.CKS_RW_PUBLIC_SESSION, (CKS)(ulong)SessionInfo(lowLevel, after).State);
+                Assert.Equal(0UL, CountLabelled(lowLevel, after, label));
+            }
+            finally { AssertRv(CKR.CKR_OK, lowLevel.C_CloseSession(after), "C_CloseSession"); }
+        }
+        finally
+        {
+            if (!closedAll)
+            {
+                lowLevel.C_CloseSession(second);
+                lowLevel.C_CloseSession(readOnly);
+                LogOutTheToken(lowLevel, slotId);
+            }
+        }
+    }
+
+    // === Validation flags ======================================================
+
+    // A CK_SESSION_VALIDATION_FLAGS_TYPE no PKCS#11 version defines (v3.2 defines CKS_LAST_VALIDATION_OK, 1, alone).
+    internal const ulong UndefinedValidationFlagsType = 0x7FFF_FF00UL;
+
+    /// <summary>
+    /// <c>C_GetSessionValidationFlags</c> (PKCS#11 v3.2 §5.6.10) on a module that has it: <c>CKS_LAST_VALIDATION_OK</c>
+    /// is answered <c>CKR_OK</c> on a fresh session and after a SHA-256 digest in it; a type no version defines gives no
+    /// flags (a refusal, or <c>CKR_OK</c> with none: the spec lists no return value for it, and a module that sets flags
+    /// for a type it does not define says something it cannot mean); and a handle no module handed out is
+    /// <c>CKR_SESSION_HANDLE_INVALID</c>. A module without the function (<c>CKR_FUNCTION_NOT_SUPPORTED</c>, or a v2.40 or
+    /// v3.0 function list) skips.
+    /// </summary>
+    /// <param name="backend">The backend.</param>
+    /// <param name="readsTheType">
+    /// <see langword="false"/> on a module that answers any type with the flags of <c>CKS_LAST_VALIDATION_OK</c> (a gap
+    /// the backend's quirk tests track): the undefined type is then not asserted.
+    /// </param>
+    internal static void Assert_SessionValidationFlags_AreAnswered(IPkcs11Backend backend, bool readsTheType = true)
+    {
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        NativeCULong session = OpenRawSession(lowLevel, backend.SlotId, readWrite: false);
+        try
+        {
+            var lastOk = (NativeCULong)(ulong)CksValidationFlagsType.CKS_LAST_VALIDATION_OK;
+            CKR rv = lowLevel.C_GetSessionValidationFlags(session, lastOk, out _);
+            if (rv == CKR.CKR_FUNCTION_NOT_SUPPORTED)
+                Assert.Skip("The module has no C_GetSessionValidationFlags (CKR_FUNCTION_NOT_SUPPORTED).");
+            AssertRv(CKR.CKR_OK, rv, "C_GetSessionValidationFlags(CKS_LAST_VALIDATION_OK) on a fresh session");
+
+            if (backend.Supports(CKM.CKM_SHA256))
+            {
+                using (var scope = new MechanismParameterScope())
+                {
+                    CK_MECHANISM sha256 = new Mechanism(CKM.CKM_SHA256).Marshal(scope, out _);
+                    AssertRv(CKR.CKR_OK, lowLevel.C_DigestInit(session, in sha256), "C_DigestInit");
+                }
+                AssertRv(CKR.CKR_OK, lowLevel.C_Digest(session, "validation"u8, new byte[32], lengthOnly: false, out _), "C_Digest");
+                AssertRv(CKR.CKR_OK, lowLevel.C_GetSessionValidationFlags(session, lastOk, out _),
+                    "C_GetSessionValidationFlags(CKS_LAST_VALIDATION_OK) after a digest");
+            }
+
+            if (readsTheType)
+            {
+                rv = lowLevel.C_GetSessionValidationFlags(session, (NativeCULong)UndefinedValidationFlagsType, out NativeCULong undefined);
+                Assert.True(rv != CKR.CKR_OK || (ulong)undefined == 0,
+                    $"C_GetSessionValidationFlags with a type no version defines answered CKR_OK with flags 0x{(ulong)undefined:X}.");
+            }
+
+            AssertRv(CKR.CKR_SESSION_HANDLE_INVALID, lowLevel.C_GetSessionValidationFlags((NativeCULong)0x7EADBEEFUL, lastOk, out _),
+                "C_GetSessionValidationFlags on a handle never handed out");
+        }
+        finally { lowLevel.C_CloseSession(session); }
+    }
+
     // === The library ===========================================================
 
     // A second Pkcs11Library over the same module works alongside the first: the module answers its
