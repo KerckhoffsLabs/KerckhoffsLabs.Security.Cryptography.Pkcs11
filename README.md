@@ -64,9 +64,36 @@ compiled and run against real tokens in CI.
   equivalent, compiled and run in CI.
 - **[API reference](https://kerckhoffslabs.github.io/KerckhoffsLabs.Security.Cryptography.Pkcs11/api/)**: every type and member.
 
+## Tested backends
+
+Every pull request runs the test suite against these PKCS#11 modules. All of them are software tokens or
+TPM simulators that CI builds from vendored source. No hardware HSM runs in CI.
+
+| Module | Version tested | Where it runs |
+|---|---|---|
+| [SoftHSMv2](https://github.com/softhsm/SoftHSMv2) | main `3b019dd` (after 2.7.0) | Linux x64/arm64, macOS arm64/x64, Windows x64/x86/arm64 |
+| [pkcs11-mock](https://github.com/Pkcs11Interop/pkcs11-mock) | v2.0.0 | every platform above |
+| [opencryptoki](https://github.com/opencryptoki/opencryptoki) (soft token) | v3.28.0 | Linux x64 |
+| [NSS](https://github.com/mozilla/nss) softoken | 3.135 | Linux x64 |
+| [Kryoptic](https://github.com/latchset/kryoptic) | v1.5.5 | Linux x64 |
+| [BouncyHsm](https://github.com/harrison314/BouncyHsm) | v2.4.0 | Linux x64 |
+| [Craton HSM](https://github.com/craton-co/craton-hsm-core) | v0.11.5 | Linux x64 |
+| [FreeHSM](https://github.com/afchine1337/freehsm) | v2.11.0 | Linux x64 |
+| [wolfPKCS11](https://github.com/wolfSSL/wolfPKCS11) | v2.2.0 on wolfSSL v5.9.6 | Linux x64 |
+| [tpm2-pkcs11](https://github.com/tpm2-software/tpm2-pkcs11) | master `0207c34` | Linux x64, over swtpm (libtpms: default, FIPS-host and minimal profiles), the TCG reference TPM and IBM's TPM simulator, each with the ESYS database and FAPI stores |
+
+Two more legs keep the PKCS#11 v2.40 path covered: SoftHSM 2.5 and NSS 3.51.
+
+tpm2-pkcs11 also runs over wolfTPM's fwTPM, including its TPM 2.0 v1.85 build. Those legs don't block a
+merge until a wolfTPM fix for its curve probe is vendored.
+
+Modules depart from the specification in places. Each known departure is recorded in the test fixtures,
+with a test that fails once the vendor fixes it. Departures that need upstream action are tracked in
+[BACKLOG.md](https://github.com/KerckhoffsLabs/KerckhoffsLabs.Security.Cryptography.Pkcs11/blob/main/BACKLOG.md).
+
 ## Building from source
 
-The test backends (`pkcs11-mock`, SoftHSMv2, opencryptoki, NSS, Kryoptic, BouncyHsm) are vendored as git
+The test backends ([listed above](#tested-backends)) are vendored as git
 submodules, so clone recursively (or run `git submodule update --init --recursive` in an existing clone):
 
 ```bash
