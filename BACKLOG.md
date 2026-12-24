@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 97, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 47 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 96, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 46 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -846,16 +846,6 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it upstream. After a `vendor/craton-hsm-core` bump with the fix, `CratonHsmQuirkTests.PssSaltLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** Wycheproof RSA-PSS vectors
-
-### [BL-216] SoftHSM reports its ML-KEM key sizes in decapsulation-key bytes, so every ML-KEM vector case skips there
-- **Area:** QA
-- **Severity:** Low
-- **Effort:** S
-- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/Pkcs11BackendExtensions.cs` (`RequireMlKemParameterSet`); `vendor/softhsmv2/src/lib/SoftHSM.cpp` (`C_GetMechanismInfo`, `CKM_ML_KEM_KEY_PAIR_GEN` and `CKM_ML_KEM`), `vendor/softhsmv2/src/lib/crypto/MLKEMParameters.h`
-- **Problem:** SoftHSM (3b019dd) gives `ulMinKeySize`/`ulMaxKeySize` [1632, 3168], the decapsulation-key lengths. PKCS#11 v3.2 (ML-KEM, `CK_MECHANISM_INFO`) defines them as the public key's length in bytes, [800, 1568]. `RequireMlKemParameterSet` reads them as specified, so the ACVP, Wycheproof and CCTV decapsulation cases all skip on SoftHSM. When the gate was taught the decapsulation-key reading (not committed), SoftHSM answered `C_DecapsulateKey` with `CKR_GENERAL_ERROR` on every imported key: the valid ACVP, Wycheproof and CCTV cases included (ACVP tcIds 76, 79, 86, 88, 96, 97; Wycheproof tcIds 1, 8, 9). Keys it generates decapsulate. So an expanded ML-KEM private key made outside the token does not work there, and the skip hides it.
-- **Proposed action:** Find out why an imported `CKK_ML_KEM` private key fails `C_DecapsulateKey` (perhaps it wants `CKA_SEED`, or the public half). Report both upstream. Then teach `RequireMlKemParameterSet` the decapsulation-key reading behind a SoftHSM flag with a `SoftHsmQuirkTests` tripwire, and declare or gate what still fails.
-- **Breaks public API?** No
-- **Raised by:** Wycheproof and CCTV ML-KEM vectors
 
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design
