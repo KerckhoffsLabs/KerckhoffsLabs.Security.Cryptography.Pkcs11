@@ -184,6 +184,8 @@ public sealed class AlgorithmConformanceTests_SoftHsm(SoftHsmBackendFixture back
     {
         if (target != "CKK_AES with CKA_VALUE_LEN 32" && !SoftHsmBackendFixture.SoftHsmChecksAnUnwrappedKeysShape)
             Assert.Skip("SoftHSM2 unwraps a 16-byte AES key as a DES or DES3 key");
+        if (SoftHsmBackendFixture.LeavesARefusedObjectBehind)
+            Assert.Skip("SoftHSM 2.5 keeps the key of an unwrap it refuses");
         AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, target);
     }
 }

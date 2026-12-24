@@ -802,6 +802,12 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKR_KEY_SIZE_RANGE</c> or crashes depending on the heap (pkcs11-check 8df40df3). PKCS#11 v3.2 §5.1.6:
     /// <c>CKR_KEY_TYPE_INCONSISTENT</c>. No tripwire: the call that would show the fix can crash the test host.</summary>
     public const bool NssSurvivesAMacInitWithAnRsaKey = false;
+
+    /// <summary>False while <c>C_SignInit</c> with <c>CKM_AES_MAC_GENERAL</c> or <c>CKM_DES3_MAC_GENERAL</c> and no
+    /// parameter (a NULL <c>pParameter</c>, an <c>ulParameterLen</c> of 0) reads through the NULL: NSS 3.51 ends the
+    /// process on x64, and pkcs11-check found current NSS doing so on arm64 (2a0e9982). PKCS#11 v3.2 §5.1.6:
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c> or <c>CKR_ARGUMENTS_BAD</c>. No tripwire: the call can crash the test host.</summary>
+    public const bool NssSurvivesANullMacGeneralParameter = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>
