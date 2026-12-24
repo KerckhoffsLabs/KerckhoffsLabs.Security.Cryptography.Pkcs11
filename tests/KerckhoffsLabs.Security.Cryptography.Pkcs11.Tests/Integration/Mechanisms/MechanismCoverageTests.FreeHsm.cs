@@ -131,4 +131,11 @@ public sealed class MechanismCoverageTests_FreeHsm(FreeHsmBackendFixture backend
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(MechanismCoverageTestCases.DesParityDerivations), MemberType = typeof(MechanismCoverageTestCases))]
     public void DerivedDesKey_IsParityAdjusted(CKM mechanism, CKK type) => MechanismCoverageTestCases.Assert_DerivedDesKey_IsParityAdjusted(_backend, mechanism, type);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void AesXts_MatchesTheCavpVector() => MechanismCoverageTestCases.Assert_AesXts_MatchesTheCavpVector(_backend);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(MechanismCoverageTestCases.AesXtsFaults), MemberType = typeof(MechanismCoverageTestCases))]
+    public void AesXts_Fault_IsRefused(string fault) => MechanismCoverageTestCases.Assert_AesXts_Fault_IsRefused(_backend, fault);
 }

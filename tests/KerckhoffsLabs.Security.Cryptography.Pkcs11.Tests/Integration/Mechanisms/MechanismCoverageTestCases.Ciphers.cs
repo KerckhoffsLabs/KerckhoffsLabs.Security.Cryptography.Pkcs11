@@ -1,6 +1,10 @@
 using System.Security.Cryptography;
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // These cases run ciphers and MACs outside the default policy (Camellia ECB, the AES feedback modes) on purpose,
@@ -237,6 +241,88 @@ internal static partial class MechanismCoverageTestCases
                 Assert.False(session.Verify(mechanism, handle, message, tag));
             }
             finally { session.DestroyObject(handle); }
+        });
+    }
+
+    // === AES-XTS ================================================================
+
+    // NIST CAVP XTSGenAES128, a 256-bit data unit: the 32-byte key is Key1 ‖ Key2, the tweak the 16-byte value i.
+    private static readonly byte[] XtsKey = Convert.FromHexString("39257905dfcc77766c870a806a60e3c093d12acfcb5142fa096989625b60db16");
+    private static readonly byte[] XtsTweak = Convert.FromHexString("5cf79db6c5cd991a1c78814224951e84");
+    private static readonly byte[] XtsPlaintext = Convert.FromHexString("bdc5468fbc8d50a10d1c857f791c5cbab3810d0d73cf8f2046b1d19e7d5d8a56");
+    private static readonly byte[] XtsCiphertext = Convert.FromHexString("d6be046d41f23b5ed70b6b3d5c8e66232be6b807d4dcc60eff8dbc1d9f7fc822");
+
+    private static ObjectHandle CreateXtsKey(Pkcs11SessionCore session, byte[] value) =>
+        CreateSecret(session, CKK.CKK_AES_XTS, value, CKA.CKA_ENCRYPT, CKA.CKA_DECRYPT);
+
+    // CKM_AES_XTS (PKCS#11 v3.0) takes a CKK_AES_XTS key, Key1 ‖ Key2, and the 16-byte tweak as its parameter; it
+    // encrypts the CAVP vector's data unit to its ciphertext and decrypts it back.
+    internal static void Assert_AesXts_MatchesTheCavpVector(IPkcs11Backend backend)
+    {
+        backend.RequireMechanism(CKM.CKM_AES_XTS);
+        WithSession(backend, session =>
+        {
+            ObjectHandle key = Taken(() => CreateXtsKey(session, XtsKey), "a CKK_AES_XTS key");
+            try
+            {
+                var mechanism = new Mechanism(CKM.CKM_AES_XTS, XtsTweak);
+                Assert.Equal(Convert.ToHexStringLower(XtsCiphertext), Convert.ToHexStringLower(session.Encrypt(mechanism, key, XtsPlaintext)));
+                Assert.Equal(XtsPlaintext, session.Decrypt(mechanism, key, XtsCiphertext));
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
+    // What XTS does not take. Key1 and Key2 must differ (SP 800-38E, IEEE 1619-2018 §5.1): a key whose halves are
+    // equal is refused, at C_CreateObject or at the operation, with any code. The tweak is 16 bytes, so 8 or 15
+    // is CKR_MECHANISM_PARAM_INVALID (§5.1.6); the library refuses those before any native call, so they go through
+    // the raw dispatch. A data unit is at least one block (IEEE 1619 §5.3.1), so 15 bytes is CKR_DATA_LEN_RANGE.
+    // None gives ciphertext.
+    public static TheoryData<string> AesXtsFaults => ["identical key halves", "an 8-byte tweak", "a 15-byte tweak", "a 15-byte data unit"];
+
+    internal static void Assert_AesXts_Fault_IsRefused(IPkcs11Backend backend, string fault)
+    {
+        backend.RequireMechanism(CKM.CKM_AES_XTS);
+        WithSession(backend, session =>
+        {
+            if (fault == "identical key halves")
+            {
+                ObjectHandle weak;
+                try { weak = CreateXtsKey(session, [.. XtsKey[..16], .. XtsKey[..16]]); }
+                catch (Pkcs11Exception) { return; }
+                try { Assert.ThrowsAny<Pkcs11Exception>(() => session.Encrypt(new Mechanism(CKM.CKM_AES_XTS, XtsTweak), weak, XtsPlaintext)); }
+                finally { session.DestroyObject(weak); }
+                return;
+            }
+            ObjectHandle key = Taken(() => CreateXtsKey(session, XtsKey), "a CKK_AES_XTS key");
+            try
+            {
+                if (fault == "a 15-byte data unit")
+                {
+                    var ex = Assert.ThrowsAny<Pkcs11Exception>(() => session.Encrypt(new Mechanism(CKM.CKM_AES_XTS, XtsTweak), key, XtsPlaintext[..15]));
+                    Assert.True(ex.ReturnValue == CKR.CKR_DATA_LEN_RANGE, $"CKM_AES_XTS of {fault} returned {ex.ReturnValue}.");
+                    return;
+                }
+                byte[] tweak = fault == "an 8-byte tweak" ? XtsTweak[..8] : XtsTweak[..15];
+                Assert.Throws<ArgumentException>(() => new Mechanism(CKM.CKM_AES_XTS, tweak));
+                using var buffers = new NativeBuffers();
+                var mechanism = new CK_MECHANISM
+                {
+                    Mechanism = (NativeCULong)(ulong)CKM.CKM_AES_XTS,
+                    Parameter = buffers.Of(tweak),
+                    ParameterLen = (NativeCULong)(ulong)tweak.Length,
+                };
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                CKR rv = lowLevel.C_EncryptInit(sid, in mechanism, (NativeCULong)key.ObjectId);
+                if (rv == CKR.CKR_OK)
+                {
+                    byte[] output = new byte[XtsPlaintext.Length];
+                    rv = lowLevel.C_Encrypt(sid, XtsPlaintext, output, lengthOnly: false, out _);
+                }
+                Assert.True(rv == CKR.CKR_MECHANISM_PARAM_INVALID, $"CKM_AES_XTS with {fault} returned {rv}.");
+            }
+            finally { session.DestroyObject(key); }
         });
     }
 

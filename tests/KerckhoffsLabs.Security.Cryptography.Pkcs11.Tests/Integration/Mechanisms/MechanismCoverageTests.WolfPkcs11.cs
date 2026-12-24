@@ -131,4 +131,11 @@ public sealed class MechanismCoverageTests_WolfPkcs11(WolfPkcs11BackendFixture b
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(MechanismCoverageTestCases.DesParityDerivations), MemberType = typeof(MechanismCoverageTestCases))]
     public void DerivedDesKey_IsParityAdjusted(CKM mechanism, CKK type) => MechanismCoverageTestCases.Assert_DerivedDesKey_IsParityAdjusted(_backend, mechanism, type);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void AesXts_MatchesTheCavpVector() => MechanismCoverageTestCases.Assert_AesXts_MatchesTheCavpVector(_backend);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(MechanismCoverageTestCases.AesXtsFaults), MemberType = typeof(MechanismCoverageTestCases))]
+    public void AesXts_Fault_IsRefused(string fault) => MechanismCoverageTestCases.Assert_AesXts_Fault_IsRefused(_backend, fault);
 }
