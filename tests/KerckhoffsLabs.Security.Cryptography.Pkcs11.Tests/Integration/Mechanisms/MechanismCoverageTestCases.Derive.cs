@@ -308,21 +308,21 @@ internal static partial class MechanismCoverageTestCases
         switch (mechanism)
         {
             case CKM.CKM_CONCATENATE_BASE_AND_DATA or CKM.CKM_CONCATENATE_DATA_AND_BASE:
-            {
-                baseValue = EvenParityBytes(length / 2, 0x10);
-                byte[] data = EvenParityBytes(length / 2, 0x81);
-                raw = mechanism == CKM.CKM_CONCATENATE_BASE_AND_DATA ? [.. baseValue, .. data] : [.. data, .. baseValue];
-                derivation = (buffers, _) => StringData(mechanism, buffers, data);
-                break;
-            }
+                {
+                    baseValue = EvenParityBytes(length / 2, 0x10);
+                    byte[] data = EvenParityBytes(length / 2, 0x81);
+                    raw = mechanism == CKM.CKM_CONCATENATE_BASE_AND_DATA ? [.. baseValue, .. data] : [.. data, .. baseValue];
+                    derivation = (buffers, _) => StringData(mechanism, buffers, data);
+                    break;
+                }
             case CKM.CKM_XOR_BASE_AND_DATA:
-            {
-                baseValue = EvenParityBytes(length, 0x22);
-                byte[] data = EvenParityBytes(length, 0x47);
-                raw = [.. baseValue.Zip(data, (a, b) => (byte)(a ^ b))];
-                derivation = (buffers, _) => StringData(mechanism, buffers, data);
-                break;
-            }
+                {
+                    baseValue = EvenParityBytes(length, 0x22);
+                    byte[] data = EvenParityBytes(length, 0x47);
+                    raw = [.. baseValue.Zip(data, (a, b) => (byte)(a ^ b))];
+                    derivation = (buffers, _) => StringData(mechanism, buffers, data);
+                    break;
+                }
             case CKM.CKM_EXTRACT_KEY_FROM_KEY:
                 // From bit 8: the base key's bytes after its first.
                 baseValue = EvenParityBytes(length + 1, 0x35);
