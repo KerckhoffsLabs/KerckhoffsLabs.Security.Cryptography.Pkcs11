@@ -1,6 +1,7 @@
 using System.Reflection;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Vectors;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
@@ -306,6 +307,20 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// context, and an Ed25519ph signature verifies as plain Ed25519, because both are plain Ed25519 (RFC 8032 §5.1).
     /// </summary>
     public const bool CratonHsmTakesEdDsaParams = false;
+
+    /// <summary>
+    /// False while <c>C_Verify(CKM_SHA256_RSA_PKCS_PSS)</c> ignores the salt length in <c>CK_RSA_PKCS_PSS_PARAMS</c> and
+    /// verifies with the hash's length: under <c>sLen</c> 0 it refuses every valid signature of Wycheproof's
+    /// <c>rsa_pss_2048_sha256_mgf1_0_test.json</c> and verifies tcId 69 ("s_len changed to 32"), which a verifier must
+    /// refuse. PKCS#11 v3.2 CK_RSA_PKCS_PSS_PARAMS: <c>sLen</c> is the length of the salt. CratonHsmQuirkTests.PssSaltLength_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmVerifiesThePssSaltLengthAsked = false;
+
+    /// <summary>The Wycheproof vectors <see cref="CratonHsmVerifiesThePssSaltLengthAsked"/> gets wrong: a valid one under another
+    /// salt length than the hash's, or tcId 69 of the <c>sLen</c> 0 file, a signature with a 32-byte salt.</summary>
+    internal static bool PssSaltLengthIgnoredOn(WycheproofVectors.RsaPssVerification v) =>
+        !CratonHsmVerifiesThePssSaltLengthAsked && v.File == "rsa_pss_2048_sha256_mgf1_0_test" && (v.Valid || v.TcId == 69);
 
     /// <summary>Gate for the Ed25519ctx and Ed25519ph cases: see <see cref="CratonHsmTakesEdDsaParams"/>.</summary>
     public static bool EdDsaParamsAvailable => CratonHsmAvailable && CratonHsmTakesEdDsaParams;

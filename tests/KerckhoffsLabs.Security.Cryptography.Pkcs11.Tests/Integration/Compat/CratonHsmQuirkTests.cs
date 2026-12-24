@@ -4,7 +4,9 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Vectors;
 
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Adapters;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
@@ -209,5 +211,18 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
             $"An ML-DSA-65 private key from a 33-byte seed is no longer made ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmChecksTheSeedOfAnImportedMlDsaKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void PssSaltLength_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_SHA256_RSA_PKCS_PSS);
+        Dictionary<int, string> outcomes = [];
+        WycheproofRsaPssTestCases.Run(_backend,
+            WycheproofVectors.RsaPssVerifications.Where(v => v.File == "rsa_pss_2048_sha256_mgf1_0_test" && v.TcId is 1 or 69),
+            "combined", (v, outcome) => outcomes[v.TcId] = outcome);
+        Assert.True(outcomes[1] == WycheproofVerdicts.Refused && outcomes[69] == WycheproofVerdicts.Verified,
+            $"Craton HSM now verifies under the salt length asked (sLen 0: tcId 1, valid, {outcomes[1]}; tcId 69, a 32-byte salt, " +
+            $"{outcomes[69]}): set CratonHsmBackendFixture.CratonHsmVerifiesThePssSaltLengthAsked to true and delete this test.");
     }
 }

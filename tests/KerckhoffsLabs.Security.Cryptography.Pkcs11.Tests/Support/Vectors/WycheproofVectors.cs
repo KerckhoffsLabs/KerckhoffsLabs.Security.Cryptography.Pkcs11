@@ -6,7 +6,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Vectors;
 /// <summary>
 /// Reads the C2SP Wycheproof test vectors embedded under <c>Support/Vectors/Wycheproof</c>. Each file is a verbatim copy,
 /// or a subset, of one Wycheproof <c>testvectors_v1</c> file, naming its source file and commit, and saying how it was
-/// cut down. Cases keep their Wycheproof <c>tcId</c>, so a failure names the published test case.
+/// cut down. Cases keep their Wycheproof <c>tcId</c>, so a failure names the published test case. Wycheproof is
+/// Apache-2.0 (its <c>LICENSE</c> at that commit).
 /// </summary>
 internal static class WycheproofVectors
 {
@@ -29,6 +30,48 @@ internal static class WycheproofVectors
         public bool Valid => Result == "valid";
     }
 
+    // An RSASSA-PSS verification (RFC 8017 §8.1.2): the published signature over msg, under the group's public key, with
+    // the group's hash, MGF1 hash and salt length.
+    internal sealed record RsaPssVerification(
+        string File, string Sha, string MgfSha, int SaltLength, int TcId, string Comment, string Result, string[] Flags,
+        byte[] Modulus, byte[] PublicExponent, byte[] Message, byte[] Signature)
+    {
+        public bool Valid => Result == "valid";
+        public bool Acceptable => Result == "acceptable";
+    }
+
+    // An ECDSA verification with an IEEE P1363 (r‖s) signature, the form CKM_ECDSA takes: the published signature
+    // over msg, hashed with the group's sha, under the group's uncompressed public point.
+    internal sealed record EcdsaVerification(
+        string File, string Curve, string Sha, int TcId, string Comment, string Result, string[] Flags, byte[] PublicPoint,
+        byte[] Message, byte[] Signature)
+    {
+        public bool Valid => Result == "valid";
+        public bool Acceptable => Result == "acceptable";
+    }
+
+    // A pure EdDSA verification (RFC 8032 §5.1.7 / §5.2.7): the published signature over msg under the group's
+    // encoded public key.
+    internal sealed record EdDsaVerification(
+        string Curve, int TcId, string Comment, string Result, string[] Flags, byte[] PublicKey, byte[] Message, byte[] Signature)
+    {
+        public bool Valid => Result == "valid";
+        public bool Acceptable => Result == "acceptable";
+    }
+
+    internal static IReadOnlyList<RsaPssVerification> RsaPssVerifications { get; } =
+        [.. RsaPss("rsa_pss_2048_sha256_mgf1_0_test.subset"),
+         .. RsaPss("rsa_pss_2048_sha256_mgf1_32_test.subset"),
+         .. RsaPss("rsa_pss_4096_sha512_mgf1_64_test.subset")];
+
+    internal static IReadOnlyList<EcdsaVerification> EcdsaVerifications { get; } =
+        [.. Ecdsa("ecdsa_secp384r1_sha512_p1363_test.subset"),
+         .. Ecdsa("ecdsa_secp521r1_sha512_p1363_test.subset")];
+
+    internal static IReadOnlyList<EdDsaVerification> EdDsaVerifications { get; } =
+        [.. EdDsa("Ed25519", "ed25519_test.subset"),
+         .. EdDsa("Ed448", "ed448_test.subset")];
+
     internal static IReadOnlyList<MlDsaVerification> MlDsaVerifications { get; } =
         [.. MlDsa("ML-DSA-44", "mldsa_44_verify_test.subset"),
          .. MlDsa("ML-DSA-65", "mldsa_65_verify_test.subset"),
@@ -45,6 +88,23 @@ internal static class WycheproofVectors
             [.. t.GetProperty("flags").EnumerateArray().Select(f => f.GetString() ?? "")],
             Hex(g, "publicKey"), Hex(t, "msg"), t.TryGetProperty("ctx", out JsonElement ctx) ? Convert.FromHexString(ctx.GetString() ?? "") : [],
             Hex(t, "sig")));
+
+    private static List<RsaPssVerification> RsaPss(string file) =>
+        Cases(file, (g, t) => new RsaPssVerification(
+            file.Replace(".subset", "", StringComparison.Ordinal), Str(g, "sha"), Str(g, "mgfSha"), Int(g, "sLen"), Int(t, "tcId"), Str(t, "comment"), Str(t, "result"), Flags(t),
+            Hex(g.GetProperty("publicKey"), "modulus"), Hex(g.GetProperty("publicKey"), "publicExponent"), Hex(t, "msg"), Hex(t, "sig")));
+
+    private static List<EcdsaVerification> Ecdsa(string file) =>
+        Cases(file, (g, t) => new EcdsaVerification(
+            file.Replace(".subset", "", StringComparison.Ordinal), Str(g.GetProperty("publicKey"), "curve"), Str(g, "sha"), Int(t, "tcId"), Str(t, "comment"), Str(t, "result"), Flags(t),
+            Hex(g.GetProperty("publicKey"), "uncompressed"), Hex(t, "msg"), Hex(t, "sig")));
+
+    private static List<EdDsaVerification> EdDsa(string curve, string file) =>
+        Cases(file, (g, t) => new EdDsaVerification(
+            curve, Int(t, "tcId"), Str(t, "comment"), Str(t, "result"), Flags(t), Hex(g.GetProperty("publicKey"), "pk"), Hex(t, "msg"),
+            Hex(t, "sig")));
+
+    private static string[] Flags(JsonElement t) => [.. t.GetProperty("flags").EnumerateArray().Select(f => f.GetString() ?? "")];
 
     private static List<T> Cases<T>(string name, Func<JsonElement, JsonElement, T> read)
     {
