@@ -57,6 +57,20 @@ internal static class DhDeriveTestCases
     private static BigInteger FullWidthPeer => BigInteger.ModPow(2, PeerExponent, Modp2048);
     private static BigInteger ShortPeer => BigInteger.ModPow(2, PeerExponent + 688, Modp2048);
 
+    // 2^k mod p for the first k from PeerExponent on whose full-width encoding does not lead with 0x00 and whose
+    // Z = (2^k)^X mod p does: the peer that makes the secret's leading zero byte part of the |p| bytes derived.
+    private static readonly Lazy<BigInteger> LeadingZeroSecretPeerValue = new(() =>
+    {
+        for (BigInteger k = PeerExponent; ; k++)
+        {
+            BigInteger y = BigInteger.ModPow(2, k, Modp2048);
+            if (BigEndian(y, Width)[0] != 0 && BigEndian(BigInteger.ModPow(y, X, Modp2048), Width)[0] == 0)
+                return y;
+        }
+    });
+
+    private static BigInteger LeadingZeroSecretPeer => LeadingZeroSecretPeerValue.Value;
+
     public static TheoryData<string> Groups => ["RFC 3526 2048-bit MODP", "RFC 7919 ffdhe2048"];
 
     private static BigInteger PrimeOf(string group) => group == "RFC 7919 ffdhe2048" ? Ffdhe2048 : Modp2048;
@@ -97,6 +111,9 @@ internal static class DhDeriveTestCases
         Assert.Equal(Width - 1, BigEndian(ShortPeer).Length);
         Assert.NotEqual(0, BigEndian(BigInteger.ModPow(FullWidthPeer, X, p14), Width)[0]);
         Assert.NotEqual(0, BigEndian(BigInteger.ModPow(ShortPeer, X, p14), Width)[0]);
+        Assert.NotEqual(0, BigEndian(LeadingZeroSecretPeer, Width)[0]);
+        Assert.Equal(0, BigEndian(BigInteger.ModPow(LeadingZeroSecretPeer, X, p14), Width)[0]);
+        Assert.True(BigInteger.ModPow(LeadingZeroSecretPeer, q14, p14).IsOne, "The leading-zero-secret peer is not in the subgroup.");
     }
 
     private static void WithSession(IPkcs11Backend backend, Action<Pkcs11SessionCore> body)
@@ -191,8 +208,11 @@ internal static class DhDeriveTestCases
 
     // === Agreement ==============================================================
 
-    // Two key pairs generated on the group agree one secret: each derives from the other's public value, which lies
-    // in [2, p − 2]. An imported third key x checks the generated pair's secret against the oracle: y^x mod p.
+    // Two key pairs generated on the group each agree a secret with an imported key x whose public value g^x is known:
+    // the generated private key derives from g^x, the imported one from the generated public value y, which lies in
+    // [2, p − 2], and both secrets are the oracle's y^x mod p. A generated pair whose Z would lead with a zero byte is
+    // generated again (each does with probability 1/256), so the case does not depend on a module's leading-zero
+    // handling, which Assert_DhPkcs_SecretWithALeadingZero_KeepsIt tests with a fixed peer.
     internal static void Assert_DhPkcs_TwoKeyPairs_AgreeTheSameSecret(IPkcs11Backend backend, string group)
     {
         backend.RequireMechanisms(CKM.CKM_DH_PKCS_KEY_PAIR_GEN, CKM.CKM_DH_PKCS_DERIVE, CKM.CKM_SHA256_HMAC);
@@ -211,32 +231,74 @@ internal static class DhDeriveTestCases
     {
         WithSession(backend, session =>
         {
-            var alice = Generate(session, type, p);
-            var bob = Generate(session, type, p);
-            ObjectHandle carol = ImportPrivate(session, type, p, X);
+            ObjectHandle imported = ImportPrivate(session, type, p, X);
+            byte[] importedPublic = BigEndian(BigInteger.ModPow(2, X, p));
+            var pairs = new List<(ObjectHandle Public, ObjectHandle Private, BigInteger Y)>();
             try
             {
-                foreach (BigInteger y in new[] { alice.Y, bob.Y })
-                    Assert.True(y > 1 && y < p - 1, $"A generated public value is outside [2, p − 2]: {y:X}.");
-                Assert.NotEqual(alice.Y, bob.Y);
+                for (int pair = 0; pair < 2; pair++)
+                    pairs.Add(GenerateWithAFullWidthSecret(session, type, p));
+                Assert.NotEqual(pairs[0].Y, pairs[1].Y);
 
                 using var buffers = new NativeBuffers();
-                byte[] aliceSide = HmacOfDerived(session, Derivation(type, buffers, BigEndian(bob.Y)), alice.Private);
-                byte[] bobSide = HmacOfDerived(session, Derivation(type, buffers, BigEndian(alice.Y)), bob.Private);
-                Assert.Equal(aliceSide, bobSide);
-
-                Assert.Equal(HmacOfZ(alice.Y, X, p), HmacOfDerived(session, Derivation(type, buffers, BigEndian(alice.Y)), carol));
+                foreach (var (_, priv, y) in pairs)
+                {
+                    Assert.True(y > 1 && y < p - 1, $"A generated public value is outside [2, p − 2]: {y:X}.");
+                    byte[] expected = HmacOfZ(y, X, p);
+                    Assert.Equal(expected, HmacOfDerived(session, Derivation(type, buffers, importedPublic), priv));
+                    Assert.Equal(expected, HmacOfDerived(session, Derivation(type, buffers, BigEndian(y)), imported));
+                }
             }
             finally
             {
-                session.DestroyObject(carol);
-                session.DestroyObject(bob.Private);
-                session.DestroyObject(bob.Public);
-                session.DestroyObject(alice.Private);
-                session.DestroyObject(alice.Public);
+                foreach (var (pub, priv, _) in pairs)
+                {
+                    session.DestroyObject(priv);
+                    session.DestroyObject(pub);
+                }
+                session.DestroyObject(imported);
             }
         });
     }
+
+    // A key pair generated on p whose Z with the imported key, y^X mod p, does not lead with a zero byte.
+    private static (ObjectHandle Public, ObjectHandle Private, BigInteger Y) GenerateWithAFullWidthSecret(
+        Pkcs11SessionCore session, CKK type, BigInteger p)
+    {
+        for (int attempt = 0; attempt < 32; attempt++)
+        {
+            var pair = Generate(session, type, p);
+            if (BigEndian(BigInteger.ModPow(pair.Y, X, p), Width)[0] != 0)
+                return pair;
+            session.DestroyObject(pair.Private);
+            session.DestroyObject(pair.Public);
+        }
+        throw new InvalidOperationException("32 generated key pairs in a row gave a secret that leads with a zero byte.");
+    }
+
+    // === A secret that leads with a zero byte ===================================
+
+    // Z is y^x mod p as |p| bytes (PKCS#11 v3.2 §6.7), leading zeros kept: a peer whose Z leads with 0x00 derives a
+    // |p|-byte secret, the oracle's. OpenSSL's EVP_PKEY_derive gives Z without them unless padding is asked for, so a
+    // module that takes its output as is has one byte too few, and refuses the CKA_VALUE_LEN or makes another key.
+    internal static void Assert_DhPkcs_SecretWithALeadingZero_KeepsIt(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_DH_PKCS_DERIVE, CKM.CKM_SHA256_HMAC);
+        WithSession(backend, session =>
+        {
+            ObjectHandle priv = ImportPrivate(session, CKK.CKK_DH, Modp2048, X);
+            try
+            {
+                Assert.Equal(HmacOfZ(LeadingZeroSecretPeer, X, Modp2048),
+                    HmacOfDerived(session, new Mechanism(CKM.CKM_DH_PKCS_DERIVE, BigEndian(LeadingZeroSecretPeer, Width)), priv));
+            }
+            finally { session.DestroyObject(priv); }
+        });
+    }
+
+    // For the tripwires: the derivation of Assert_DhPkcs_SecretWithALeadingZero_KeepsIt, as DeriveDhWithPeer makes it.
+    internal static (CKR Rv, byte[]? Value) DeriveDhWithALeadingZeroSecret(IPkcs11Backend backend) =>
+        DeriveDhWithPeerValue(backend, BigEndian(LeadingZeroSecretPeer, Width));
 
     // How a case encodes the peer value of CKM_DH_PKCS_DERIVE, a big-endian integer (PKCS#11 v3.2 §6.7.6). A module
     // takes it at any length: a leading zero byte changes nothing. A full-width peer whose 255-byte suffix is itself a
@@ -321,14 +383,17 @@ internal static class DhDeriveTestCases
 
     // For the tripwires: the derivation of Assert_DhPkcs_PeerOutOfRange_IsRefused from the peer given, into an
     // extractable, non-sensitive generic secret whose value is read back when the module makes one.
-    internal static (CKR Rv, byte[]? Value) DeriveDhWithPeer(IPkcs11Backend backend, string peer)
+    internal static (CKR Rv, byte[]? Value) DeriveDhWithPeer(IPkcs11Backend backend, string peer) =>
+        DeriveDhWithPeerValue(backend, PeerValue(peer));
+
+    private static (CKR Rv, byte[]? Value) DeriveDhWithPeerValue(IPkcs11Backend backend, byte[] peer)
     {
         using var session = TestKeys.OpenLoggedInSession(backend);
         ObjectHandle priv = ImportPrivate(session, CKK.CKK_DH, Modp2048, X);
         try
         {
             using var scope = new MechanismParameterScope();
-            CK_MECHANISM mech = new Mechanism(CKM.CKM_DH_PKCS_DERIVE, PeerValue(peer)).Marshal(scope, out _);
+            CK_MECHANISM mech = new Mechanism(CKM.CKM_DH_PKCS_DERIVE, peer).Marshal(scope, out _);
             using var template = new Template(
             [
                 new(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY), new(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET),
