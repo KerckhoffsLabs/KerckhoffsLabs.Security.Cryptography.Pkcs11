@@ -204,6 +204,8 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
     {
         if (malformed.Contains("CKA_TOKEN", StringComparison.Ordinal) && !NssBackendFixture.NssRefusesAnOverlongKeyGenBool)
             Assert.Skip("NSS generates a key from a 4-byte CKA_TOKEN");
+        if (malformed.Contains("CKA_VALUE_LEN", StringComparison.Ordinal) && !NssBackendFixture.NssChecksAKeyGenUlongLength)
+            Assert.Skip("NSS reads a 1-byte CKA_VALUE_LEN as a CK_ULONG, past the end of the value (BL-228)");
         if (malformed.Contains("CKA_VALUE_LEN", StringComparison.Ordinal))
             _backend.RequireSoftoken(3, 53, "NSS 3.52 and older free an uninitialised pbe_param when C_GenerateKey refuses a key length, and can crash");
         ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);

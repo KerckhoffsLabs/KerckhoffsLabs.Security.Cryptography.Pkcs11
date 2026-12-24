@@ -776,6 +776,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (mechanism contracts)
 
+### [BL-228] Report NSS reading a short CKA_VALUE_LEN in C_GenerateKey past the end of its value
+- **Area:** Security
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksAKeyGenUlongLength`)
+- **Problem:** `NSC_GenerateKey` (lib/softoken/pkcs11c.c) takes `CKA_VALUE_LEN` and `CKA_KEY_TYPE` as `*(CK_ULONG *)pTemplate[i].pValue` without checking `ulValueLen`. A 1-byte `CKA_VALUE_LEN` is read 7 bytes past its end: the AddressSanitizer leg reports a heap-buffer-overflow in `NSC_GenerateKey`, and elsewhere the key length comes from whatever follows the value. PKCS#11 v3.2 §4.1.1 point 2 has `CKR_ATTRIBUTE_VALUE_INVALID`. The library always sends a CK_ULONG of the native size, so its own callers are not exposed. Found by `ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused`, whose CKA_VALUE_LEN row skips on NSS.
+- **Proposed action:** Report it upstream. After a `vendor/nss` bump with the fix, set the flag to true and run the row under the AddressSanitizer leg.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (mechanism contracts)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low

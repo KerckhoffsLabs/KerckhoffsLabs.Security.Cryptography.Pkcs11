@@ -808,6 +808,13 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// process on x64, and pkcs11-check found current NSS doing so on arm64 (2a0e9982). PKCS#11 v3.2 §5.1.6:
     /// <c>CKR_MECHANISM_PARAM_INVALID</c> or <c>CKR_ARGUMENTS_BAD</c>. No tripwire: the call can crash the test host.</summary>
     public const bool NssSurvivesANullMacGeneralParameter = false;
+
+    /// <summary>False while <c>NSC_GenerateKey</c> reads <c>CKA_VALUE_LEN</c> (and <c>CKA_KEY_TYPE</c>) as
+    /// <c>*(CK_ULONG *)pValue</c> without checking <c>ulValueLen</c> (lib/softoken/pkcs11c.c): a 1-byte
+    /// <c>CKA_VALUE_LEN</c> is read 7 bytes past its end, which AddressSanitizer reports as a heap-buffer-overflow.
+    /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. No tripwire: outside AddressSanitizer the
+    /// answer depends on the bytes past the value.</summary>
+    public const bool NssChecksAKeyGenUlongLength = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>
