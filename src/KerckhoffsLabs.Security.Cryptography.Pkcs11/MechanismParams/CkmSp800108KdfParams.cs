@@ -146,7 +146,7 @@ public sealed class CkmSp800108KdfParams : MechanismParameters
     /// <see cref="Pkcs11Key"/> instances. Exists so the marshalling round trip can be verified without
     /// a live token/session; production code should use <see cref="AdditionalDerivedKeys"/>.
     /// </summary>
-    internal IReadOnlyList<ulong> RawAdditionalDerivedKeyHandles => [.. _derivedHandles];
+    internal IReadOnlyList<ulong> GetRawAdditionalDerivedKeyHandles() => [.. _derivedHandles];
 
     /// <summary>The caller's template for each additional derived key, in order, for policy evaluation.</summary>
     internal IReadOnlyList<IReadOnlyList<ObjectAttribute>> DerivedKeyTemplates => _retainedTemplates;

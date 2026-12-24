@@ -487,7 +487,7 @@ internal sealed partial class Pkcs11SessionCore
         mechanism.AbsorbOutput(mechParams);
         if (_sessionObjects is not null && mechanism.Parameters is CkmSp800108KdfParams kdf)
         {
-            foreach (ulong sibling in kdf.RawAdditionalDerivedKeyHandles)
+            foreach (ulong sibling in kdf.GetRawAdditionalDerivedKeyHandles())
                 RecordCreated((NativeCULong)sibling);
         }
 
@@ -501,7 +501,7 @@ internal sealed partial class Pkcs11SessionCore
         // The main key and every sibling are judged together: if any fails, all are destroyed, and the
         // destroyed siblings' handles are dropped from the parameters so Pkcs11Key.Derive cannot wrap them.
         // A sibling slot the token left at CK_INVALID_HANDLE is skipped by the post-check.
-        ObjectHandle[] created = [key, .. sp800108.RawAdditionalDerivedKeyHandles.Select(h => new ObjectHandle(h))];
+        ObjectHandle[] created = [key, .. sp800108.GetRawAdditionalDerivedKeyHandles().Select(h => new ObjectHandle(h))];
         try
         {
             EnforceCreatedKeyStrength(created);
