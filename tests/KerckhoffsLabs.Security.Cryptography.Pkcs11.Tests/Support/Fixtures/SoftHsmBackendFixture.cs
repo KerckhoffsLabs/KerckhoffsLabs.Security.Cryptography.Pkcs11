@@ -144,6 +144,17 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public const bool SoftHsmReportsATamperedKeyWrapBlobAsInvalid = false;
 
     /// <summary>
+    /// False while <c>C_UnwrapKey</c> makes a <c>CKK_AES</c> key of any length the unwrapped value has: it checks the
+    /// length of a ChaCha20 key only (<c>C_UnwrapKey</c> in <c>src/lib/SoftHSM.cpp</c>), so a <c>CKM_RSA_PKCS</c> block
+    /// around a 15-byte value becomes a 15-byte AES key. PKCS#11 v3.2 §6.7.1: an AES key is 16, 24 or 32 bytes, and
+    /// §5.18.4 refuses a wrapped key whose value does not fit the template with <c>CKR_WRAPPED_KEY_INVALID</c>.
+    /// SoftHSM2 rejects a bad block implicitly (OpenSSL), so it makes a key of some length for it too and tells no
+    /// fault from another. Not yet reported upstream. SoftHsmQuirkTests.UnwrappedAesKeyLength_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmChecksAnUnwrappedAesKeyLength = false;
+
+    /// <summary>
     /// False while <c>C_UnwrapKey(CKM_RSA_PKCS_OAEP)</c> of a blob that is not the modulus's length answers
     /// <c>CKR_GENERAL_ERROR</c>: <c>UnwrapKeyAsym</c> in <c>src/lib/SoftHSM.cpp</c> does not check the length and
     /// reports the failed decryption so. PKCS#11 v3.2 §5.1.6 and §5.18.4: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>.

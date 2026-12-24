@@ -135,6 +135,12 @@ public sealed class AlgorithmConformanceTests_OpenCryptoki(OpenCryptokiBackendFi
     [MemberData(nameof(AlgorithmConformanceTestCases.RsaPkcs1BadBlocks), MemberType = typeof(AlgorithmConformanceTestCases))]
     public void RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(string fault) => AlgorithmConformanceTestCases.Assert_RsaPkcs1_DecryptOfABadBlock_WritesNothingOfIt(_backend, fault);
 
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void RsaOaep_DecryptFailures_AreIndistinguishable() => AlgorithmConformanceTestCases.Assert_RsaOaep_DecryptFailures_AreIndistinguishable(_backend);
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike() => AlgorithmConformanceTestCases.Assert_RsaPkcs1_UnwrapOfABadBlock_AnswersEveryFaultAlike(_backend);
+
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.TamperedKeyWrapRefusalAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "opencryptoki answers a tampered AES key wrap blob with CKR_GENERAL_ERROR")]
     [MemberData(nameof(AlgorithmConformanceTestCases.AesKeyWrapTampering), MemberType = typeof(AlgorithmConformanceTestCases))]
     public void AesKeyWrap_TamperedBlob_IsRefused(string tampering) => AlgorithmConformanceTestCases.Assert_AesKeyWrap_TamperedBlob_IsRefused(_backend, tampering);

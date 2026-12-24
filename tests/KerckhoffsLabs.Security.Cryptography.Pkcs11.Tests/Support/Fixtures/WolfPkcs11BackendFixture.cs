@@ -360,6 +360,25 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for the saved digest state case: see <see cref="WolfPkcs11SavesADigestStateIntoAnyBuffer"/>.</summary>
     public static bool UnalignedDigestStateAvailable => WolfPkcs11Available && WolfPkcs11SavesADigestStateIntoAnyBuffer;
 
+    /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_RSA_PKCS)</c> tells a block that is no PKCS#1 v1.5 encryption block from one
+    /// that is but holds no AES key: the first is refused with <c>CKR_WRAPPED_KEY_INVALID</c>, a well-formed block
+    /// around a 15-byte value with <c>CKR_FUNCTION_FAILED</c>. That difference is a Bleichenbacher oracle on the RSA
+    /// key. Not yet reported upstream. WolfPkcs11QuirkTests.RsaPkcs1UnwrapOracle_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike = false;
+
+    /// <summary>Gate for the CKM_RSA_PKCS unwrap oracle case: see <see cref="WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike"/>.</summary>
+    public static bool UniformRsaPkcs1UnwrapAvailable => WolfPkcs11Available && WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike;
+
+    /// <summary>
+    /// False while <c>C_Verify(CKM_AES_CMAC)</c> of a MAC of another length than 16 bytes answers
+    /// <c>CKR_FUNCTION_FAILED</c>: <c>WP11_Aes_Cmac_Verify</c> in <c>src/internal.c</c> returns <c>BUFFER_E</c> for it,
+    /// which maps so. PKCS#11 v3.2 §5.15.2: <c>CKR_SIGNATURE_LEN_RANGE</c>. The MAC is refused either way. Not yet
+    /// reported upstream. WolfPkcs11QuirkTests.CmacOfAnotherLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11RefusesACmacOfAnotherLengthByLength = false;
+
     public WolfPkcs11BackendFixture()
     {
         string? libPath = Settings.WolfPkcs11LibraryPath ?? BuiltLibraryPath();

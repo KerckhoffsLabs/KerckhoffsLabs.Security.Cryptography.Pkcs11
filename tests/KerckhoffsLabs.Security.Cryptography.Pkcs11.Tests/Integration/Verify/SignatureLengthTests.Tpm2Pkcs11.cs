@@ -16,4 +16,8 @@ public sealed class SignatureLengthTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture bac
 
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.ImportedSecretKeysAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 cannot use a secret key from C_CreateObject (no CKA_ALLOWED_MECHANISMS)")]
     public void Hmac_WrongLengthMac_ReturnsFalse() => SignatureLengthTestCases.Assert_Hmac_WrongLengthMac_ReturnsFalse(_backend);
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.ImportedSecretKeysAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 cannot use a secret key from C_CreateObject (no CKA_ALLOWED_MECHANISMS)")]
+    [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
+    public void Mac_OfAnotherLength_IsRefusedByTheToken(string mac) => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, mac);
 }

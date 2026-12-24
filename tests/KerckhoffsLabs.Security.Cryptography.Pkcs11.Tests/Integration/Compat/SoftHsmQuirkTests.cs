@@ -1,4 +1,5 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
 
@@ -21,5 +22,15 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
             $"A destroyed key's handle as C_DeriveKey's base key now gets CKR_KEY_HANDLE_INVALID ({failure?.Message ?? "the case passes"}): set " +
             "SoftHsmBackendFixture.SoftHsmNamesADestroyedKeysRole to true and delete this test.");
+    }
+
+    // SoftHSM2 makes a 15-byte AES key of a well-formed CKM_RSA_PKCS block around a 15-byte value.
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void UnwrappedAesKeyLength_QuirkStillPresent()
+    {
+        var answers = AlgorithmConformanceTestCases.RsaPkcs1UnwrapAnswers(_backend, out _);
+        Assert.True(answers["a 15-byte key"] == "CKR_OK",
+            $"C_UnwrapKey(CKM_RSA_PKCS) no longer makes a 15-byte AES key (it answered {answers["a 15-byte key"]}): set " +
+            "SoftHsmBackendFixture.SoftHsmChecksAnUnwrappedAesKeyLength to true and delete this test.");
     }
 }

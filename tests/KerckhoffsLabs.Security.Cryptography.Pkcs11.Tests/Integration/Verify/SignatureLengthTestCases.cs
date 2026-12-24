@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
@@ -121,5 +124,60 @@ internal static class SignatureLengthTestCases
             Assert.True(key.Verify(mechanism, Data, mac));
         }
         finally { DestroyByLabel(session, label); }
+    }
+
+    public static TheoryData<string> FixedLengthMacs => ["HMAC-SHA256", "AES-CMAC"];
+
+    // The token's own C_Verify of a fixed-length MAC refuses one of another length: half of it, one byte short and
+    // one byte over each give CKR_SIGNATURE_LEN_RANGE or CKR_SIGNATURE_INVALID, end the operation (the next
+    // C_VerifyInit is not CKR_OPERATION_ACTIVE), and the full MAC then verifies. Through the raw dispatch, past the
+    // library's own length check (Hmac_WrongLengthMac_ReturnsFalse never reaches the token with such a MAC): a
+    // module that compares only the bytes it is given accepts a one-byte forgery from any caller that skips it.
+    internal static void Assert_Mac_OfAnotherLength_IsRefusedByTheToken(IPkcs11Backend backend, string mac)
+    {
+        bool hmac = mac == "HMAC-SHA256";
+        CKM mechanismType = hmac ? CKM.CKM_SHA256_HMAC : CKM.CKM_AES_CMAC;
+        backend.RequireMechanism(mechanismType);
+        backend.RequireMechanismFlags(mechanismType, f => f.Sign && f.Verify, "CKF_SIGN and CKF_VERIFY");
+        using var session = TestKeys.OpenLoggedInSession(backend);
+        try
+        {
+            byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+            using var cls = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, hmac ? CKK.CKK_GENERIC_SECRET : CKK.CKK_AES);
+            using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+            using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+            using var value = new ObjectAttribute(CKA.CKA_VALUE, rawKey);
+            ObjectHandle key = session.CreateObject([cls, type, token, sign, verify, value]);
+            try
+            {
+                var mechanism = new Mechanism(mechanismType);
+                byte[] tag = session.Sign(mechanism, key, Data);
+                Assert.Equal(hmac ? 32 : 16, tag.Length);
+                if (hmac)
+                    Assert.Equal(HMACSHA256.HashData(rawKey, Data), tag);
+
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                CKR VerifyInit()
+                {
+                    using var scope = new MechanismParameterScope();
+                    CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                    return lowLevel.C_VerifyInit(sid, in mech, (NativeCULong)key.ObjectId);
+                }
+                foreach (byte[] wrong in (byte[][])[tag[..(tag.Length / 2)], tag[..^1], [.. tag, 0x00]])
+                {
+                    Assert.Equal(CKR.CKR_OK, VerifyInit());
+                    CKR rv = lowLevel.C_Verify(sid, Data, wrong);
+                    Assert.True(rv is CKR.CKR_SIGNATURE_LEN_RANGE or CKR.CKR_SIGNATURE_INVALID,
+                        $"C_Verify({mechanismType}) of a {wrong.Length}-byte MAC (the MAC is {tag.Length} bytes) returned {rv}.");
+                }
+                Assert.Equal(CKR.CKR_OK, VerifyInit());
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Verify(sid, Data, tag));
+            }
+            finally { session.DestroyObject(key); }
+        }
+        finally { TestKeys.LogoutIfRequired(backend, session); }
     }
 }

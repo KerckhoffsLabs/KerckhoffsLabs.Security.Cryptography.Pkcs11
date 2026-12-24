@@ -20,6 +20,8 @@ public sealed class OperationContractTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS softoken refuses an Ed25519 C_Sign into any buffer but 64 bytes with CKR_ARGUMENTS_BAD (https://bugzilla.mozilla.org/show_bug.cgi?id=2075850).");
         if (operation == "Ed448")
             Assert.Skip("NSS softoken has no Ed448.");
+        if (operation is "HMAC-SHA256" or "AES-CMAC" && !NssBackendFixture.NssRefusesAMacIntoAShortBuffer)
+            Assert.Skip("NSS truncates a MAC into a buffer too small and returns CKR_OK");
         if (operation == "SHA-256 digest" && !NssBackendFixture.NssRefusesASinglePartDigestIntoAShortBuffer)
             Assert.Skip("NSS truncates a C_Digest into a buffer too small and returns CKR_OK");
         if (operation == "AES-CBC-PAD decrypt update" && !NssBackendFixture.NssKeepsADecryptUpdateOnAShortBuffer)
@@ -28,6 +30,8 @@ public sealed class OperationContractTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS reports an uninitialised length for an RSA C_SignRecover it refuses for a short buffer");
         if (operation == "RSA-OAEP-SHA256")
             _backend.RequireSoftoken(3, 52, "NSS 3.51 answers an RSA-OAEP C_Decrypt into a 1-byte buffer with CKR_DEVICE_ERROR, not CKR_BUFFER_TOO_SMALL");
+        if (operation == "RSA-OAEP-SHA256 encrypt")
+            _backend.RequireSoftoken(3, 52, "NSS 3.51 reports the RSA-OAEP C_Encrypt length on a 1-byte buffer, then answers the call at that length with CKR_DEVICE_ERROR");
         OperationContractTestCases.Assert_SingleCall_BufferTooSmall_ReportsAUsableLength(_backend, operation);
     }
 

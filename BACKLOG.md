@@ -554,7 +554,47 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** Final review of the token login model (PR #365, finding I1)
 
+### [BL-197] Lift the wolfPKCS11 CKM_RSA_PKCS unwrap-oracle gate once every bad block gets one answer
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/WolfPkcs11BackendFixture.cs` (`WolfPkcs11UnwrapsEveryRsaPkcs1FaultAlike`, `UniformRsaPkcs1UnwrapAvailable`)
+- **Problem:** `C_UnwrapKey(CKM_RSA_PKCS)` into an AES template refuses a block that is no PKCS#1 v1.5 encryption block (leading byte, block type, separator, short padding string) with `CKR_WRAPPED_KEY_INVALID`, and a well-formed block around a 15-byte value with `CKR_FUNCTION_FAILED`. A caller who can submit wrapped keys learns whether a chosen ciphertext is PKCS#1-conforming: a Bleichenbacher oracle (ROBOT, Marvin) that recovers any key wrapped under the RSA key. Not yet reported upstream.
+- **Proposed action:** Report it upstream (one code for every failure after the RSA decryption, or implicit rejection). After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.RsaPkcs1UnwrapOracle_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
+
+### [BL-198] Lift the BouncyHsm CKM_RSA_PKCS unwrap-oracle gate once every bad block gets one answer
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/BouncyHsmBackendFixture.cs` (`BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike`, `UniformRsaPkcs1UnwrapAvailable`)
+- **Problem:** `C_UnwrapKey(CKM_RSA_PKCS)` into an AES template refuses a block that is no PKCS#1 v1.5 encryption block with `CKR_WRAPPED_KEY_LEN_RANGE` (for a 256-byte blob under a 2048-bit key), and a well-formed block around a 15-byte value with `CKR_GENERAL_ERROR`. The difference is a Bleichenbacher oracle on the RSA key, as in BL-197. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/bouncyhsm` bump with the fix, `BouncyHsmQuirkTests.RsaPkcs1UnwrapOracle_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
+
+### [BL-202] Lift the NSS truncated-HMAC verify gate once C_Verify checks the MAC length
+- **Area:** QA
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksAnHmacLengthOnVerify`)
+- **Problem:** Since NSS 3.126 (68af90f46, Bug 2054695) `C_Verify` of a non-general HMAC compares only `min(macLen, sigLen)` bytes, so the token itself answers `CKR_OK` for any prefix of the right MAC, down to one byte. The library refuses a MAC of the wrong length before the call (`Verify_FixedLengthMac_OfAnotherLength_IsInvalid_EvenWhenTheModuleSaysOk`), so its callers are not exposed; another application on the same token is. PKCS#11 v3.2 §5.15.2: `CKR_SIGNATURE_LEN_RANGE`.
+- **Proposed action:** Report it to NSS (the change was meant for truncated-MAC TLS use, which `CKM_*_HMAC_GENERAL` already covers). After a `vendor/nss` bump with a fix, `NssQuirkTests.TruncatedHmacVerify_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
+
 ## Low
+
+### [BL-205] Report opencryptoki verifying an HMAC with trailing bytes appended
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/OpenCryptokiBackendFixture.cs` (`OpenCryptokiRefusesAnOverlongHmacOnVerify`)
+- **Problem:** `C_Verify(CKM_SHA256_HMAC)` of the right MAC followed by one more byte answers `CKR_OK`: the soft token compares the MAC's 32 bytes and ignores the rest. A shorter MAC is refused, so this is not a forgery, but PKCS#11 v3.2 §5.15.2 gives `CKR_SIGNATURE_LEN_RANGE` for a MAC of the wrong length. The library checks the length before the call, so its callers are not exposed. Found with `SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken` in the `ock-ready` image.
+- **Proposed action:** Report it upstream. After a `vendor/opencryptoki` bump with the fix, `OpenCryptokiQuirkTests.OverlongHmacVerify_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (a MAC of another length sent straight to C_Verify)
 
 ### [BL-187] Async PIN source for `ShareOrLogin` and `ContextAuthentication`
 - **Area:** .NET API Design
@@ -665,6 +705,46 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it upstream. After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.WeakHashMlDsaPrehash_QuirkStillPresent` fails. Then set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** wolfSSL v5.9.6 bump
+
+### [BL-199] Lift the SoftHSM2 unwrapped-AES-key-length gate once C_UnwrapKey checks the length
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/SoftHsmBackendFixture.cs` (`SoftHsmChecksAnUnwrappedAesKeyLength`); `vendor/softhsmv2/src/lib/SoftHSM.cpp` (`C_UnwrapKey`)
+- **Problem:** `C_UnwrapKey` checks the unwrapped value's length for a ChaCha20 key only, so a `CKM_RSA_PKCS` block around a 15-byte value becomes a 15-byte `CKK_AES` key (PKCS#11 v3.2 §6.7.1: 16, 24 or 32 bytes; §5.18.4: `CKR_WRAPPED_KEY_INVALID`). With OpenSSL's implicit rejection, a bad block also gives a key, of a synthetic value and length, so SoftHSM2 tells no fault from another and is no unwrap oracle. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/softhsmv2` bump with the fix, `SoftHsmQuirkTests.UnwrappedAesKeyLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (padding oracle through C_UnwrapKey)
+
+### [BL-200] Lift the NSS one-short slot list and short MAC buffer gates once softoken checks the caller's length
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksTheSlotListLength`, `SlotListLengthAvailable`, `NssRefusesAMacIntoAShortBuffer`)
+- **Problem:** `C_GetSlotList` into a list one entry short of the slot count writes every slot past the caller's list and answers `CKR_OK`, as `C_GetMechanismList` does (`NssChecksTheMechanismListLength`); PKCS#11 v3.2 §5.5.2 has `CKR_BUFFER_TOO_SMALL`. The library sizes both lists from the count query, so it overruns only if the count grows in between, and it refuses the answer when it does. Separately, `C_Sign` and `C_SignFinal` of an HMAC or AES-CMAC into a buffer shorter than the MAC write what fits and answer `CKR_OK` (`sftk_SignCopy`), where §5.2 has `CKR_BUFFER_TOO_SMALL`. Not yet reported upstream.
+- **Proposed action:** Report both to NSS. After a `vendor/nss` bump with a fix, `NssQuirkTests.SlotListLength_QuirkStillPresent` or `ShortMacBuffer_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (guard bytes past the declared length)
+
+### [BL-201] Lift the Kryoptic CBC-PAD short-buffer length gate once C_Encrypt reports the ciphertext length
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticReportsTheCbcPadCiphertextLengthOnAShortBuffer`); `vendor/kryoptic/src/ossl/aes.rs` (`AesOperation::encrypt`)
+- **Problem:** A single-part `C_Encrypt(CKM_AES_CBC_PAD)` into a buffer too small answers `CKR_BUFFER_TOO_SMALL` with the length of the input's whole blocks (48 for 56 bytes), which `encrypt_update` computes, not the 64 the padded ciphertext needs, so a caller that allocates what it was told is refused again. The `NULL` length query reports 64, and the library sizes CBC-PAD output itself, so it is not affected. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/kryoptic` bump with the fix, `KryopticQuirkTests.CbcPadEncryptShortBufferLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (guard bytes past the declared length)
+
+### [BL-203] Lift the wolfPKCS11 CMAC-length gate once C_Verify refuses a MAC of another length with CKR_SIGNATURE_LEN_RANGE
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/WolfPkcs11BackendFixture.cs` (`WolfPkcs11RefusesACmacOfAnotherLengthByLength`); `vendor/wolfpkcs11/src/internal.c` (`WP11_Aes_Cmac_Verify`)
+- **Problem:** `C_Verify(CKM_AES_CMAC)` of a MAC that is not 16 bytes answers `CKR_FUNCTION_FAILED` (`BUFFER_E`), where PKCS#11 v3.2 §5.15.2 has `CKR_SIGNATURE_LEN_RANGE`. The MAC is refused, so nothing is accepted; a caller cannot tell it from a failing token. Not yet reported upstream.
+- **Proposed action:** Report it upstream. After a `vendor/wolfpkcs11` bump with the fix, `WolfPkcs11QuirkTests.CmacOfAnotherLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (a truncated MAC sent straight to C_Verify)
 
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design

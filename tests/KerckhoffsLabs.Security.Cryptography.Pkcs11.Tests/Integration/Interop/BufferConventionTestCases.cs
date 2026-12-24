@@ -111,7 +111,8 @@ internal static class BufferConventionTestCases
     // === C_*Final into a buffer too small ======================================
 
     public static TheoryData<string> MultipartFinals =>
-        ["SHA-256 digest", "ECDSA-SHA256 sign", "AES-GCM encrypt", "AES-GCM decrypt", "AES-CBC-PAD encrypt", "AES-CBC-PAD decrypt"];
+        ["SHA-256 digest", "ECDSA-SHA256 sign", "AES-GCM encrypt", "AES-GCM decrypt", "AES-CBC-PAD encrypt", "AES-CBC-PAD decrypt",
+         "HMAC-SHA256 sign", "AES-CMAC sign"];
 
     // A C_*Final given a buffer too small for its output answers CKR_BUFFER_TOO_SMALL with the length it needs,
     // and keeps the operation, so the same final with a large enough buffer completes it (§5.2). The library's
@@ -123,6 +124,8 @@ internal static class BufferConventionTestCases
             "SHA-256 digest" => [CKM.CKM_SHA256],
             "ECDSA-SHA256 sign" => [CKM.CKM_EC_KEY_PAIR_GEN, CKM.CKM_ECDSA_SHA256],
             "AES-CBC-PAD encrypt" or "AES-CBC-PAD decrypt" => [CKM.CKM_AES_CBC_PAD],
+            "HMAC-SHA256 sign" => [CKM.CKM_SHA256_HMAC],
+            "AES-CMAC sign" => [CKM.CKM_AES_CMAC],
             _ => [CKM.CKM_AES_GCM],
         };
         backend.RequireMechanisms(needed);
@@ -172,6 +175,31 @@ internal static class BufferConventionTestCases
                             Assert.True(session.Verify(mechanism, pub, Message, signature));
                         }
                         finally { session.DestroyObject(priv); session.DestroyObject(pub); }
+                        break;
+                    }
+                case "HMAC-SHA256 sign":
+                case "AES-CMAC sign":
+                    {
+                        bool hmac = operation == "HMAC-SHA256 sign";
+                        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+                        ObjectHandle key = hmac ? TestKeys.CreateGenericSecretKey(session, rawKey) : CreateAesMacKey(session, rawKey);
+                        try
+                        {
+                            var mechanism = new Mechanism(hmac ? CKM.CKM_SHA256_HMAC : CKM.CKM_AES_CMAC);
+                            void Start()
+                            {
+                                AssertOk(Init(lowLevel.C_SignInit, sid, mechanism, key), "C_SignInit");
+                                AssertOk(lowLevel.C_SignUpdate(sid, first), "C_SignUpdate");
+                                AssertOk(lowLevel.C_SignUpdate(sid, second), "C_SignUpdate");
+                            }
+                            byte[] mac = FinalWithAShortBufferFirst(Start,
+                                (buffer, lengthOnly) => (lowLevel.C_SignFinal(sid, buffer, lengthOnly, out NativeCULong n), n), () => hmac ? 32 : 16);
+                            if (hmac)
+                                Assert.Equal(HMACSHA256.HashData(rawKey, Message), mac);
+                            else
+                                Assert.True(session.Verify(mechanism, key, Message, mac));
+                        }
+                        finally { session.DestroyObject(key); }
                         break;
                     }
                 case "AES-CBC-PAD encrypt":
@@ -253,6 +281,85 @@ internal static class BufferConventionTestCases
                     }
             }
         });
+    }
+
+    // An AES key for CKM_AES_CMAC.
+    private static ObjectHandle CreateAesMacKey(Pkcs11SessionCore session, byte[] rawKey)
+    {
+        using var cls = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+        using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+        using var value = new ObjectAttribute(CKA.CKA_VALUE, rawKey);
+        return session.CreateObject([cls, type, token, sign, verify, value]);
+    }
+
+    // === Lists into a buffer one short =========================================
+
+    private const int GuardEntries = 8;
+    private static readonly NativeCULong ListCanary = (NativeCULong)0xA5A5A5A5UL;
+
+    // C_GetSlotList with room for one slot fewer than there are answers CKR_BUFFER_TOO_SMALL with the number of slots
+    // (§5.5.2) and writes no entry past the count it was given. Called through the module's function table, since
+    // LowLevelPkcs11Library refuses (but cannot undo) a count past the list; the list is the start of a larger array
+    // whose other entries hold a canary, so a module that fills its whole list writes into memory this case owns.
+    internal static unsafe void Assert_GetSlotList_OneShort_WritesNothingPastIt(IPkcs11Backend backend)
+    {
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        using var call = new ModuleCall(lowLevel.Module, holdsOffFinalize: true);
+        var getSlotList = call.Functions.C_GetSlotList;
+        Assert.True(getSlotList is not null, "The module has no C_GetSlotList.");
+
+        NativeCULong count = default;
+        AssertOk(getSlotList(0, null, &count).ToCKR(), "C_GetSlotList(NULL)");
+        int slots = (int)(ulong)count;
+        if (slots < 2)
+            Assert.Skip($"The backend has {slots} slot, and a list of none is the count query.");
+
+        NativeCULong[] guarded = new NativeCULong[slots - 1 + GuardEntries];
+        guarded.AsSpan().Fill(ListCanary);
+        NativeCULong reported = (NativeCULong)(ulong)(slots - 1);
+        CKR rv;
+        fixed (NativeCULong* list = guarded)
+            rv = getSlotList(0, list, &reported).ToCKR();
+        AssertListGuardIntact(guarded, slots - 1, $"C_GetSlotList of {slots} slots into room for {slots - 1} (it returned {rv})");
+        Assert.True(rv == CKR.CKR_BUFFER_TOO_SMALL, $"C_GetSlotList of {slots} slots into room for {slots - 1} returned {rv}.");
+        Assert.True((ulong)reported == (ulong)slots, $"C_GetSlotList's CKR_BUFFER_TOO_SMALL reported {reported} slots of {slots}.");
+    }
+
+    // C_GetMechanismList with room for one mechanism fewer than the token has answers CKR_BUFFER_TOO_SMALL with the
+    // number of mechanisms (§5.5.7) and writes no entry past the count it was given. Called through the module's
+    // function table, since LowLevelPkcs11Library lists into a CK_ULONG array of its own; the list is the start of a
+    // larger array whose other entries hold a canary.
+    internal static unsafe void Assert_GetMechanismList_OneShort_WritesNothingPastIt(IPkcs11Backend backend)
+    {
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        NativeCULong slot = backend.SlotId;
+        using var call = new ModuleCall(lowLevel.Module, holdsOffFinalize: true);
+        var getMechanismList = call.Functions.C_GetMechanismList;
+        Assert.True(getMechanismList is not null, "The module has no C_GetMechanismList.");
+
+        NativeCULong count = default;
+        AssertOk(getMechanismList(slot, null, &count).ToCKR(), "C_GetMechanismList(NULL)");
+        int mechanisms = (int)(ulong)count;
+        Assert.True(mechanisms >= 2, $"C_GetMechanismList(NULL) counted {mechanisms} mechanisms.");
+
+        NativeCULong[] guarded = new NativeCULong[mechanisms - 1 + GuardEntries];
+        guarded.AsSpan().Fill(ListCanary);
+        NativeCULong reported = (NativeCULong)(ulong)(mechanisms - 1);
+        CKR rv;
+        fixed (NativeCULong* list = guarded)
+            rv = getMechanismList(slot, list, &reported).ToCKR();
+        AssertListGuardIntact(guarded, mechanisms - 1, $"C_GetMechanismList of {mechanisms} mechanisms into room for {mechanisms - 1} (it returned {rv})");
+        Assert.True(rv == CKR.CKR_BUFFER_TOO_SMALL, $"C_GetMechanismList of {mechanisms} mechanisms into room for {mechanisms - 1} returned {rv}.");
+        Assert.True((ulong)reported == (ulong)mechanisms, $"C_GetMechanismList's CKR_BUFFER_TOO_SMALL reported {reported} mechanisms of {mechanisms}.");
+    }
+
+    private static void AssertListGuardIntact(ReadOnlySpan<NativeCULong> list, int declared, string call)
+    {
+        for (int i = declared; i < list.Length; i++)
+            Assert.True((ulong)list[i] == (ulong)ListCanary, $"{call} wrote past the declared count, at entry {i}.");
     }
 
     // === A final with no update ================================================

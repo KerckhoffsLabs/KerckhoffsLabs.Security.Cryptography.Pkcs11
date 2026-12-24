@@ -7,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Verify;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -326,5 +327,36 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("A copy changed CKA_ALLOWED_MECHANISMS", StringComparison.Ordinal),
             $"NSS no longer lets a copy change CKA_ALLOWED_MECHANISMS ({change}: {failure?.Message ?? "the case passes"}): lift that " +
             "row's gate in ObjectConformanceTests_Nss.CopyObject_CannotMakeThatChange and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void SlotListLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BufferConventionTestCases.Assert_GetSlotList_OneShort_WritesNothingPastIt(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("(it returned CKR_OK) wrote past the declared count", StringComparison.Ordinal),
+            $"NSS no longer writes its whole slot list past a list one short ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssChecksTheSlotListLength true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("HMAC-SHA256")]
+    [InlineData("AES-CMAC")]
+    public void ShortMacBuffer_QuirkStillPresent(string operation)
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_SingleCall_BufferTooSmall_ReportsAUsableLength(_backend, operation));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("result returned CKR_OK", StringComparison.Ordinal),
+            $"NSS no longer truncates a {operation} C_Sign into a 1-byte buffer ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssRefusesAMacIntoAShortBuffer true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void TruncatedHmacVerify_QuirkStillPresent()
+    {
+        // Since 3.126 (68af90f46); NSS 3.51 refuses the truncated MAC.
+        ((NssBackendFixture)_backend).RequireSoftoken(3, 126, "NSS before 3.126 refuses a truncated HMAC in C_Verify");
+        Exception? failure = Record.Exception(() => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, "HMAC-SHA256"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 16-byte MAC (the MAC is 32 bytes) returned CKR_OK", StringComparison.Ordinal),
+            $"NSS no longer verifies half an HMAC as the HMAC ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssChecksAnHmacLengthOnVerify true and delete this test.");
     }
 }

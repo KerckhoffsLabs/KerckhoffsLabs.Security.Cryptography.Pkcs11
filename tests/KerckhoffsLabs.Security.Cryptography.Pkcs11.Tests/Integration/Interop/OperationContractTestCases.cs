@@ -5,6 +5,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // The CBC cases opt in to CKM_AES_CBC and CKM_AES_CBC_PAD on the session (UsePolicy), and the recover cases
@@ -294,7 +295,8 @@ internal static class OperationContractTestCases
 
     public static TheoryData<string> BufferTooSmallOperations =>
         ["ECDSA-P256", "RSA-PSS-SHA256", "RSA-OAEP-SHA256", "Ed25519", "Ed448", "ML-DSA-44", "RSA sign-recover", "RSA verify-recover",
-         "SHA-256 digest", "AES-CBC-PAD decrypt", "AES-CBC-PAD decrypt update", "AES-KW decrypt", "AES-KWP decrypt"];
+         "SHA-256 digest", "AES-CBC-PAD decrypt", "AES-CBC-PAD decrypt update", "AES-KW decrypt", "AES-KWP decrypt",
+         "AES-CBC-PAD encrypt", "RSA-OAEP-SHA256 encrypt", "HMAC-SHA256", "AES-CMAC", "AES-KW wrap"];
 
     // A single-part call with a 1-byte buffer must answer CKR_BUFFER_TOO_SMALL (§5.2), report a length the
     // caller can act on, and keep the operation for the retry. Two recorded deviations are tolerated, as the
@@ -313,9 +315,19 @@ internal static class OperationContractTestCases
             "SHA-256 digest" => [CKM.CKM_SHA256],
             "AES-CBC-PAD decrypt" or "AES-CBC-PAD decrypt update" => [],
             "AES-KW decrypt" or "AES-KWP decrypt" => [],
+            "AES-CBC-PAD encrypt" => [],
+            "HMAC-SHA256" => [CKM.CKM_SHA256_HMAC],
+            "AES-CMAC" => [CKM.CKM_AES_CMAC],
+            "AES-KW wrap" => [CKM.CKM_AES_KEY_WRAP],
             _ => [CKM.CKM_RSA_PKCS_KEY_PAIR_GEN, CKM.CKM_RSA_PKCS_OAEP],
         };
         backend.RequireMechanisms(needed);
+        if (operation == "AES-CBC-PAD encrypt")
+            backend.RequireMechanismFlags(CKM.CKM_AES_CBC_PAD, f => f.Encrypt, "CKF_ENCRYPT");
+        if (operation == "RSA-OAEP-SHA256 encrypt")
+            backend.RequireMechanismFlags(CKM.CKM_RSA_PKCS_OAEP, f => f.Encrypt, "CKF_ENCRYPT");
+        if (operation == "AES-KW wrap")
+            backend.RequireMechanismFlags(CKM.CKM_AES_KEY_WRAP, f => f.Wrap, "CKF_WRAP");
         // The symmetric rows decrypt through C_Decrypt (C_DecryptUpdate), so they need the mechanism for
         // CKF_DECRYPT; the key-wrap ones also for CKF_ENCRYPT, which makes their ciphertext.
         if (operation.StartsWith("AES-CBC-PAD", StringComparison.Ordinal))
@@ -454,6 +466,88 @@ internal static class OperationContractTestCases
                         finally { session.DestroyObject(priv); session.DestroyObject(pub); }
                         break;
                     }
+                case "AES-CBC-PAD encrypt":
+                    {
+                        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+                        ObjectHandle key = TestKeys.CreateAes256Key(session, rawKey);
+                        try
+                        {
+                            byte[] iv = RandomNumberGenerator.GetBytes(16);
+                            using var aes = Aes.Create();
+                            aes.Key = rawKey;
+                            byte[] expected = aes.EncryptCbc(Message, iv, PaddingMode.PKCS7);
+                            var mechanism = new Mechanism(CKM.CKM_AES_CBC_PAD, iv);
+                            Assert.Equal(expected, RunWithAShortBufferFirst(
+                                () => Init(lowLevel.C_EncryptInit, sid, mechanism, key),
+                                (buffer, lengthOnly) => (lowLevel.C_Encrypt(sid, Message, buffer, lengthOnly, out NativeCULong n), n),
+                                expected.Length));
+                        }
+                        finally { session.DestroyObject(key); }
+                        break;
+                    }
+                case "RSA-OAEP-SHA256 encrypt":
+                    {
+                        var (pub, priv) = TestKeys.GenerateRsa2048KeyPair(session);
+                        try
+                        {
+                            var mechanism = new Mechanism(CKM.CKM_RSA_PKCS_OAEP, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256));
+                            OrSkipIfOaepHashUnsupported(() => session.Encrypt(mechanism, pub, Message));
+                            byte[] ciphertext = RunWithAShortBufferFirst(
+                                () => Init(lowLevel.C_EncryptInit, sid, mechanism, pub),
+                                (buffer, lengthOnly) => (lowLevel.C_Encrypt(sid, Message, buffer, lengthOnly, out NativeCULong n), n),
+                                256);
+                            Assert.Equal(Message, session.Decrypt(mechanism, priv, ciphertext));
+                        }
+                        finally { session.DestroyObject(priv); session.DestroyObject(pub); }
+                        break;
+                    }
+                case "HMAC-SHA256":
+                    {
+                        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+                        ObjectHandle key = TestKeys.CreateGenericSecretKey(session, rawKey);
+                        try
+                        {
+                            byte[] mac = SignWithAShortBufferFirst(lowLevel, sid, new Mechanism(CKM.CKM_SHA256_HMAC), key, Message, 32);
+                            Assert.Equal(HMACSHA256.HashData(rawKey, Message), mac);
+                        }
+                        finally { session.DestroyObject(key); }
+                        break;
+                    }
+                case "AES-CMAC":
+                    {
+                        ObjectHandle key = CreateAesMacKey(session, RandomNumberGenerator.GetBytes(32));
+                        try
+                        {
+                            var mechanism = new Mechanism(CKM.CKM_AES_CMAC);
+                            byte[] mac = SignWithAShortBufferFirst(lowLevel, sid, mechanism, key, Message, 16);
+                            Assert.True(session.Verify(mechanism, key, Message, mac));
+                        }
+                        finally { session.DestroyObject(key); }
+                        break;
+                    }
+                case "AES-KW wrap":
+                    {
+                        // C_WrapKey has no Init: each call is the whole operation.
+                        ObjectHandle kek = TestKeys.ImportAesWrappingKey(session, RandomNumberGenerator.GetBytes(32));
+                        ObjectHandle target = TestKeys.ImportExtractableAesKey(session, RandomNumberGenerator.GetBytes(32));
+                        try
+                        {
+                            var mechanism = new Mechanism(CKM.CKM_AES_KEY_WRAP);
+                            byte[] wrapped = RunWithAShortBufferFirst(
+                                () => CKR.CKR_OK,
+                                (buffer, lengthOnly) =>
+                                {
+                                    using var scope = new MechanismParameterScope();
+                                    CK_MECHANISM mech = Marshal(scope, mechanism);
+                                    CKR rv = lowLevel.C_WrapKey(sid, in mech, (NativeCULong)kek.ObjectId, (NativeCULong)target.ObjectId, buffer, lengthOnly, out NativeCULong n);
+                                    return (rv, n);
+                                },
+                                40);
+                            Assert.Equal(session.WrapKey(mechanism, kek, target), wrapped);
+                        }
+                        finally { session.DestroyObject(target); session.DestroyObject(kek); }
+                        break;
+                    }
                 case "RSA-PSS-SHA256":
                     {
                         var (pub, priv) = TestKeys.GenerateRsa2048SigningKeyPair(session);
@@ -485,6 +579,18 @@ internal static class OperationContractTestCases
                     }
             }
         });
+    }
+
+    // An AES key for CKM_AES_CMAC.
+    private static ObjectHandle CreateAesMacKey(Pkcs11SessionCore session, byte[] rawKey)
+    {
+        using var cls = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+        using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+        using var value = new ObjectAttribute(CKA.CKA_VALUE, rawKey);
+        return session.CreateObject([cls, type, token, sign, verify, value]);
     }
 
     private static byte[] SignWithAShortBufferFirst(
@@ -577,7 +683,7 @@ internal static class OperationContractTestCases
 
     // === The session after an error ==========================================
 
-    public static TheoryData<string> FailingOperations => ["AES-CBC partial block", "HMAC wrong MAC", "RSA-OAEP tampered"];
+    public static TheoryData<string> FailingOperations => ["AES-CBC partial block", "HMAC wrong MAC", "RSA-OAEP tampered", "AES-KWP corrupted"];
 
     // An operation that fails part-way leaves the session usable: the same kind of operation then succeeds
     // on it. PKCS#11 has the error end the operation (§5.2); where a module keeps it active, the library
@@ -589,11 +695,14 @@ internal static class OperationContractTestCases
         {
             "AES-CBC partial block" => [CKM.CKM_AES_CBC],
             "HMAC wrong MAC" => [CKM.CKM_SHA256_HMAC],
+            "AES-KWP corrupted" => [CKM.CKM_AES_KEY_WRAP_KWP],
             _ => [CKM.CKM_RSA_PKCS_KEY_PAIR_GEN, CKM.CKM_RSA_PKCS_OAEP],
         };
         backend.RequireMechanisms(needed);
+        if (failure == "AES-KWP corrupted")
+            backend.RequireMechanismFlags(CKM.CKM_AES_KEY_WRAP_KWP, f => f.Encrypt && f.Decrypt, "CKF_ENCRYPT and CKF_DECRYPT");
 
-        WithSession(backend, (_, _, session) =>
+        WithSession(backend, (lowLevel, sid, session) =>
         {
             switch (failure)
             {
@@ -634,6 +743,40 @@ internal static class OperationContractTestCases
                                 Assert.False(session.Verify(mechanism, key, input, wrong, bufferLength: 7));
                             using (var input = new MemoryStream(Message))
                                 Assert.True(session.Verify(mechanism, key, input, mac, bufferLength: 7));
+                        }
+                        finally { session.DestroyObject(key); }
+                        break;
+                    }
+                case "AES-KWP corrupted":
+                    {
+                        // A CKM_AES_KEY_WRAP_KWP C_Decrypt of a 40-byte blob whose integrity check fails, into the
+                        // 32 bytes (its length less 8) a caller would give it, at the start of a larger buffer: the
+                        // module refuses it and writes nothing past the 32 bytes (opencryptoki with OpenSSL 4 did).
+                        ObjectHandle key = TestKeys.CreateAes256Key(session, RandomNumberGenerator.GetBytes(32));
+                        try
+                        {
+                            var mechanism = new Mechanism(CKM.CKM_AES_KEY_WRAP_KWP);
+                            byte[] plaintext = RandomNumberGenerator.GetBytes(32);
+                            AssertOk(Init(lowLevel.C_EncryptInit, sid, mechanism, key), "EncryptInit");
+                            byte[] wrapped = new byte[64];
+                            AssertOk(lowLevel.C_Encrypt(sid, plaintext, wrapped, lengthOnly: false, out NativeCULong wrappedLen), "Encrypt");
+                            byte[] blob = wrapped.AsSpan(0, (int)wrappedLen).ToArray();
+                            byte[] corrupted = (byte[])blob.Clone();
+                            corrupted[^1] ^= 0x01;
+
+                            int declared = corrupted.Length - 8;
+                            byte[] guarded = new byte[declared + corrupted.Length + Guard];
+                            guarded.AsSpan().Fill(Canary);
+                            AssertOk(Init(lowLevel.C_DecryptInit, sid, mechanism, key), "DecryptInit");
+                            CKR rv = lowLevel.C_Decrypt(sid, corrupted, guarded.AsSpan(0, declared), lengthOnly: false, out _);
+                            int past = guarded.AsSpan(declared).IndexOfAnyExcept(Canary);
+                            Assert.True(past < 0, $"C_Decrypt(CKM_AES_KEY_WRAP_KWP) of a corrupted {corrupted.Length}-byte blob into {declared} bytes (it returned {rv}) wrote past them, at byte {declared + past}.");
+                            Assert.True(rv != CKR.CKR_OK, "C_Decrypt(CKM_AES_KEY_WRAP_KWP) of a blob that fails its integrity check returned CKR_OK.");
+
+                            AssertOk(Init(lowLevel.C_DecryptInit, sid, mechanism, key), "DecryptInit (after the refusal)");
+                            byte[] recovered = new byte[blob.Length];
+                            AssertOk(lowLevel.C_Decrypt(sid, blob, recovered, lengthOnly: false, out NativeCULong recoveredLen), "Decrypt (after the refusal)");
+                            Assert.Equal(plaintext, recovered.AsSpan(0, (int)recoveredLen).ToArray());
                         }
                         finally { session.DestroyObject(key); }
                         break;

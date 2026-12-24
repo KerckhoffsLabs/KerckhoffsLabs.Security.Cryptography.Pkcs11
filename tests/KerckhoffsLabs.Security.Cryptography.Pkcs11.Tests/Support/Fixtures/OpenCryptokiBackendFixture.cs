@@ -285,6 +285,13 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
         _ => null,
     };
 
+    /// <summary>False while <c>C_Verify(CKM_SHA256_HMAC)</c> of the right MAC with one byte appended answers <c>CKR_OK</c>:
+    /// the module compares the MAC's 32 bytes and ignores the rest. A shorter MAC is refused. Not a forgery (the caller
+    /// needs the whole MAC), but a MAC of the wrong length is accepted, where PKCS#11 v3.2 §5.15.2 gives
+    /// <c>CKR_SIGNATURE_LEN_RANGE</c>. Seen with the raw-dispatch case in the ock-ready image.
+    /// OpenCryptokiQuirkTests.OverlongHmacVerify_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool OpenCryptokiRefusesAnOverlongHmacOnVerify = false;
+
     /// <summary>Gate for the empty HMAC verify case: see <see cref="OpenCryptokiVerifiesAnEmptyHmacStream"/>.</summary>
     public static bool EmptyHmacStreamVerifyAvailable => OpenCryptokiAvailable && OpenCryptokiVerifiesAnEmptyHmacStream;
 
