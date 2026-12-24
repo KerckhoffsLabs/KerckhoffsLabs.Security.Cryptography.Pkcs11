@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
@@ -372,7 +373,19 @@ internal static partial class MechanismCoverageTestCases
                         tdes.Key = type == CKK.CKK_DES2 ? [.. expected, .. expected[..8]] : expected;
                         kat = tdes.EncryptEcb(block, PaddingMode.None);
                     }
-                    Assert.Equal(kat, session.Encrypt(new Mechanism(ecb), derived, block));
+                    byte[] encrypted;
+                    try
+                    {
+                        encrypted = session.Encrypt(new Mechanism(ecb), derived, block);
+                    }
+                    catch (Pkcs11Exception ex) when (type == CKK.CKK_DES && ex.ReturnValue == CKR.CKR_MECHANISM_INVALID)
+                    {
+                        // The parity is checked above; only the known answer needs the cipher. SoftHSM lists CKM_DES_ECB
+                        // but runs it through OpenSSL 3's legacy provider, which its macOS and Windows builds don't load.
+                        Assert.Skip($"The token derives the {type} key but refuses {ecb} at Init, so its known answer can't be checked.");
+                        throw;
+                    }
+                    Assert.Equal(kat, encrypted);
                 }
                 finally { session.DestroyObject(derived); }
             }
