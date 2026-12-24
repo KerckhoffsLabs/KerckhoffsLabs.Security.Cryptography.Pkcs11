@@ -185,4 +185,13 @@ public sealed class AlgorithmConformanceTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.DsaDigestLengthAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS signs a CKM_DSA digest of any length")]
     public void Dsa_DigestOfAnotherLength_IsDataLenRange() => AlgorithmConformanceTestCases.Assert_Dsa_DigestOfAnotherLength_IsDataLenRange(_backend);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(AlgorithmConformanceTestCases.AesKeyWrapTargetsOfAnotherShape), MemberType = typeof(AlgorithmConformanceTestCases))]
+    public void AesKeyWrap_UnwrapAsAnotherShape_IsRefused(string target)
+    {
+        if (target == "CKK_AES with CKA_VALUE_LEN 32" && !NssBackendFixture.NssChecksAnUnwrappedKeysLength)
+            Assert.Skip("NSS unwraps a 16-byte AES key for a template naming CKA_VALUE_LEN 32");
+        AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, target);
+    }
 }

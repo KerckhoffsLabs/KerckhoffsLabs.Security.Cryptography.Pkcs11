@@ -415,6 +415,40 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     {
         try { Library?.Dispose(); } catch { /* best-effort */ }
     }
+
+    /// <summary>
+    /// False while <c>C_SignInit</c> with <c>CKM_AES_MAC_GENERAL</c>, <c>CKM_DES3_MAC_GENERAL</c> or
+    /// <c>CKM_SHA256_HMAC_GENERAL</c> and no parameter (a NULL <c>pParameter</c>, an <c>ulParameterLen</c> of 0)
+    /// answers <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c> or
+    /// <c>CKR_ARGUMENTS_BAD</c>. OpenCryptokiQuirkTests.MissingMacGeneralParameter_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiRefusesAMissingMacGeneralParameterAsInvalid = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> for a generic secret with a <c>CKA_VALUE_LEN</c> of
+    /// CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers <c>CKR_ARGUMENTS_BAD</c>; it makes no key. PKCS#11 v3.2 §4.1,
+    /// §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// OpenCryptokiQuirkTests.HugeEcdhKeyLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiRefusesAHugeEcdhKeyLengthAsInvalid = false;
+
+    /// <summary>
+    /// False while <c>C_SignInit(CKM_AES_CMAC)</c> with an RSA private key answers <c>CKR_OK</c>, and the
+    /// <c>C_Sign</c> after it <c>CKR_TEMPLATE_INCOMPLETE</c>. PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_TYPE_INCONSISTENT</c> at
+    /// the Init. OpenCryptokiQuirkTests.CmacWithAnRsaKey_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiChecksACmacKeysType = false;
+
+    /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob answers <c>CKR_OK</c> with a
+    /// <c>CKK_DES</c> template, and with an AES template naming <c>CKA_VALUE_LEN</c> 32, which makes a key reading
+    /// CKA_VALUE_LEN 32. That key's value is 32 bytes: <c>aes_unwrap</c> (usr/lib/common/key.c) copies
+    /// CKA_VALUE_LEN bytes out of the 16 it unwrapped, so the last 16 come from the heap, which the AddressSanitizer
+    /// leg reports. A DES key takes 8 bytes: PKCS#11 v3.2 §5.18.4, §4.1, <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a
+    /// template code, making nothing (BL-219). OpenCryptokiQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails
+    /// once it is fixed; it runs only the DES row, because the AES row over-reads.
+    /// </summary>
+    public const bool OpenCryptokiChecksAnUnwrappedKeysShape = false;
 }
 
 /// <summary>xUnit collection definition for the opencryptoki backend.</summary>

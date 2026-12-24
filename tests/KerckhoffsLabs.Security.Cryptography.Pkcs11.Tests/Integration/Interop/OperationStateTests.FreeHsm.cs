@@ -70,4 +70,8 @@ public sealed class OperationStateTests_FreeHsm(FreeHsmBackendFixture backend)
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.RolesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
     public void DestroyedKeyInARole_IsReportedByItsRole(string row) => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, row);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(OperationStateTestCases.KeysOfAnotherFamily), MemberType = typeof(OperationStateTestCases))]
+    public void KeyOfAnotherFamily_IsKeyTypeInconsistent(string misuse) => OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
 }

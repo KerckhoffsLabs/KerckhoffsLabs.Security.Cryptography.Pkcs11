@@ -108,4 +108,13 @@ public sealed class OperationStateTests_Nss(NssBackendFixture backend)
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(OperationStateTestCases.RolesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
     public void DestroyedKeyInARole_IsReportedByItsRole(string row) => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, row, NssBackendFixture.DestroyedKeyAnswer(row));
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(OperationStateTestCases.KeysOfAnotherFamily), MemberType = typeof(OperationStateTestCases))]
+    public void KeyOfAnotherFamily_IsKeyTypeInconsistent(string misuse)
+    {
+        if (!misuse.StartsWith("ECDSA", StringComparison.Ordinal) && !NssBackendFixture.NssSurvivesAMacInitWithAnRsaKey)
+            Assert.Skip("NSS can crash on a MAC Init with an RSA key, and answers CKR_KEY_SIZE_RANGE when it does not");
+        OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
+    }
 }

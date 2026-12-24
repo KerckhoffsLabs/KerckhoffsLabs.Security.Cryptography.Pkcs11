@@ -221,6 +221,24 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         string candidate = Path.Join(asmDir, "runtimes", KryopticBackendFixture.GetRid(), "native", "libfreehsm.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA)</c> for a generic secret with a <c>CKA_VALUE_LEN</c>
+    /// of CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers <c>CKR_OK</c> and makes a key of another length. The key is at most the
+    /// base key and the data long; PKCS#11 v3.2 §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>,
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>. Not yet reported upstream (BL-221).
+    /// FreeHsmQuirkTests.HugeConcatenatedKeyLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmBoundsAConcatenatedKeyLength = false;
+
+    /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a <c>CKK_DES</c> template
+    /// answers <c>CKR_OK</c> and makes a DES key of CKA_VALUE_LEN 16, where a DES key takes 8 bytes (the
+    /// <c>CKK_DES3</c> row is refused, with <c>CKR_KEY_TYPE_INCONSISTENT</c>). PKCS#11 v3.2 §5.18.4, §4.1:
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing. Not yet reported upstream (BL-219).
+    /// FreeHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmChecksAnUnwrappedKeysShape = false;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>

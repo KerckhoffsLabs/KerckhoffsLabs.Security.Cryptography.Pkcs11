@@ -42,4 +42,22 @@ public sealed class MechanismParameterTests_SoftHsm(SoftHsmBackendFixture backen
             Assert.Skip("SoftHSM2 makes a generic secret past the ulMaxKeySize it reports");
         MechanismParameterTestCases.Assert_GenericSecretKeyGen_LengthIsBoundedInBits(_backend, row);
     }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.ParameterRequiringMechanisms), MemberType = typeof(MechanismParameterTestCases))]
+    public void ParameterRequiredMechanism_WithNoParameter_IsRefused(string row) => MechanismParameterTestCases.Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused(_backend, row);
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.HugeValueLenCalls), MemberType = typeof(MechanismParameterTestCases))]
+    public void HugeValueLen_IsRefused(string row)
+    {
+        bool derived = row.StartsWith("C_DeriveKey(CKM_ECDH1_DERIVE)", StringComparison.Ordinal) || row.Contains("CONCATENATE", StringComparison.Ordinal);
+        if (derived && !SoftHsmBackendFixture.SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid)
+            Assert.Skip("SoftHSM2 refuses a derived CKA_VALUE_LEN near CK_ULONG_MAX with CKR_FUNCTION_FAILED");
+        MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.KeySizesOutsideTheAdvertisedRange), MemberType = typeof(MechanismParameterTestCases))]
+    public void KeyGeneration_OutsideTheAdvertisedRange_IsRefused(string row) => MechanismParameterTestCases.Assert_KeyGeneration_OutsideTheAdvertisedRange_IsRefused(_backend, row);
 }

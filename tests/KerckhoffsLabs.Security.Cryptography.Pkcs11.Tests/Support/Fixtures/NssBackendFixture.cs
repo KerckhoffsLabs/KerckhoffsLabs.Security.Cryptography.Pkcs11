@@ -779,6 +779,42 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
             asmDir, "runtimes", SoftHsmBackendFixture.GetRid(), "native", "nss", "libsoftokn3.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> for a generic secret with a <c>CKA_VALUE_LEN</c> of
+    /// CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers <c>CKR_HOST_MEMORY</c>; it makes no key. PKCS#11 v3.2 §6.3.17,
+    /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// NssQuirkTests.HugeEcdhKeyLength_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool NssRefusesAHugeEcdhKeyLengthAsInvalid = false;
+
+    /// <summary>False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a template naming
+    /// <c>CKA_VALUE_LEN</c> 32 answers <c>CKR_OK</c> and makes a 16-byte AES key. PKCS#11 v3.2 §5.18.4, §4.1:
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing (BL-219).
+    /// NssQuirkTests.UnwrapAsAnotherLength_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool NssChecksAnUnwrappedKeysLength = false;
+
+    /// <summary>False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> and <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> take
+    /// a 4-byte <c>CKA_TOKEN</c>, a CK_BBOOL of one byte, and make the key. PKCS#11 v3.2 §4.1.1 point 2:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. NssQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool NssRefusesAnOverlongKeyGenBool = false;
+
+    /// <summary>False while <c>C_SignInit</c> or <c>C_VerifyInit</c> with <c>CKM_SHA256_HMAC</c> or <c>CKM_AES_CMAC</c>
+    /// and an RSA key may end the process: the softoken calls an uninitialised destroy function, and answers
+    /// <c>CKR_KEY_SIZE_RANGE</c> or crashes depending on the heap (pkcs11-check 8df40df3). PKCS#11 v3.2 §5.1.6:
+    /// <c>CKR_KEY_TYPE_INCONSISTENT</c>. No tripwire: the call that would show the fix can crash the test host.</summary>
+    public const bool NssSurvivesAMacInitWithAnRsaKey = false;
+
+    /// <summary>False while <c>C_SignInit</c> with <c>CKM_AES_MAC_GENERAL</c> or <c>CKM_DES3_MAC_GENERAL</c> and no
+    /// parameter (a NULL <c>pParameter</c>, an <c>ulParameterLen</c> of 0) reads through the NULL: NSS 3.51 ends the
+    /// process on x64, and pkcs11-check found current NSS doing so on arm64 (2a0e9982). PKCS#11 v3.2 §5.1.6:
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c> or <c>CKR_ARGUMENTS_BAD</c>. No tripwire: the call can crash the test host.</summary>
+    public const bool NssSurvivesANullMacGeneralParameter = false;
+
+    /// <summary>False while <c>NSC_GenerateKey</c> reads <c>CKA_VALUE_LEN</c> (and <c>CKA_KEY_TYPE</c>) as
+    /// <c>*(CK_ULONG *)pValue</c> without checking <c>ulValueLen</c> (lib/softoken/pkcs11c.c): a 1-byte
+    /// <c>CKA_VALUE_LEN</c> is read 7 bytes past its end, which AddressSanitizer reports as a heap-buffer-overflow.
+    /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. No tripwire: outside AddressSanitizer the
+    /// answer depends on the bytes past the value.</summary>
+    public const bool NssChecksAKeyGenUlongLength = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

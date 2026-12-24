@@ -168,4 +168,8 @@ public sealed class ObjectConformanceTests_Kryoptic(KryopticBackendFixture backe
                 ? "Kryoptic stores an EC or Edwards public key whose point is not on the curve."
                 : null,
             alsoAccepted: [CKR.CKR_GENERAL_ERROR, CKR.CKR_DEVICE_ERROR]);
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedKeyGenAttributes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedKeyGenAttribute_IsRefused(string malformed) => ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
 }

@@ -37,4 +37,26 @@ public sealed class MechanismParameterTests_OpenCryptoki(OpenCryptokiBackendFixt
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(MechanismParameterTestCases.GenericSecretLengths), MemberType = typeof(MechanismParameterTestCases))]
     public void GenericSecretKeyGen_LengthIsBoundedInBits(string row) => MechanismParameterTestCases.Assert_GenericSecretKeyGen_LengthIsBoundedInBits(_backend, row);
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.ParameterRequiringMechanisms), MemberType = typeof(MechanismParameterTestCases))]
+    public void ParameterRequiredMechanism_WithNoParameter_IsRefused(string row)
+    {
+        if (row is "CKM_AES_MAC_GENERAL" or "CKM_DES3_MAC_GENERAL" or "CKM_SHA256_HMAC_GENERAL" && !OpenCryptokiBackendFixture.OpenCryptokiRefusesAMissingMacGeneralParameterAsInvalid)
+            Assert.Skip("opencryptoki refuses a general-length MAC with no parameter with CKR_FUNCTION_FAILED");
+        MechanismParameterTestCases.Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.HugeValueLenCalls), MemberType = typeof(MechanismParameterTestCases))]
+    public void HugeValueLen_IsRefused(string row)
+    {
+        if (row.StartsWith("C_DeriveKey(CKM_ECDH1_DERIVE)", StringComparison.Ordinal) && !OpenCryptokiBackendFixture.OpenCryptokiRefusesAHugeEcdhKeyLengthAsInvalid)
+            Assert.Skip("opencryptoki refuses an ECDH CKA_VALUE_LEN near CK_ULONG_MAX with CKR_ARGUMENTS_BAD");
+        MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.KeySizesOutsideTheAdvertisedRange), MemberType = typeof(MechanismParameterTestCases))]
+    public void KeyGeneration_OutsideTheAdvertisedRange_IsRefused(string row) => MechanismParameterTestCases.Assert_KeyGeneration_OutsideTheAdvertisedRange_IsRefused(_backend, row);
 }

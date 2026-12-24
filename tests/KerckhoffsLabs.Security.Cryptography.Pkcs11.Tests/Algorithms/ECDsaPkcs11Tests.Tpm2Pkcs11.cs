@@ -114,4 +114,7 @@ public sealed class ECDsaPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
     [MemberData(nameof(ECDsaPkcs11TestCases.PointAtInfinityVectors), MemberType = typeof(ECDsaPkcs11TestCases))]
     public void VerifyData_PointAtInfinityVector_ReturnsFalse(int tcId, string publicKey, string signature)
         => ECDsaPkcs11TestCases.Assert_VerifyData_PointAtInfinityVector_ReturnsFalse(_backend, tcId, publicKey, signature);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SignOnlyKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 maps CKA_VERIFY onto the TPM decrypt attribute, so a sign-only key pair is refused")]
+    public void SignHash_NeverRepeatsItsNonce() => ECDsaPkcs11TestCases.Assert_SignHash_NeverRepeatsItsNonce(_backend);
 }

@@ -82,4 +82,13 @@ public sealed class OperationStateTests_SoftHsm(SoftHsmBackendFixture backend)
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.RolesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
     public void DestroyedKeyInARole_IsReportedByItsRole(string row) => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, row, SoftHsmBackendFixture.DestroyedKeyAnswer(row));
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(OperationStateTestCases.KeysOfAnotherFamily), MemberType = typeof(OperationStateTestCases))]
+    public void KeyOfAnotherFamily_IsKeyTypeInconsistent(string misuse)
+    {
+        if (SoftHsmBackendFixture.IsV240Leg && misuse.StartsWith("ECDSA", StringComparison.Ordinal))
+            Assert.Skip("SoftHSM 2.5 takes C_SignInit and C_VerifyInit with CKM_ECDSA and an RSA key, and fails the C_Sign or C_Verify after.");
+        OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
+    }
 }

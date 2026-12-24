@@ -165,4 +165,8 @@ public sealed class ObjectConformanceTests_WolfPkcs11(WolfPkcs11BackendFixture b
     [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
     public void MalformedEcPublicKey_IsRefused(string row) =>
         ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row, alsoAccepted: [CKR.CKR_FUNCTION_FAILED]);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedKeyGenAttributes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedKeyGenAttribute_IsRefused(string malformed) => ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
 }

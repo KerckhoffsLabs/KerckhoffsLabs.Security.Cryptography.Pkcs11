@@ -538,6 +538,31 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
         if (!ignoreFailure && p.ExitCode != 0)
             throw new InvalidOperationException($"softhsm2-util failed (exit {p.ExitCode}): {err}");
     }
+
+    /// <summary>
+    /// False while <c>C_DeriveKey</c> with <c>CKM_ECDH1_DERIVE</c> or <c>CKM_CONCATENATE_BASE_AND_DATA</c> for a
+    /// generic secret with a <c>CKA_VALUE_LEN</c> of CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers
+    /// <c>CKR_FUNCTION_FAILED</c>; it makes no key. PKCS#11 v3.2 §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>,
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// SoftHsmQuirkTests.HugeDerivedKeyLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid = false;
+
+    /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a <c>CKK_DES3</c> or
+    /// <c>CKK_DES</c> template answers <c>CKR_OK</c> and makes a DES key of those 16 bytes. A DES3 key takes 24
+    /// bytes and a DES key 8: <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code (PKCS#11 v3.2 §5.18.4, §4.1),
+    /// making nothing. The same bytes end up under another primitive (Tookan §3.2; BL-219).
+    /// SoftHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmChecksAnUnwrappedKeysShape = false;
+
+    /// <summary>
+    /// False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> and <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> take a
+    /// 4-byte <c>CKA_TOKEN</c>, a CK_BBOOL of one byte, and make the key. PKCS#11 v3.2 §4.1.1 point 2:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. SoftHsmQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmRefusesAnOverlongKeyGenBool = false;
 }
 
 /// <summary>

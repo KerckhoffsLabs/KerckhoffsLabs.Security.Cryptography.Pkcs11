@@ -35,4 +35,25 @@ public sealed class FreeHsmQuirkTests(FreeHsmBackendFixture backend)
             $"C_CloseAllSessions of slot {(ulong)scratch} now answers {rv}: check that it closes that slot's sessions alone, set " +
             "FreeHsmBackendFixture.FreeHsmClosesTheSessionsOfTheSlotGiven to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [InlineData("C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX / 8 + 1")]
+    public void HugeConcatenatedKeyLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"FreeHSM now refuses a concatenated CKA_VALUE_LEN near CK_ULONG_MAX ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmBoundsAConcatenatedKeyLength to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [InlineData("CKK_DES")]
+    public void UnwrapAsAnotherShape_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 16-byte AES key no longer unwraps as a DES key ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmChecksAnUnwrappedKeysShape to true and delete this test.");
+    }
 }

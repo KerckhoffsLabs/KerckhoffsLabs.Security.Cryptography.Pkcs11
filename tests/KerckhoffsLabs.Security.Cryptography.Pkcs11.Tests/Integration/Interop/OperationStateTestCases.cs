@@ -572,6 +572,61 @@ internal static class OperationStateTestCases
         finally { session.DestroyObject(baseKey); }
     }
 
+    // === A key of another family ==============================================
+
+    public static TheoryData<string> KeysOfAnotherFamily =>
+    [
+        "HMAC-SHA256 sign with an RSA private key", "HMAC-SHA256 verify with an RSA public key",
+        "AES-CMAC sign with an RSA private key", "ECDSA sign with an RSA private key", "ECDSA verify with an RSA public key",
+    ];
+
+    // A MAC mechanism given an asymmetric key, and ECDSA given an RSA key, are refused at the Init with
+    // CKR_KEY_TYPE_INCONSISTENT (§5.1.6): the key carries CKA_SIGN or CKA_VERIFY, so only its type is wrong. The
+    // library checks no mechanism against a key, so the module is the only guard. A module that takes the Init
+    // has the Sign or Verify that follows reported in the failure, and the session must still run a digest. After
+    // pkcs11-check's wrong-key-type rows (8df40df3: NSS crashes on the MAC rows, SoftHSM2 takes the ECDSA Init).
+    // alsoAccepted records a module that refuses the key with another code.
+    internal static void Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(IPkcs11Backend backend, string misuse, CKR[]? alsoAccepted = null)
+    {
+        CKM type = misuse switch
+        {
+            _ when misuse.StartsWith("HMAC", StringComparison.Ordinal) => CKM.CKM_SHA256_HMAC,
+            _ when misuse.StartsWith("AES-CMAC", StringComparison.Ordinal) => CKM.CKM_AES_CMAC,
+            _ => CKM.CKM_ECDSA,
+        };
+        bool sign = misuse.Contains(" sign ", StringComparison.Ordinal);
+        backend.RequireMechanismFlags(type, f => sign ? f.Sign : f.Verify, sign ? "CKF_SIGN" : "CKF_VERIFY");
+        backend.RequireMechanism(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN);
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            var (pub, priv) = TestKeys.GenerateRsa2048SigningKeyPair(session);
+            try
+            {
+                var mechanism = new Mechanism(type);
+                ObjectHandle key = sign ? priv : pub;
+                CKR rv = Init(sign ? lowLevel.C_SignInit : lowLevel.C_VerifyInit, sid, mechanism, key);
+                string then = "";
+                if (rv == CKR.CKR_OK)
+                {
+                    byte[] data = type == CKM.CKM_ECDSA ? SHA256.HashData(Message) : Message;
+                    byte[] signature = new byte[512];
+                    CKR next = sign
+                        ? lowLevel.C_Sign(sid, data, signature, lengthOnly: false, out _)
+                        : lowLevel.C_Verify(sid, data, new byte[64]);
+                    then = $", and the {(sign ? "C_Sign" : "C_Verify")} after it {next}";
+                }
+                Assert.True(rv == CKR.CKR_KEY_TYPE_INCONSISTENT || (alsoAccepted?.Contains(rv) ?? false),
+                    $"{misuse}: {(sign ? "C_SignInit" : "C_VerifyInit")}({type}) returned {rv}{then}.");
+                AssertDigestStillRuns(lowLevel, sid);
+            }
+            finally
+            {
+                session.DestroyObject(priv);
+                session.DestroyObject(pub);
+            }
+        });
+    }
+
     // === An object that is not a key ===========================================
 
     private static readonly CKM[] AesKeyWraps = [CKM.CKM_AES_KEY_WRAP, CKM.CKM_AES_KEY_WRAP_PAD, CKM.CKM_AES_KEY_WRAP_KWP];

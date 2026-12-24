@@ -46,4 +46,28 @@ public sealed class MechanismParameterTests_Nss(NssBackendFixture backend)
             _backend.RequireSoftoken(3, 53, "NSS 3.52 and older free an uninitialised pbe_param when C_GenerateKey refuses a key length, and can crash");
         MechanismParameterTestCases.Assert_GenericSecretKeyGen_LengthIsBoundedInBits(_backend, row);
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.ParameterRequiringMechanisms), MemberType = typeof(MechanismParameterTestCases))]
+    public void ParameterRequiredMechanism_WithNoParameter_IsRefused(string row)
+    {
+        if (row is "CKM_AES_MAC_GENERAL" or "CKM_DES3_MAC_GENERAL" && !NssBackendFixture.NssSurvivesANullMacGeneralParameter)
+            Assert.Skip("NSS can read through a NULL CK_MAC_GENERAL_PARAMS and end the test process");
+        MechanismParameterTestCases.Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.HugeValueLenCalls), MemberType = typeof(MechanismParameterTestCases))]
+    public void HugeValueLen_IsRefused(string row)
+    {
+        if (row.StartsWith("C_DeriveKey(CKM_ECDH1_DERIVE)", StringComparison.Ordinal) && !NssBackendFixture.NssRefusesAHugeEcdhKeyLengthAsInvalid)
+            Assert.Skip("NSS refuses an ECDH CKA_VALUE_LEN near CK_ULONG_MAX with CKR_HOST_MEMORY");
+        if (row.StartsWith("C_GenerateKey", StringComparison.Ordinal))
+            _backend.RequireSoftoken(3, 53, "NSS 3.52 and older free an uninitialised pbe_param when C_GenerateKey refuses a key length, and can crash");
+        MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(MechanismParameterTestCases.KeySizesOutsideTheAdvertisedRange), MemberType = typeof(MechanismParameterTestCases))]
+    public void KeyGeneration_OutsideTheAdvertisedRange_IsRefused(string row) => MechanismParameterTestCases.Assert_KeyGeneration_OutsideTheAdvertisedRange_IsRefused(_backend, row);
 }

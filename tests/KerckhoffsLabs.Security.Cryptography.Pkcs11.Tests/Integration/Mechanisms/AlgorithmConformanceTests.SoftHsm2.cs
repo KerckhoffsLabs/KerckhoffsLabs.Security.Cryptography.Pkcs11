@@ -177,4 +177,15 @@ public sealed class AlgorithmConformanceTests_SoftHsm(SoftHsmBackendFixture back
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.DsaDigestLengthAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 signs a CKM_DSA digest of any length")]
     public void Dsa_DigestOfAnotherLength_IsDataLenRange() => AlgorithmConformanceTestCases.Assert_Dsa_DigestOfAnotherLength_IsDataLenRange(_backend);
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(AlgorithmConformanceTestCases.AesKeyWrapTargetsOfAnotherShape), MemberType = typeof(AlgorithmConformanceTestCases))]
+    public void AesKeyWrap_UnwrapAsAnotherShape_IsRefused(string target)
+    {
+        if (target != "CKK_AES with CKA_VALUE_LEN 32" && !SoftHsmBackendFixture.SoftHsmChecksAnUnwrappedKeysShape)
+            Assert.Skip("SoftHSM2 unwraps a 16-byte AES key as a DES or DES3 key");
+        if (SoftHsmBackendFixture.LeavesARefusedObjectBehind)
+            Assert.Skip("SoftHSM 2.5 keeps the key of an unwrap it refuses");
+        AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, target);
+    }
 }

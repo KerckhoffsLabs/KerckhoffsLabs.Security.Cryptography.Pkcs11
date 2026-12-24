@@ -89,21 +89,32 @@ internal static class SessionConformanceTestCases
         AssertNoNul(library.ManufacturerId, "The library's manufacturer");
         AssertNoNul(library.LibraryDescription, "The library description");
 
+        using var session = backend.OpenSession();
         if (token.TokenFlags.Rng)
-        {
-            using var session = backend.OpenSession();
             Assert.Equal(32, session.GenerateRandom(32).Length);
+        else
+        {
+            // No CKF_RNG: C_GenerateRandom has no generator to answer from (§5.17), so it refuses rather than
+            // return bytes the token never said it could make.
+            var ex = Assert.ThrowsAny<Pkcs11Exception>(() => session.GenerateRandom(32));
+            Assert.True(ex.ReturnValue is CKR.CKR_RANDOM_NO_RNG or CKR.CKR_FUNCTION_NOT_SUPPORTED,
+                $"The token clears CKF_RNG, and C_GenerateRandom returned {ex.ReturnValue}.");
         }
     }
 
-    // C_GetMechanismList lists each mechanism once, C_GetMechanismInfo answers for every one of them with a key
-    // size range that is a range, and a mechanism type no module defines is CKR_MECHANISM_INVALID.
+    // C_GetMechanismList lists each mechanism once, each one either defined by a PKCS#11 version (the CKM enum
+    // holds every CKM_ value of the v2.40 to v3.2 headers, HeaderConstantParityTests keeps it to them) or in the
+    // vendor range from CKM_VENDOR_DEFINED (§3.6): a module that numbers its own mechanism in the standard range
+    // takes a value a later version may give another mechanism. C_GetMechanismInfo answers for every one of them
+    // with a key size range that is a range, and a mechanism type no module defines is CKR_MECHANISM_INVALID.
     internal static void Assert_MechanismList_IsConsistent(IPkcs11Backend backend)
     {
         Pkcs11Slot slot = Slot(backend);
         IReadOnlyList<CKM> mechanisms = slot.GetMechanismList();
         Assert.NotEmpty(mechanisms);
         Assert.Equal(mechanisms.Count, mechanisms.Distinct().Count());
+        string[] invented = [.. mechanisms.Where(m => !Enum.IsDefined(m) && (ulong)m < (ulong)CKM.CKM_VENDOR_DEFINED).Order().Select(m => $"0x{(ulong)m:X}")];
+        Assert.True(invented.Length == 0, $"The token lists mechanism types in the standard range that no PKCS#11 version defines: {string.Join(", ", invented)}.");
 
         foreach (CKM mechanism in mechanisms)
         {
@@ -168,6 +179,44 @@ internal static class SessionConformanceTestCases
         }
         Assert.True(outside.Count == 0, $"The token makes a 2048-bit RSA key but advertises ranges without 2048 for: {string.Join(", ", outside)}.");
     }
+
+    // Every AES mechanism the token lists gives its key size range in bytes (PKCS#11 v3.2, for every AES mechanism:
+    // "the supported range of AES key sizes, in bytes"), so a token that makes an AES-256 key reports a range holding
+    // 32 for each, where it reports one at all; a range in bits, [128, 256], does not. A caller that picks a key
+    // length from MechanismInfo takes what the module says. CKM_AES_XTS is left out, its key being two AES keys, and the
+    // AES-XCBC-MACs, which take AES-128 only (RFC 3566).
+    internal static void Assert_AesMechanisms_AdvertiseTheirKeySizesInBytes(IPkcs11Backend backend)
+    {
+        backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
+        using (var session = TestKeys.OpenLoggedInSession(backend))
+        {
+            try
+            {
+                session.DestroyObject(TestKeys.GenerateAes256WrappingKey(session));
+            }
+            finally { TestKeys.LogoutIfRequired(backend, session); }
+        }
+
+        Pkcs11Slot slot = Slot(backend);
+        var outside = new List<string>();
+        foreach (CKM mechanism in backend.SupportedMechanisms.Where(AesKeyMechanisms.Contains).Order())
+        {
+            MechanismInfo info = slot.GetMechanismInfo(mechanism);
+            if (info.MaxKeySize != 0 && (info.MinKeySize > 32 || info.MaxKeySize < 32))
+                outside.Add($"{mechanism} [{info.MinKeySize}, {info.MaxKeySize}]");
+        }
+        Assert.True(outside.Count == 0, $"The token makes an AES-256 key but advertises ranges without 32 bytes for: {string.Join(", ", outside)}.");
+    }
+
+    // The AES mechanisms that take one AES key, whose CK_MECHANISM_INFO sizes are bytes.
+    private static readonly HashSet<CKM> AesKeyMechanisms =
+    [
+        CKM.CKM_AES_KEY_GEN, CKM.CKM_AES_ECB, CKM.CKM_AES_CBC, CKM.CKM_AES_CBC_PAD, CKM.CKM_AES_CTR, CKM.CKM_AES_CTS,
+        CKM.CKM_AES_GCM, CKM.CKM_AES_CCM, CKM.CKM_AES_GMAC, CKM.CKM_AES_MAC, CKM.CKM_AES_MAC_GENERAL, CKM.CKM_AES_CMAC,
+        CKM.CKM_AES_CMAC_GENERAL, CKM.CKM_AES_OFB, CKM.CKM_AES_CFB1,
+        CKM.CKM_AES_CFB8, CKM.CKM_AES_CFB64, CKM.CKM_AES_CFB128, CKM.CKM_AES_KEY_WRAP, CKM.CKM_AES_KEY_WRAP_PAD,
+        CKM.CKM_AES_KEY_WRAP_KWP, CKM.CKM_AES_KEY_WRAP_PKCS7,
+    ];
 
     // The §6.1 mechanisms whose CK_MECHANISM_INFO sizes are RSA modulus bits.
     private static bool IsRsaModulusMechanism(CKM mechanism)

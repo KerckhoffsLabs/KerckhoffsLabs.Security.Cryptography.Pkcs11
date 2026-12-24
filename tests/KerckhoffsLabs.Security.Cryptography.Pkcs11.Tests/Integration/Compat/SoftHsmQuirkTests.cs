@@ -60,4 +60,40 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
             $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_GENERAL_ERROR (got {rv}): set " +
             "SoftHsmBackendFixture.SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX / 8 + 1")]
+    [InlineData("C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX / 8 + 1")]
+    public void HugeDerivedKeyLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"A derived CKA_VALUE_LEN near CK_ULONG_MAX no longer gets CKR_FUNCTION_FAILED ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [InlineData("CKK_DES3")]
+    [InlineData("CKK_DES")]
+    public void UnwrapAsAnotherShape_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 16-byte AES key no longer unwraps as a DES or DES3 key ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmChecksAnUnwrappedKeysShape to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [InlineData("C_GenerateKey with a 4-byte CKA_TOKEN")]
+    [InlineData("C_GenerateKeyPair with a 4-byte CKA_TOKEN in the public template")]
+    [InlineData("C_GenerateKeyPair with a 4-byte CKA_TOKEN in the private template")]
+    public void OverlongKeyGenBool_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Objects.ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 4-byte CKA_TOKEN no longer generates a key ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmRefusesAnOverlongKeyGenBool to true and delete this test.");
+    }
 }

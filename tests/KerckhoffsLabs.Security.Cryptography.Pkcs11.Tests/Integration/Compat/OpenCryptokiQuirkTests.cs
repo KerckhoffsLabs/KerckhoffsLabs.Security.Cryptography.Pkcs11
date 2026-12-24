@@ -121,4 +121,49 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
             $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_FUNCTION_FAILED (got {rv}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("CKM_AES_MAC_GENERAL")]
+    [InlineData("CKM_DES3_MAC_GENERAL")]
+    [InlineData("CKM_SHA256_HMAC_GENERAL")]
+    public void MissingMacGeneralParameter_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"A general-length MAC with no parameter no longer gets CKR_FUNCTION_FAILED ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiRefusesAMissingMacGeneralParameterAsInvalid to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX / 8 + 1")]
+    public void HugeEcdhKeyLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_ARGUMENTS_BAD", StringComparison.Ordinal),
+            $"An ECDH CKA_VALUE_LEN near CK_ULONG_MAX no longer gets CKR_ARGUMENTS_BAD ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiRefusesAHugeEcdhKeyLengthAsInvalid to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("AES-CMAC sign with an RSA private key")]
+    public void CmacWithAnRsaKey_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"C_SignInit(CKM_AES_CMAC) with an RSA key no longer succeeds ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiChecksACmacKeysType to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("CKK_DES")]
+    // Not the "CKK_AES with CKA_VALUE_LEN 32" row: aes_unwrap copies CKA_VALUE_LEN bytes out of the 16 it unwrapped,
+    // a heap over-read the AddressSanitizer leg reports (usr/lib/common/key.c, aes_unwrap).
+    public void UnwrapAsAnotherShape_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 16-byte AES key no longer unwraps as a DES key or a 32-byte AES key ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiChecksAnUnwrappedKeysShape to true and delete this test.");
+    }
 }
