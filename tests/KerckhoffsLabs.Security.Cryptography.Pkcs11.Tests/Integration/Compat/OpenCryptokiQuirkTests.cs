@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
@@ -108,5 +109,16 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
         Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
             $"An ML-DSA-65 private key from a 31-byte seed is no longer made ({failure?.Message ?? "the case passes"}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiChecksTheSeedOfAnImportedPqcKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void DhPeerOutOfRange_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_DH_PKCS_DERIVE);
+        var (rv, _) = Derive.DhDeriveTestCases.DeriveDhWithPeer(_backend, "p − 1");
+
+        Assert.True(rv == CKR.CKR_FUNCTION_FAILED,
+            $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_FUNCTION_FAILED (got {rv}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
 }

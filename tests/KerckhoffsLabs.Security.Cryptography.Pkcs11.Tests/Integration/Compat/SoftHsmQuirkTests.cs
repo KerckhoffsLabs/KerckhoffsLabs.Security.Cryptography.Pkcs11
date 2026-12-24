@@ -49,4 +49,15 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
             $"An ML-KEM key imported from its CKA_VALUE alone no longer fails C_DecapsulateKey with CKR_GENERAL_ERROR ({failure?.Message ?? "the case passes"}): set " +
             "SoftHsmBackendFixture.SoftHsmDecapsulatesWithAKeyImportedFromItsValue to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void DhPeerOutOfRange_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_DH_PKCS_DERIVE);
+        var (rv, _) = Derive.DhDeriveTestCases.DeriveDhWithPeer(_backend, "p − 1");
+
+        Assert.True(rv == CKR.CKR_GENERAL_ERROR,
+            $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_GENERAL_ERROR (got {rv}): set " +
+            "SoftHsmBackendFixture.SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
+    }
 }

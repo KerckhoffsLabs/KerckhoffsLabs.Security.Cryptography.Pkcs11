@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
@@ -67,5 +68,27 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
                 && failure.Message.Contains("CKF_USER_PIN_LOCKED is still set after the SO's C_InitPIN", StringComparison.Ordinal),
             $"The SO's C_InitPIN now clears CKF_USER_PIN_LOCKED ({failure?.Message ?? "the case passes"}): set " +
             "KryopticBackendFixture.KryopticClearsTheLockFlagOnInitPin to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void HmacAsTheHkdfPrf_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_HKDF_DERIVE);
+        var (rv, valueLen) = Derive.HkdfTestCases.DeriveHkdfWithFault(_backend, "prfHashMechanism CKM_SHA256_HMAC");
+
+        Assert.True(rv == CKR.CKR_OK && valueLen == 42,
+            $"C_DeriveKey(CKM_HKDF_DERIVE) with prfHashMechanism CKM_SHA256_HMAC no longer makes a key (got {rv}): set " +
+            "KryopticBackendFixture.KryopticRefusesAnHmacAsTheHkdfPrf to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void DhPeerOutOfRange_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_DH_PKCS_DERIVE);
+        var (rv, _) = Derive.DhDeriveTestCases.DeriveDhWithPeer(_backend, "p − 1");
+
+        Assert.True(rv == CKR.CKR_KEY_INDIGESTIBLE,
+            $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_KEY_INDIGESTIBLE (got {rv}): set " +
+            "KryopticBackendFixture.KryopticRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
 }

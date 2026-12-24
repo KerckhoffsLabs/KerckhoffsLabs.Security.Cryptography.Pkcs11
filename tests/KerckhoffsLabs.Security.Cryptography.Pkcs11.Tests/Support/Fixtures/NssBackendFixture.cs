@@ -376,6 +376,18 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// than follows). PKCS#11 v3.2 §6.3.16, §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.</summary>
     public const bool NssRefusesAMalformedEcdhPeerAsInvalid = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_HOST_MEMORY</c> (freebl's DH_Derive refusing
+    /// it, mapped so in sftk_DeriveKey) for a peer value of 0, 1, p − 1, p or p + 1 on the RFC 3526 2048-bit group; an
+    /// empty one too. Each is refused and makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or
+    /// <c>CKR_PUBLIC_KEY_INVALID</c> for the other party's public key. NssQuirkTests.DhPeerOutOfRange_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesAnOutOfRangeDhPeerAsInvalid = false;
+
+    /// <summary>The code an out-of-range DH peer answers while <see cref="NssRefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
+    public static CKR? DhPeerAnswer(string peer) => NssRefusesAnOutOfRangeDhPeerAsInvalid ? null : CKR.CKR_HOST_MEMORY;
+
     /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> on P-256 for a generic secret with <c>CKA_VALUE_LEN</c>
     /// 33, one byte more than the secret, answers <c>CKR_OK</c>. PKCS#11 v3.2 §6.3.17 (the mechanism only truncates),
     /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
@@ -422,6 +434,14 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// (the length is narrowed to 32 bits). RFC 5869 caps the output at 255 hash lengths; PKCS#11 v3.2 §6.62.3, §5.1.6:
     /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.</summary>
     public const bool NssRefusesAnHkdfValueLenPastTheLimit = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with <c>prfHashMechanism</c> <c>CKM_SHA256_HMAC</c>, a MAC
+    /// and not a digest, answers <c>CKR_OK</c> and makes a key; <c>CKM_AES_ECB</c> there is refused. PKCS#11 v3.2
+    /// §6.62.2 makes prfHashMechanism "the base hash used for the HMAC", so §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
+    /// NssQuirkTests.HmacAsTheHkdfPrf_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesAnHmacAsTheHkdfPrf = false;
 
     /// <summary>False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> with a nine-byte
     /// <c>CKA_PUBLIC_EXPONENT</c> (2^64 + 65537) answers <c>CKR_ARGUMENTS_BAD</c>. PKCS#11 v3.2 §6.1.4: the exponent is

@@ -272,6 +272,15 @@ internal static partial class MechanismCoverageTestCases
                 Assert.True(session.Verify(mechanism, pub, Message, signature));
                 signature[^1] ^= 0x01;
                 Assert.False(session.Verify(mechanism, pub, Message, signature));
+
+                // The signature is the smaller of σ and n − σ, so below n and at most (n − 1) / 2. One signature that
+                // is σ passes that half the time, so over eight messages a signer that never takes n − σ fails.
+                for (byte i = 0; i < 8; i++)
+                {
+                    var s = new BigInteger(session.Sign(mechanism, priv, [.. Message, i]), isUnsigned: true, isBigEndian: true);
+                    Assert.True(s < n, $"X9.31 signature {i} is not below the modulus.");
+                    Assert.True(s <= n - s, $"X9.31 signature {i} is σ where n − σ is smaller (X9.31 §4.2 takes min(σ, n − σ)).");
+                }
             }
             finally
             {

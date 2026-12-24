@@ -317,6 +317,17 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool OpenCryptokiChecksTheSeedOfAnImportedPqcKey = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_FUNCTION_FAILED</c> for a peer value of 0, 1,
+    /// p − 1, p or p + 1 on the RFC 3526 2048-bit group; an empty one is refused as it should be. Each is refused and
+    /// makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_PUBLIC_KEY_INVALID</c> for the
+    /// other party's public key. OpenCryptokiQuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiRefusesAnOutOfRangeDhPeerAsInvalid = false;
+
+    /// <summary>The code an out-of-range DH peer answers while <see cref="OpenCryptokiRefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
+    public static CKR? DhPeerAnswer(string peer) => OpenCryptokiRefusesAnOutOfRangeDhPeerAsInvalid || peer == "empty" ? null : CKR.CKR_FUNCTION_FAILED;
+
     /// <summary>Gate for the empty HMAC verify case: see <see cref="OpenCryptokiVerifiesAnEmptyHmacStream"/>.</summary>
     public static bool EmptyHmacStreamVerifyAvailable => OpenCryptokiAvailable && OpenCryptokiVerifiesAnEmptyHmacStream;
 

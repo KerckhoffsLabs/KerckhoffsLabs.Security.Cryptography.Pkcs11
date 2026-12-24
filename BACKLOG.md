@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 96, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 46 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 98, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 48 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -725,6 +725,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report it upstream. After a `vendor/opencryptoki` bump with the fix, `OpenCryptokiQuirkTests.UnwrapDuplicate_QuirkStillPresent` fails; set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-217] Report Kryoptic, NSS and wolfPKCS11 taking an HMAC as the HKDF prfHashMechanism
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/{Kryoptic,Nss,WolfPkcs11}BackendFixture.cs` (`*RefusesAnHmacAsTheHkdfPrf`)
+- **Problem:** `CK_HKDF_PARAMS.prfHashMechanism` is "the base hash used for the HMAC" (PKCS#11 v3.2 §6.62.2), so `CKM_SHA256_HMAC` there is a bad parameter (§5.1.6: `CKR_MECHANISM_PARAM_INVALID`). Kryoptic, NSS and wolfPKCS11 answer `CKR_OK` and make a key; each refuses `CKM_AES_ECB` (NSS with `CKR_MECHANISM_INVALID`, which the case takes). BouncyHsm and FreeHSM refuse both. `CkmHkdfParams` passes the caller's mechanism through, so a library caller who names an HMAC gets a key on those three modules and a refusal elsewhere. Found with `HkdfTestCases.Assert_Hkdf_ParameterOutOfRange_IsRefused`.
+- **Proposed action:** Report it upstream; low priority. Each backend's `HmacAsTheHkdfPrf_QuirkStillPresent` fails once its module is fixed; then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
+
+### [BL-218] Report the codes SoftHSM2, Kryoptic, NSS, wolfPKCS11 and opencryptoki give an out-of-range DH peer
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/{SoftHsm,Kryoptic,Nss,WolfPkcs11,OpenCryptoki}BackendFixture.cs` (`*RefusesAnOutOfRangeDhPeerAsInvalid`, `DhPeerAnswer`)
+- **Problem:** `C_DeriveKey(CKM_DH_PKCS_DERIVE)` with a peer value of 0, 1, p − 1, p or p + 1 is refused on every backend that has the mechanism, and makes no key, so none derives a small-subgroup secret. The codes are not the spec's (PKCS#11 v3.2 §5.1.6: `CKR_MECHANISM_PARAM_INVALID`, or `CKR_PUBLIC_KEY_INVALID`): SoftHSM2 `CKR_GENERAL_ERROR`, Kryoptic `CKR_KEY_INDIGESTIBLE`, wolfPKCS11 and opencryptoki `CKR_FUNCTION_FAILED`, and NSS `CKR_HOST_MEMORY` (sftk_DeriveKey maps any freebl DH_Derive failure so), an empty peer included. A caller cannot tell a bad peer from a failing or exhausted token; FreeHSM answers as the spec says. Found with `DhDeriveTestCases.Assert_DhPkcs_PeerOutOfRange_IsRefused`.
+- **Proposed action:** Report it upstream; NSS's mapping is the most misleading. Each backend's `DhPeerOutOfRange_QuirkStillPresent` fails once its module is fixed; then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
 
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA

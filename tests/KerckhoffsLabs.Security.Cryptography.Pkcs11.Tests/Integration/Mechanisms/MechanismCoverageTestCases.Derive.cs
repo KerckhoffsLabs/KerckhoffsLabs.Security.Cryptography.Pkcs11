@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
@@ -264,5 +265,131 @@ internal static partial class MechanismCoverageTestCases
             Assert.Equal([0x95, 0x26], expected); // the reference reproduces the specification's example
         AssertDerivesFromGenericSecret(backend, baseValue, _ => new Mechanism(CKM.CKM_EXTRACT_KEY_FROM_KEY, NativeULong((ulong)bit)),
             expected, $"CKM_EXTRACT_KEY_FROM_KEY from bit {bit}", baseInTheClear: true);
+    }
+
+    // === DES parity =============================================================
+
+    // A DES-family key a derivation makes has its parity bits set (PKCS#11 v3.2: the miscellaneous simple key
+    // derivation mechanisms, and CKM_SHA1_KEY_DERIVATION, whose rule the SHA-2 derivations share): its value is the
+    // bytes the mechanism gives, each with its low bit set so that it has an odd number of ones. The case reads the
+    // value back and checks it, then checks the key by a DES or 3DES ECB known answer, which ignores the parity
+    // bits. The input bytes have even parity, so a module that does not adjust them is seen. A digest makes no
+    // DES3 key: 20 bytes cannot fill 24, and the case does not ask SHA-256 for one either.
+    public static TheoryData<CKM, CKK> DesParityDerivations
+    {
+        get
+        {
+            var rows = new TheoryData<CKM, CKK>();
+            foreach (CKM mechanism in new[] { CKM.CKM_CONCATENATE_BASE_AND_DATA, CKM.CKM_CONCATENATE_DATA_AND_BASE, CKM.CKM_XOR_BASE_AND_DATA, CKM.CKM_EXTRACT_KEY_FROM_KEY })
+                foreach (CKK type in new[] { CKK.CKK_DES, CKK.CKK_DES2, CKK.CKK_DES3 })
+                    rows.Add(mechanism, type);
+            foreach (CKM mechanism in new[] { CKM.CKM_SHA1_KEY_DERIVATION, CKM.CKM_SHA256_KEY_DERIVATION })
+                foreach (CKK type in new[] { CKK.CKK_DES, CKK.CKK_DES2 })
+                    rows.Add(mechanism, type);
+            return rows;
+        }
+    }
+
+    // n bytes of even parity, distinct from one seed to another: (seed + 3i) with its low bit chosen to make the
+    // count of ones even.
+    private static byte[] EvenParityBytes(int n, int seed) =>
+        [.. Enumerable.Range(0, n).Select(i => (byte)((seed + 3 * i) & 0xFE)).Select(b => (byte)(b | (OddParity(b) ? 1 : 0)))];
+
+    private static bool OddParity(byte b) => (System.Numerics.BitOperations.PopCount(b) & 1) == 1;
+
+    private static byte[] ParityAdjusted(byte[] value) => [.. value.Select(b => (byte)((b & 0xFE) | (OddParity((byte)(b & 0xFE)) ? 0 : 1)))];
+
+    internal static void Assert_DerivedDesKey_IsParityAdjusted(IPkcs11Backend backend, CKM mechanism, CKK type)
+    {
+        int length = type switch { CKK.CKK_DES => 8, CKK.CKK_DES2 => 16, _ => 24 };
+        CKM ecb = type == CKK.CKK_DES ? CKM.CKM_DES_ECB : CKM.CKM_DES3_ECB;
+        backend.RequireMechanisms(mechanism, ecb);
+        byte[] baseValue, raw;
+        Func<NativeBuffers, ObjectHandle, Mechanism> derivation;
+        switch (mechanism)
+        {
+            case CKM.CKM_CONCATENATE_BASE_AND_DATA or CKM.CKM_CONCATENATE_DATA_AND_BASE:
+                {
+                    baseValue = EvenParityBytes(length / 2, 0x10);
+                    byte[] data = EvenParityBytes(length / 2, 0x81);
+                    raw = mechanism == CKM.CKM_CONCATENATE_BASE_AND_DATA ? [.. baseValue, .. data] : [.. data, .. baseValue];
+                    derivation = (buffers, _) => StringData(mechanism, buffers, data);
+                    break;
+                }
+            case CKM.CKM_XOR_BASE_AND_DATA:
+                {
+                    baseValue = EvenParityBytes(length, 0x22);
+                    byte[] data = EvenParityBytes(length, 0x47);
+                    raw = [.. baseValue.Zip(data, (a, b) => (byte)(a ^ b))];
+                    derivation = (buffers, _) => StringData(mechanism, buffers, data);
+                    break;
+                }
+            case CKM.CKM_EXTRACT_KEY_FROM_KEY:
+                // From bit 8: the base key's bytes after its first.
+                baseValue = EvenParityBytes(length + 1, 0x35);
+                raw = baseValue[1..];
+                derivation = (_, _) => new Mechanism(mechanism, NativeULong(8));
+                break;
+            default:
+                baseValue = EvenParityBytes(32, 0x50);
+                raw = (mechanism == CKM.CKM_SHA1_KEY_DERIVATION ? SHA1.HashData(baseValue) : SHA256.HashData(baseValue))[..length];
+                Assert.True(raw.Any(b => !OddParity(b)), "The digest has no byte of even parity to adjust; pick another base.");
+                derivation = (_, _) => new Mechanism(mechanism);
+                break;
+        }
+        byte[] expected = ParityAdjusted(raw);
+        Assert.All(expected, b => Assert.True(OddParity(b)));
+
+        WithSession(backend, session =>
+        {
+            ObjectHandle baseKey = CreateClearSecret(session, CKK.CKK_GENERIC_SECRET, baseValue, CKA.CKA_DERIVE);
+            try
+            {
+                using var buffers = new NativeBuffers();
+                using var template = new Template(
+                [
+                    new(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY), new(CKA.CKA_KEY_TYPE, type), new(CKA.CKA_TOKEN, false),
+                    new(CKA.CKA_SENSITIVE, false), new(CKA.CKA_EXTRACTABLE, true), new(CKA.CKA_ENCRYPT, true),
+                ]);
+                ObjectHandle derived = Taken(() => session.DeriveKey(derivation(buffers, baseKey), baseKey, template.Attributes), $"{mechanism} to a {type} key");
+                try
+                {
+                    byte[] value = ReadAttribute(session, derived, CKA.CKA_VALUE);
+                    Assert.True(value.All(OddParity), $"{mechanism} made a {type} key whose bytes are not all of odd parity: {Convert.ToHexString(value)}.");
+                    Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(value));
+
+                    byte[] block = Convert.FromHexString("0123456789abcdef");
+                    byte[] kat;
+                    if (type == CKK.CKK_DES)
+                    {
+                        using var des = DES.Create();
+                        des.Key = expected;
+                        kat = des.EncryptEcb(block, PaddingMode.None);
+                    }
+                    else
+                    {
+                        using var tdes = TripleDES.Create();
+                        // A two-key 3DES key is K1 K2 K1; not every runtime takes the 16-byte form.
+                        tdes.Key = type == CKK.CKK_DES2 ? [.. expected, .. expected[..8]] : expected;
+                        kat = tdes.EncryptEcb(block, PaddingMode.None);
+                    }
+                    byte[] encrypted;
+                    try
+                    {
+                        encrypted = session.Encrypt(new Mechanism(ecb), derived, block);
+                    }
+                    catch (Pkcs11Exception ex) when (type == CKK.CKK_DES && ex.ReturnValue == CKR.CKR_MECHANISM_INVALID)
+                    {
+                        // The parity is checked above; only the known answer needs the cipher. SoftHSM lists CKM_DES_ECB
+                        // but runs it through OpenSSL 3's legacy provider, which its macOS and Windows builds don't load.
+                        Assert.Skip($"The token derives the {type} key but refuses {ecb} at Init, so its known answer can't be checked.");
+                        throw;
+                    }
+                    Assert.Equal(kat, encrypted);
+                }
+                finally { session.DestroyObject(derived); }
+            }
+            finally { session.DestroyObject(baseKey); }
+        });
     }
 }
