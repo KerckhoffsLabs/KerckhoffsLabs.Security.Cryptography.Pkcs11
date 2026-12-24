@@ -2,7 +2,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Adapters;
 
-/// <summary>ML-KEM, ML-DSA and SLH-DSA known answers from NIST ACVP, and ML-DSA verification from Wycheproof, over WolfPkcs11 — thin wrapper over <see cref="AcvpKnownAnswerTestCases"/>.</summary>
+/// <summary>ML-KEM, ML-DSA and SLH-DSA known answers from NIST ACVP, ML-DSA verification and ML-KEM decapsulation from Wycheproof and CCTV, over WolfPkcs11 — thin wrapper over <see cref="AcvpKnownAnswerTestCases"/>.</summary>
 [Collection("WolfPkcs11")]
 public sealed class AcvpKnownAnswerTests_WolfPkcs11(WolfPkcs11BackendFixture backend)
 {
@@ -11,6 +11,19 @@ public sealed class AcvpKnownAnswerTests_WolfPkcs11(WolfPkcs11BackendFixture bac
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(AcvpKnownAnswerTestCases.MlKemDecapsulationCases), MemberType = typeof(AcvpKnownAnswerTestCases))]
     public void MlKem_Decapsulation_Acvp(string parameterSet, int tcId) => AcvpKnownAnswerTestCases.Assert_MlKem_Decapsulation_Acvp(_backend, parameterSet, tcId);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(WycheproofMlKemTestCases.ParameterSets), MemberType = typeof(WycheproofMlKemTestCases))]
+    // wolfPKCS11 refuses a decapsulation key of the wrong length or that fails the FIPS 203 hash check at import, and a
+    // ciphertext of the wrong length at C_DecapsulateKey, each with CKR_FUNCTION_FAILED. Each is still a refusal; only
+    // the return code is wrong.
+    public void MlKem_Decapsulation_Wycheproof(string parameterSet) =>
+        WycheproofMlKemTestCases.Assert_MlKem_Decapsulation_Wycheproof(_backend, parameterSet, v =>
+            !v.Valid ? "wolfPKCS11 refuses a malformed ML-KEM key or ciphertext with CKR_FUNCTION_FAILED." : null);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(WycheproofMlKemTestCases.CctvCases), MemberType = typeof(WycheproofMlKemTestCases))]
+    public void MlKem_Decapsulation_Cctv(string kind, string parameterSet) => WycheproofMlKemTestCases.Assert_MlKem_Decapsulation_Cctv(_backend, kind, parameterSet);
 
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(AcvpKnownAnswerTestCases.MlDsaPureVerificationCases), MemberType = typeof(AcvpKnownAnswerTestCases))]

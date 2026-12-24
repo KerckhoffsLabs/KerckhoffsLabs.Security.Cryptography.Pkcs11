@@ -252,7 +252,7 @@ internal static class AcvpKnownAnswerTestCases
         _ => throw new ArgumentOutOfRangeException(nameof(hashAlg), hashAlg, null),
     };
 
-    private static ObjectHandle ImportPrivateKey(Pkcs11SessionCore session, CKK keyType, ulong parameterSet, byte[] value, CKA usage)
+    internal static ObjectHandle ImportPrivateKey(Pkcs11SessionCore session, CKK keyType, ulong parameterSet, byte[] value, CKA usage)
     {
         using var cls = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
         using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, keyType);
@@ -276,7 +276,7 @@ internal static class AcvpKnownAnswerTestCases
 
     // Decapsulates into a readable 32-byte generic secret. Decapsulation creates the key with unwrap semantics, where
     // SoftHSM treats CKA_VALUE_LEN as read-only and opencryptoki requires it, so retry without it, as MLKemPkcs11 does.
-    private static ObjectHandle DecapsulateToReadableSecret(Pkcs11SessionCore session, ObjectHandle priv, byte[] ciphertext)
+    internal static ObjectHandle DecapsulateToReadableSecret(Pkcs11SessionCore session, ObjectHandle priv, byte[] ciphertext)
     {
         try { return Decapsulate(session, priv, ciphertext, valueLen: true); }
         catch (Pkcs11Exception ex) when (ex.ReturnValue == CKR.CKR_ATTRIBUTE_READ_ONLY)

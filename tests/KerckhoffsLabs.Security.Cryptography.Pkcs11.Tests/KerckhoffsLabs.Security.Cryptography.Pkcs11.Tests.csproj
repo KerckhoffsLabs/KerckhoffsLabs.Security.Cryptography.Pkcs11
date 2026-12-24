@@ -89,6 +89,9 @@
     <!-- C2SP Wycheproof test vectors, read by WycheproofVectors. Each file names its source file and commit, and
          says how it was cut down if it is a subset. -->
     <EmbeddedResource Include="Support\Vectors\Wycheproof\*.json" LogicalName="Wycheproof.%(Filename)%(Extension)" />
+    <!-- C2SP CCTV test vectors (CC0 1.0), read by CctvVectors, converted from CCTV's text files with the values verbatim.
+         Each file names its source files and commit. -->
+    <EmbeddedResource Include="Support\Vectors\Cctv\*.json" LogicalName="Cctv.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
