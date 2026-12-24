@@ -32,6 +32,11 @@ public sealed class HkdfTests_WolfPkcs11(WolfPkcs11BackendFixture backend)
     {
         if (fault == "CKA_VALUE_LEN 255 x 32 + 1" && !WolfPkcs11BackendFixture.WolfPkcs11RefusesAnHkdfOutputAboveTheRfcLimit)
             Assert.Skip("wolfPKCS11 refuses an HKDF output past RFC 5869's limit with CKR_FUNCTION_FAILED");
+        if (fault == "prfHashMechanism CKM_SHA256_HMAC" && !WolfPkcs11BackendFixture.WolfPkcs11RefusesAnHmacAsTheHkdfPrf)
+            Assert.Skip("wolfPKCS11 takes CKM_SHA256_HMAC as the HKDF prfHashMechanism");
         HkdfTestCases.Assert_Hkdf_ParameterOutOfRange_IsRefused(_backend, fault);
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void Hkdf_NullAndEmptyInfo_GiveTheSameKey() => HkdfTestCases.Assert_Hkdf_NullAndEmptyInfo_GiveTheSameKey(_backend);
 }

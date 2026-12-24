@@ -39,6 +39,11 @@ public sealed class HkdfTests_Nss(NssBackendFixture backend)
     {
         if (fault == "CKA_VALUE_LEN 2^32 + 1" && !NssBackendFixture.NssRefusesAnHkdfValueLenPastTheLimit)
             Assert.Skip("NSS narrows an HKDF CKA_VALUE_LEN of 2^32 + 1 and derives");
+        if (fault == "prfHashMechanism CKM_SHA256_HMAC" && !NssBackendFixture.NssRefusesAnHmacAsTheHkdfPrf)
+            Assert.Skip("NSS takes CKM_SHA256_HMAC as the HKDF prfHashMechanism");
         HkdfTestCases.Assert_Hkdf_ParameterOutOfRange_IsRefused(_backend, fault);
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void Hkdf_NullAndEmptyInfo_GiveTheSameKey() => HkdfTestCases.Assert_Hkdf_NullAndEmptyInfo_GiveTheSameKey(_backend);
 }

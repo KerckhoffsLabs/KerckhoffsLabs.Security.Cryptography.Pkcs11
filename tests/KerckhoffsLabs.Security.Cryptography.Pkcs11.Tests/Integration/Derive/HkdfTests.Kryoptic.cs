@@ -35,6 +35,11 @@ public sealed class HkdfTests_Kryoptic(KryopticBackendFixture backend)
     {
         if (fault == "CKA_VALUE_LEN 255 x 32 + 1" && !KryopticBackendFixture.KryopticRefusesAnHkdfOutputAboveTheRfcLimit)
             Assert.Skip("Kryoptic refuses an HKDF output past RFC 5869's limit with CKR_DEVICE_ERROR");
+        if (fault == "prfHashMechanism CKM_SHA256_HMAC" && !KryopticBackendFixture.KryopticRefusesAnHmacAsTheHkdfPrf)
+            Assert.Skip("Kryoptic takes CKM_SHA256_HMAC as the HKDF prfHashMechanism");
         HkdfTestCases.Assert_Hkdf_ParameterOutOfRange_IsRefused(_backend, fault);
     }
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void Hkdf_NullAndEmptyInfo_GiveTheSameKey() => HkdfTestCases.Assert_Hkdf_NullAndEmptyInfo_GiveTheSameKey(_backend);
 }

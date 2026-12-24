@@ -314,6 +314,14 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     public const bool KryopticRefusesAnHkdfOutputAboveTheRfcLimit = false;
 
     /// <summary>
+    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with <c>prfHashMechanism</c> <c>CKM_SHA256_HMAC</c>, a MAC
+    /// and not a digest, answers <c>CKR_OK</c> and makes a key; <c>CKM_AES_ECB</c> there is refused. PKCS#11 v3.2
+    /// §6.62.2 makes prfHashMechanism "the base hash used for the HMAC", so §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
+    /// KryopticQuirkTests.HmacAsTheHkdfPrf_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticRefusesAnHmacAsTheHkdfPrf = false;
+
+    /// <summary>
     /// False while <c>CKF_*_PIN_COUNT_LOW</c> is set only when two or three tries are left, and cleared with one left
     /// (<c>user_flags</c>, <c>src/storage/format.rs</c>, of the 10 tries <c>MAX_LOGIN_ATTEMPTS</c> gives a PIN): the first
     /// seven wrong user PINs, and a wrong SO PIN, raise no flag, and the ninth gives <c>CKF_USER_PIN_FINAL_TRY</c>

@@ -585,4 +585,15 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"wolfPKCS11 no longer refuses a CKM_AES_CMAC MAC of another length with CKR_FUNCTION_FAILED ({failure?.Message ?? "the case passes"}): make " +
             "WolfPkcs11BackendFixture.WolfPkcs11RefusesACmacOfAnotherLengthByLength true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void HmacAsTheHkdfPrf_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_HKDF_DERIVE);
+        var (rv, valueLen) = Derive.HkdfTestCases.DeriveHkdfWithFault(_backend, "prfHashMechanism CKM_SHA256_HMAC");
+
+        Assert.True(rv == CKR.CKR_OK && valueLen == 42,
+            $"C_DeriveKey(CKM_HKDF_DERIVE) with prfHashMechanism CKM_SHA256_HMAC no longer makes a key (got {rv}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesAnHmacAsTheHkdfPrf to true and delete this test.");
+    }
 }

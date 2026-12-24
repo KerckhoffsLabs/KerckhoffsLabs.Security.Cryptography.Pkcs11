@@ -726,6 +726,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (key-extraction paths)
 
+### [BL-217] Report Kryoptic, NSS and wolfPKCS11 taking an HMAC as the HKDF prfHashMechanism
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/{Kryoptic,Nss,WolfPkcs11}BackendFixture.cs` (`*RefusesAnHmacAsTheHkdfPrf`)
+- **Problem:** `CK_HKDF_PARAMS.prfHashMechanism` is "the base hash used for the HMAC" (PKCS#11 v3.2 §6.62.2), so `CKM_SHA256_HMAC` there is a bad parameter (§5.1.6: `CKR_MECHANISM_PARAM_INVALID`). Kryoptic, NSS and wolfPKCS11 answer `CKR_OK` and make a key; each refuses `CKM_AES_ECB` (NSS with `CKR_MECHANISM_INVALID`, which the case takes). BouncyHsm and FreeHSM refuse both. `CkmHkdfParams` passes the caller's mechanism through, so a library caller who names an HMAC gets a key on those three modules and a refusal elsewhere. Found with `HkdfTestCases.Assert_Hkdf_ParameterOutOfRange_IsRefused`.
+- **Proposed action:** Report it upstream; low priority. Each backend's `HmacAsTheHkdfPrf_QuirkStillPresent` fails once its module is fixed; then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low
