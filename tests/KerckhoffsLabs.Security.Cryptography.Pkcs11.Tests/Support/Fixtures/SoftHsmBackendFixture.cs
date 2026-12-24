@@ -538,6 +538,15 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
         if (!ignoreFailure && p.ExitCode != 0)
             throw new InvalidOperationException($"softhsm2-util failed (exit {p.ExitCode}): {err}");
     }
+
+    /// <summary>
+    /// False while <c>C_DeriveKey</c> with <c>CKM_ECDH1_DERIVE</c> or <c>CKM_CONCATENATE_BASE_AND_DATA</c> for a
+    /// generic secret with a <c>CKA_VALUE_LEN</c> of CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers
+    /// <c>CKR_FUNCTION_FAILED</c>; it makes no key. PKCS#11 v3.2 §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>,
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// SoftHsmQuirkTests.HugeDerivedKeyLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid = false;
 }
 
 /// <summary>

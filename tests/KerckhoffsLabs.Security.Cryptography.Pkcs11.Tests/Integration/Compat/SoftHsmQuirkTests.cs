@@ -60,4 +60,17 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
             $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_GENERAL_ERROR (got {rv}): set " +
             "SoftHsmBackendFixture.SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX / 8 + 1")]
+    [InlineData("C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX / 8 + 1")]
+    public void HugeDerivedKeyLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"A derived CKA_VALUE_LEN near CK_ULONG_MAX no longer gets CKR_FUNCTION_FAILED ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid to true and delete this test.");
+    }
 }

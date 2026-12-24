@@ -221,6 +221,15 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         string candidate = Path.Join(asmDir, "runtimes", KryopticBackendFixture.GetRid(), "native", "libfreehsm.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA)</c> for a generic secret with a <c>CKA_VALUE_LEN</c>
+    /// of CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers <c>CKR_OK</c> and makes a key of another length. The key is at most the
+    /// base key and the data long; PKCS#11 v3.2 §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>,
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>. Not yet reported upstream.
+    /// FreeHsmQuirkTests.HugeConcatenatedKeyLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmBoundsAConcatenatedKeyLength = false;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>

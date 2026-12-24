@@ -414,4 +414,15 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_HOST_MEMORY (got {rv}): set " +
             "NssBackendFixture.NssRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX")]
+    [InlineData("C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX / 8 + 1")]
+    public void HugeEcdhKeyLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_HOST_MEMORY", StringComparison.Ordinal),
+            $"An ECDH CKA_VALUE_LEN near CK_ULONG_MAX no longer gets CKR_HOST_MEMORY ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssRefusesAHugeEcdhKeyLengthAsInvalid to true and delete this test.");
+    }
 }

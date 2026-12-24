@@ -487,4 +487,352 @@ internal static class MechanismParameterTestCases
             Assert.Empty(session.FindAllObjects([labelAttribute]));
         });
     }
+
+    // === A mechanism that takes a parameter, given none =====================
+
+    public static TheoryData<string> ParameterRequiringMechanisms =>
+    [
+        "CKM_AES_MAC_GENERAL", "CKM_AES_CMAC_GENERAL", "CKM_DES3_MAC_GENERAL", "CKM_SHA256_HMAC_GENERAL",
+        "CKM_AES_CBC", "CKM_AES_GCM", "CKM_AES_CCM", "CKM_RSA_PKCS_OAEP", "CKM_RSA_PKCS_PSS", "CKM_SHA256_RSA_PKCS_PSS",
+        "CKM_ECDH1_DERIVE", "CKM_HKDF_DERIVE",
+    ];
+
+    // Each of these mechanisms takes a parameter block (PKCS#11 v3.2: CK_MAC_GENERAL_PARAMS, an IV for
+    // CBC, CK_GCM_PARAMS and CK_CCM_PARAMS §6.13, CK_RSA_PKCS_OAEP_PARAMS §6.1.8, CK_RSA_PKCS_PSS_PARAMS
+    // §6.1.10, CK_ECDH1_DERIVE_PARAMS §6.3.17, CK_HKDF_PARAMS §6.62). Given none, a NULL pParameter and an
+    // ulParameterLen of 0, the C_*Init or C_DeriveKey refuses it with CKR_MECHANISM_PARAM_INVALID, or with
+    // CKR_ARGUMENTS_BAD (§5.1.6), and makes nothing; a module that reads through the NULL ends the test process
+    // (pkcs11-check found NSS doing so on arm64, 2a0e9982). The library's parameter types cannot leave the
+    // block out, so the mechanism goes through the raw dispatch. The session then still signs: an HMAC-SHA256
+    // that matches the BCL's, or a SHA-256 digest where the token has no CKM_SHA256_HMAC.
+    internal static void Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused(IPkcs11Backend backend, string row)
+    {
+        CKM type = Enum.Parse<CKM>(row);
+        bool derive = row.EndsWith("_DERIVE", StringComparison.Ordinal);
+        bool encrypt = row is "CKM_AES_CBC" or "CKM_AES_GCM" or "CKM_AES_CCM" or "CKM_RSA_PKCS_OAEP";
+        if (derive)
+            backend.RequireMechanismFlags(type, f => f.Derive, "CKF_DERIVE");
+        else if (encrypt)
+            backend.RequireMechanismFlags(type, f => f.Encrypt, "CKF_ENCRYPT");
+        else
+            backend.RequireMechanismFlags(type, f => f.Sign, "CKF_SIGN");
+        if (row == "CKM_DES3_MAC_GENERAL")
+            backend.RequireMechanism(CKM.CKM_DES3_KEY_GEN);
+        if (row.Contains("RSA", StringComparison.Ordinal))
+            backend.RequireMechanism(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN);
+        if (row == "CKM_ECDH1_DERIVE")
+            backend.RequireMechanism(CKM.CKM_EC_KEY_PAIR_GEN);
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            var created = new List<ObjectHandle>();
+            try
+            {
+                ObjectHandle key = row switch
+                {
+                    "CKM_AES_MAC_GENERAL" or "CKM_AES_CMAC_GENERAL" => CreateSigningKey(session, CKK.CKK_AES, RandomNumberGenerator.GetBytes(32)),
+                    "CKM_SHA256_HMAC_GENERAL" => CreateSigningKey(session, CKK.CKK_GENERIC_SECRET, RandomNumberGenerator.GetBytes(32)),
+                    "CKM_DES3_MAC_GENERAL" => GenerateDes3SigningKey(lowLevel, sid),
+                    "CKM_AES_CBC" or "CKM_AES_GCM" or "CKM_AES_CCM" => TestKeys.CreateAes256Key(session, RandomNumberGenerator.GetBytes(32)),
+                    "CKM_HKDF_DERIVE" => CreateDeriveKey(session),
+                    "CKM_ECDH1_DERIVE" => Keep(created, GenerateEcP256DeriveKeyPair(session)),
+                    "CKM_RSA_PKCS_OAEP" => KeepPublic(created, TestKeys.GenerateRsa2048KeyPair(session)),
+                    _ => Keep(created, TestKeys.GenerateRsa2048SigningKeyPair(session)),
+                };
+                created.Add(key);
+
+                using var scope = new MechanismParameterScope();
+                CK_MECHANISM mech = new Mechanism(type).Marshal(scope, out _);
+                Assert.True(mech.Parameter == IntPtr.Zero && (ulong)mech.ParameterLen == 0, "The mechanism was sent with a parameter.");
+                string label = $"kl-no-parameter-{Guid.NewGuid():N}";
+                CKR rv;
+                string call;
+                if (derive)
+                {
+                    using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                    using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+                    using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+                    using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, 32UL);
+                    using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
+                    CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, labelAttribute }.Select(a => a.CkAttribute)];
+                    rv = lowLevel.C_DeriveKey(sid, in mech, (NativeCULong)key.ObjectId, template, out NativeCULong derived);
+                    if (rv == CKR.CKR_OK)
+                        created.Add(new ObjectHandle((ulong)derived));
+                    call = "C_DeriveKey";
+                    Assert.True(rv is CKR.CKR_MECHANISM_PARAM_INVALID or CKR.CKR_ARGUMENTS_BAD, $"{call}({type}) with no parameter returned {rv}.");
+                    Assert.Empty(session.FindAllObjects([labelAttribute]));
+                }
+                else if (encrypt)
+                {
+                    rv = lowLevel.C_EncryptInit(sid, in mech, (NativeCULong)key.ObjectId);
+                    call = "C_EncryptInit";
+                }
+                else
+                {
+                    rv = lowLevel.C_SignInit(sid, in mech, (NativeCULong)key.ObjectId);
+                    call = "C_SignInit";
+                }
+                Assert.True(rv is CKR.CKR_MECHANISM_PARAM_INVALID or CKR.CKR_ARGUMENTS_BAD,
+                    $"{call}({type}) with no parameter returned {rv}.");
+
+                AssertTheSessionStillSigns(backend, lowLevel, sid, session);
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in created)
+                    session.DestroyObject(handle);
+            }
+        });
+    }
+
+    private static ObjectHandle Keep(List<ObjectHandle> created, (ObjectHandle Pub, ObjectHandle Priv) pair)
+    {
+        created.Add(pair.Pub);
+        return pair.Priv;
+    }
+
+    private static ObjectHandle KeepPublic(List<ObjectHandle> created, (ObjectHandle Pub, ObjectHandle Priv) pair)
+    {
+        created.Add(pair.Priv);
+        return pair.Pub;
+    }
+
+    // A DES3 session key with CKA_SIGN, from the token's own generator (so its parity is the token's), through
+    // the raw dispatch: the policy refuses DES3.
+    private static ObjectHandle GenerateDes3SigningKey(LowLevelPkcs11Library lowLevel, NativeCULong sid)
+    {
+        using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_DES3);
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+        using var scope = new MechanismParameterScope();
+#pragma warning disable KLPKCS11009 // DES3 through the raw dispatch, which the policy does not see.
+        CK_MECHANISM mech = new Mechanism(CKM.CKM_DES3_KEY_GEN).Marshal(scope, out _);
+#pragma warning restore KLPKCS11009
+        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, sign }.Select(a => a.CkAttribute)];
+        AssertOk(lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong key), "C_GenerateKey(CKM_DES3_KEY_GEN)");
+        return new ObjectHandle((ulong)key);
+    }
+
+    // A P-256 session key pair whose private key has CKA_DERIVE.
+    private static (ObjectHandle Pub, ObjectHandle Priv) GenerateEcP256DeriveKeyPair(Pkcs11SessionCore session)
+    {
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var ecParams = new ObjectAttribute(CKA.CKA_EC_PARAMS, TestKeys.EcP256Oid);
+        using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+        using var deriveAttr = new ObjectAttribute(CKA.CKA_DERIVE, true);
+        session.GenerateKeyPair(new Mechanism(CKM.CKM_EC_KEY_PAIR_GEN), [token, ecParams], [token, sensitive, deriveAttr], out ObjectHandle pub, out ObjectHandle priv);
+        return (pub, priv);
+    }
+
+    // A 32-byte generic secret with CKA_DERIVE.
+    private static ObjectHandle CreateDeriveKey(Pkcs11SessionCore session)
+    {
+        using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var deriveAttr = new ObjectAttribute(CKA.CKA_DERIVE, true);
+        using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, RandomNumberGenerator.GetBytes(32));
+        return session.CreateObject([keyClass, type, token, deriveAttr, attrValue]);
+    }
+
+    // The refusal left the session able to sign: C_SignInit(CKM_SHA256_HMAC) and C_Sign give the BCL's MAC, or,
+    // on a token without that mechanism, C_Digest gives SHA-256.
+    private static void AssertTheSessionStillSigns(IPkcs11Backend backend, LowLevelPkcs11Library lowLevel, NativeCULong sid, Pkcs11SessionCore session)
+    {
+        using var scope = new MechanismParameterScope();
+        if (!backend.SupportedMechanisms.Contains(CKM.CKM_SHA256_HMAC))
+        {
+            CK_MECHANISM sha = new Mechanism(CKM.CKM_SHA256).Marshal(scope, out _);
+            AssertOk(lowLevel.C_DigestInit(sid, in sha), "C_DigestInit(CKM_SHA256) after the refusal");
+            byte[] digest = new byte[32];
+            AssertOk(lowLevel.C_Digest(sid, Message, digest, lengthOnly: false, out _), "C_Digest after the refusal");
+            Assert.Equal(SHA256.HashData(Message), digest);
+            return;
+        }
+        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+        ObjectHandle key = CreateSigningKey(session, CKK.CKK_GENERIC_SECRET, rawKey);
+        try
+        {
+            CK_MECHANISM hmac = new Mechanism(CKM.CKM_SHA256_HMAC).Marshal(scope, out _);
+            AssertOk(lowLevel.C_SignInit(sid, in hmac, (NativeCULong)key.ObjectId), "C_SignInit(CKM_SHA256_HMAC) after the refusal");
+            byte[] mac = new byte[32];
+            AssertOk(lowLevel.C_Sign(sid, Message, mac, lengthOnly: false, out NativeCULong written), "C_Sign after the refusal");
+            Assert.Equal(HMACSHA256.HashData(rawKey, Message), mac.AsSpan(0, (int)(ulong)written).ToArray());
+        }
+        finally { session.DestroyObject(key); }
+    }
+
+    // === A key length near CK_ULONG_MAX =====================================
+
+    public static TheoryData<string> HugeValueLenCalls =>
+    [
+        "C_GenerateKey(CKM_AES_KEY_GEN) CK_ULONG_MAX", "C_GenerateKey(CKM_AES_KEY_GEN) CK_ULONG_MAX / 8 + 1",
+        "C_GenerateKey(CKM_GENERIC_SECRET_KEY_GEN) CK_ULONG_MAX", "C_GenerateKey(CKM_GENERIC_SECRET_KEY_GEN) CK_ULONG_MAX / 8 + 1",
+        "C_DeriveKey(CKM_SHA256_KEY_DERIVATION) CK_ULONG_MAX", "C_DeriveKey(CKM_SHA256_KEY_DERIVATION) CK_ULONG_MAX / 8 + 1",
+        "C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX", "C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA) CK_ULONG_MAX / 8 + 1",
+        "C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX", "C_DeriveKey(CKM_ECDH1_DERIVE) CK_ULONG_MAX / 8 + 1",
+    ];
+
+    // A CKA_VALUE_LEN of CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, whose length in bits overflows a CK_ULONG, names a
+    // key no token can make: C_GenerateKey and C_DeriveKey refuse it with CKR_ATTRIBUTE_VALUE_INVALID,
+    // CKR_TEMPLATE_INCONSISTENT or CKR_KEY_SIZE_RANGE (§4.1, §5.1.6), and make nothing (found by label). A module
+    // that multiplies or allocates by it without a check overflows, makes a key of another length, or ends the
+    // test process. After pkcs11-check's derive_value_len probe (eae219ed). The session then still signs.
+    internal static void Assert_HugeValueLen_IsRefused(IPkcs11Backend backend, string row)
+    {
+        int split = row.LastIndexOf(") ", StringComparison.Ordinal);
+        string call = row[..(split + 1)];
+        CKM type = Enum.Parse<CKM>(call[(call.IndexOf('(') + 1)..^1]);
+        ulong max = UnmanagedMemory.NativeULongSize == 8 ? ulong.MaxValue : uint.MaxValue;
+        ulong length = row.EndsWith("/ 8 + 1", StringComparison.Ordinal) ? max / 8 + 1 : max;
+        bool derive = call.StartsWith("C_DeriveKey", StringComparison.Ordinal);
+        if (derive)
+            backend.RequireMechanismFlags(type, f => f.Derive, "CKF_DERIVE");
+        else
+            backend.RequireMechanism(type);
+        if (type == CKM.CKM_ECDH1_DERIVE)
+            backend.RequireMechanism(CKM.CKM_EC_KEY_PAIR_GEN);
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            var created = new List<ObjectHandle>();
+            using var buffers = new NativeBuffers();
+            try
+            {
+                string label = $"kl-huge-value-len-{Guid.NewGuid():N}";
+                CKK keyType = type == CKM.CKM_AES_KEY_GEN ? CKK.CKK_AES : CKK.CKK_GENERIC_SECRET;
+                using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                using var keyTypeAttr = new ObjectAttribute(CKA.CKA_KEY_TYPE, keyType);
+                using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+                using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, length);
+                using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
+                CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyTypeAttr, token, valueLen, labelAttribute }.Select(a => a.CkAttribute)];
+                CKR rv;
+                NativeCULong made;
+                if (!derive)
+                {
+                    using var scope = new MechanismParameterScope();
+                    CK_MECHANISM mech = new Mechanism(type).Marshal(scope, out _);
+                    rv = lowLevel.C_GenerateKey(sid, in mech, template, out made);
+                }
+                else
+                {
+                    ObjectHandle baseKey;
+                    Mechanism mechanism;
+                    if (type == CKM.CKM_ECDH1_DERIVE)
+                    {
+                        baseKey = Keep(created, GenerateEcP256DeriveKeyPair(session));
+                        using var peer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                        ECPoint q = peer.ExportParameters(includePrivateParameters: false).Q;
+                        byte[] point = [0x04, .. q.X!, .. q.Y!];
+                        var parameter = new CK_ECDH1_DERIVE_PARAMS
+                        {
+                            Kdf = (NativeCULong)(ulong)CKD.CKD_NULL,
+                            PublicData = buffers.Of(point),
+                            PublicDataLen = (NativeCULong)(ulong)point.Length,
+                        };
+                        mechanism = RawParameter.From(type, in parameter);
+                    }
+                    else
+                    {
+                        baseKey = CreateDeriveKey(session);
+                        if (type == CKM.CKM_CONCATENATE_BASE_AND_DATA)
+                        {
+                            byte[] data = RandomNumberGenerator.GetBytes(16);
+                            var parameter = new CK_KEY_DERIVATION_STRING_DATA { Data = buffers.Of(data), Len = (NativeCULong)(ulong)data.Length };
+                            mechanism = RawParameter.From(type, in parameter);
+                        }
+                        else
+                            mechanism = new Mechanism(type);
+                    }
+                    created.Add(baseKey);
+                    using var scope = new MechanismParameterScope();
+                    CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                    rv = lowLevel.C_DeriveKey(sid, in mech, (NativeCULong)baseKey.ObjectId, template, out made);
+                }
+                string madeLength = "";
+                if (rv == CKR.CKR_OK)
+                {
+                    created.Add(new ObjectHandle((ulong)made));
+                    using var read = session.GetAttributeValue(new ObjectHandle((ulong)made), [CKA.CKA_VALUE_LEN]);
+                    madeLength = $", a key of CKA_VALUE_LEN {read[0].GetValueAsUlong()}";
+                }
+                Assert.True(rv is CKR.CKR_ATTRIBUTE_VALUE_INVALID or CKR.CKR_TEMPLATE_INCONSISTENT or CKR.CKR_KEY_SIZE_RANGE,
+                    $"{call} with CKA_VALUE_LEN {length} returned {rv}{madeLength}.");
+                Assert.Empty(session.FindAllObjects([labelAttribute]));
+                AssertTheSessionStillSigns(backend, lowLevel, sid, session);
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in created)
+                    session.DestroyObject(handle);
+            }
+        });
+    }
+
+    // === Key generation outside the advertised sizes ========================
+
+    public static TheoryData<string> KeySizesOutsideTheAdvertisedRange =>
+        ["AES ulMinKeySize - 1", "AES ulMaxKeySize + 1", "RSA ulMinKeySize - 8", "RSA ulMaxKeySize + 8"];
+
+    // C_GenerateKey(CKM_AES_KEY_GEN) of a CKA_VALUE_LEN one byte outside the [ulMinKeySize, ulMaxKeySize] the token
+    // gives for the mechanism (bytes, for AES), and C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN) of a modulus eight
+    // bits outside its range (bits, §6.1.4), are refused with CKR_KEY_SIZE_RANGE, CKR_ATTRIBUTE_VALUE_INVALID or
+    // CKR_TEMPLATE_INCONSISTENT, and make nothing (found by label): the range MechanismInfo reports is the one the
+    // token holds to. The AES rows run where the range is in bytes (min at least 2, max at most 64), the RSA rows
+    // where it is in bits, with min above 512 and max at most 4096, so a token that took the size would not spend
+    // minutes making it.
+    internal static void Assert_KeyGeneration_OutsideTheAdvertisedRange_IsRefused(IPkcs11Backend backend, string row)
+    {
+        bool aes = row.StartsWith("AES", StringComparison.Ordinal);
+        bool above = row.Contains("Max", StringComparison.Ordinal);
+        CKM type = aes ? CKM.CKM_AES_KEY_GEN : CKM.CKM_RSA_PKCS_KEY_PAIR_GEN;
+        backend.RequireMechanism(type);
+        MechanismInfo info = backend.Library.GetSlotList().First(s => s.SlotId.Value == (ulong)backend.SlotId).GetMechanismInfo(type);
+        if (aes)
+            Assert.SkipUnless(above ? info.MaxKeySize is > 0 and <= 64 : info.MinKeySize >= 2,
+                $"{type} reports [{info.MinKeySize}, {info.MaxKeySize}], not a range in bytes this row can step out of.");
+        else
+            Assert.SkipUnless(above ? info.MaxKeySize is > 512 and <= 4096 : info.MinKeySize > 512,
+                $"{type} reports [{info.MinKeySize}, {info.MaxKeySize}] bits; the row steps out only below 4096 and above 512.");
+        ulong size = above ? info.MaxKeySize + (aes ? 1UL : 8UL) : info.MinKeySize - (aes ? 1UL : 8UL);
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            string label = $"kl-key-size-range-{Guid.NewGuid():N}";
+            using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var scope = new MechanismParameterScope();
+            CK_MECHANISM mech = new Mechanism(type).Marshal(scope, out _);
+            CKR rv;
+            var made = new List<NativeCULong>();
+            if (aes)
+            {
+                using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+                using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, size);
+                using var encryptAttr = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+                CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, encryptAttr, labelAttribute }.Select(a => a.CkAttribute)];
+                rv = lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong key);
+                if (rv == CKR.CKR_OK)
+                    made.Add(key);
+            }
+            else
+            {
+                using var bits = new ObjectAttribute(CKA.CKA_MODULUS_BITS, size);
+                using var exponent = new ObjectAttribute(CKA.CKA_PUBLIC_EXPONENT, [0x01, 0x00, 0x01]);
+                using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+                using var signAttr = new ObjectAttribute(CKA.CKA_SIGN, true);
+                using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+                CK_ATTRIBUTE[] publicTemplate = [.. new[] { token, bits, exponent, verify, labelAttribute }.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] privateTemplate = [.. new[] { token, signAttr, sensitive, labelAttribute }.Select(a => a.CkAttribute)];
+                rv = lowLevel.C_GenerateKeyPair(sid, in mech, publicTemplate, privateTemplate, out NativeCULong pub, out NativeCULong priv);
+                if (rv == CKR.CKR_OK)
+                    made.AddRange([pub, priv]);
+            }
+            foreach (NativeCULong handle in made)
+                lowLevel.C_DestroyObject(sid, handle);
+            Assert.True(rv is CKR.CKR_KEY_SIZE_RANGE or CKR.CKR_ATTRIBUTE_VALUE_INVALID or CKR.CKR_TEMPLATE_INCONSISTENT,
+                $"{type} of {size} {(aes ? "bytes" : "bits")} (advertised [{info.MinKeySize}, {info.MaxKeySize}]) returned {rv}.");
+            Assert.Empty(session.FindAllObjects([labelAttribute]));
+        });
+    }
 }

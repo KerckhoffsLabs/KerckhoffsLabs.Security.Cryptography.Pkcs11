@@ -607,4 +607,25 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_FUNCTION_FAILED (got {rv}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11RefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [InlineData("C_GenerateKey(CKM_AES_KEY_GEN) CK_ULONG_MAX")]
+    [InlineData("C_GenerateKey(CKM_AES_KEY_GEN) CK_ULONG_MAX / 8 + 1")]
+    public void HugeAesKeyLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"An AES CKA_VALUE_LEN near CK_ULONG_MAX no longer gets CKR_FUNCTION_FAILED ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesAKeySizeOutOfRangeAsInvalid to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [InlineData("RSA ulMinKeySize - 8")]
+    public void KeySizeOutOfRange_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_KeyGeneration_OutsideTheAdvertisedRange_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"An RSA modulus below the minimum no longer gets CKR_FUNCTION_FAILED ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesAKeySizeOutOfRangeAsInvalid to true and delete this test.");
+    }
 }

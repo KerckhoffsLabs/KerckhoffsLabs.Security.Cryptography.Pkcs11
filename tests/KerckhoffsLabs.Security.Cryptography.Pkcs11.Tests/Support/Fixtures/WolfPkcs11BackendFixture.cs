@@ -470,6 +470,15 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
         string candidate = Path.Join(asmDir, "runtimes", KryopticBackendFixture.GetRid(), "native", "libwolfpkcs11.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>
+    /// False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> with a <c>CKA_VALUE_LEN</c> of CK_ULONG_MAX, or of
+    /// CK_ULONG_MAX / 8 + 1, and <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> of a modulus below the
+    /// ulMinKeySize it reports, answer <c>CKR_FUNCTION_FAILED</c>; they make no key. PKCS#11 v3.2 §4.1, §5.1.6:
+    /// <c>CKR_KEY_SIZE_RANGE</c>, <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or <c>CKR_TEMPLATE_INCONSISTENT</c>.
+    /// WolfPkcs11QuirkTests.KeySizeOutOfRange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11RefusesAKeySizeOutOfRangeAsInvalid = false;
 }
 
 /// <summary>xUnit collection definition for the wolfPKCS11 backend.</summary>

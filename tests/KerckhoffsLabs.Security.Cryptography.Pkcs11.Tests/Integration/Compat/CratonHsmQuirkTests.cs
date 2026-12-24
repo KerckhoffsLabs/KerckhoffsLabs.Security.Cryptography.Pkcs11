@@ -225,4 +225,18 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"Craton HSM now verifies under the salt length asked (sLen 0: tcId 1, valid, {outcomes[1]}; tcId 69, a 32-byte salt, " +
             $"{outcomes[69]}): set CratonHsmBackendFixture.CratonHsmVerifiesThePssSaltLengthAsked to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("CKM_AES_CBC")]
+    [InlineData("CKM_AES_GCM")]
+    [InlineData("CKM_RSA_PKCS_OAEP")]
+    [InlineData("CKM_RSA_PKCS_PSS")]
+    [InlineData("CKM_SHA256_RSA_PKCS_PSS")]
+    public void MissingMechanismParameter_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.MechanismParameterTestCases.Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"Craton HSM now refuses a mechanism given no parameter ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmRefusesAMissingMechanismParameter to true and delete this test.");
+    }
 }

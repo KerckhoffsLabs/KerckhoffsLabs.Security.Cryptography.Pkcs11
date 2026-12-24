@@ -779,6 +779,12 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
             asmDir, "runtimes", SoftHsmBackendFixture.GetRid(), "native", "nss", "libsoftokn3.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> for a generic secret with a <c>CKA_VALUE_LEN</c> of
+    /// CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers <c>CKR_HOST_MEMORY</c>; it makes no key. PKCS#11 v3.2 §6.3.17,
+    /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// NssQuirkTests.HugeEcdhKeyLength_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool NssRefusesAHugeEcdhKeyLengthAsInvalid = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

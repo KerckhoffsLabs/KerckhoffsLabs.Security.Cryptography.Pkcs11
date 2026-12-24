@@ -509,6 +509,16 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
         string candidate = Path.Join(asmDir, "runtimes", KryopticBackendFixture.GetRid(), "native", "libcraton_hsm.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>
+    /// False while <c>C_EncryptInit</c> with <c>CKM_AES_CBC</c>, <c>CKM_AES_GCM</c> or <c>CKM_RSA_PKCS_OAEP</c>, and
+    /// <c>C_SignInit</c> with <c>CKM_RSA_PKCS_PSS</c> or <c>CKM_SHA256_RSA_PKCS_PSS</c>, given no parameter (a NULL
+    /// <c>pParameter</c>, an <c>ulParameterLen</c> of 0), answer <c>CKR_OK</c>. Each mechanism takes a parameter
+    /// block (PKCS#11 v3.2 §6.1.8, §6.1.10, §6.13 and the AES-CBC IV): <c>CKR_MECHANISM_PARAM_INVALID</c> or
+    /// <c>CKR_ARGUMENTS_BAD</c> (§5.1.6). Not yet reported upstream.
+    /// CratonHsmQuirkTests.MissingMechanismParameter_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmRefusesAMissingMechanismParameter = false;
 }
 
 /// <summary>xUnit collection definition for the Craton HSM backend.</summary>
