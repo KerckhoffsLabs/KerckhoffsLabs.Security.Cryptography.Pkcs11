@@ -241,7 +241,7 @@ internal static partial class MechanismCoverageTestCases
     }
 
     // The references themselves, against NIST SP 800-38A Appendix F (F.3.1, F.3.7, F.3.13, F.4.1: AES-128 CFB1,
-    // CFB8, CFB128 and OFB) and RFC 3962 (CTS), so a case that fails points at the token and not at the reference.
+    // CFB8, CFB128 and OFB), a CFB64 vector made outside .NET, and RFC 3962 (CTS), so a case that fails points at the token and not at the reference.
     internal static void Assert_References_MatchSp80038aVectors()
     {
         byte[] key = Convert.FromHexString("2b7e151628aed2a6abf7158809cf4f3c");
@@ -253,6 +253,12 @@ internal static partial class MechanismCoverageTestCases
         byte[] block = Convert.FromHexString("6bc1bee22e409f96e93d7e117393172a");
         Assert.Equal("3b3fd92eb72dad20333449f8e83cfb4a", Convert.ToHexStringLower(ReferenceCfb(key, iv, block, 128)));
         Assert.Equal("3b3fd92eb72dad20333449f8e83cfb4a", Convert.ToHexStringLower(ReferenceOfb(key, iv, block)));
+
+        // SP 800-38A has no CFB64 vector. This one is the F.3.13 key, IV and first two plaintext blocks, built outside
+        // .NET: the leading 8 bytes of `openssl enc -aes-128-ecb -nopad` of the shift register, XORed with each 8-byte
+        // segment, the ciphertext segment then shifted in. Its first segment is CFB128's first 8 bytes.
+        Assert.Equal("3b3fd92eb72dad20764bc8b40ee0de40f857ab76f3e7bc33332265ff0594b12e", Convert.ToHexStringLower(ReferenceCfb(key, iv,
+            Convert.FromHexString("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"), 64)));
 
         // RFC 3962 Appendix B, the first vector: Kerberos AES-CTS, which is CS3, with a zero IV.
         Assert.Equal("c6353568f2bf8cb4d8a580362da7ff7f97", Convert.ToHexStringLower(ReferenceCts(
