@@ -51,7 +51,7 @@ internal static class WycheproofEcdsaTestCases
             ? "acceptable"
             : v.Result;
 
-    private static int NLen(string curve) => curve switch
+    internal static int NLen(string curve) => curve switch
     {
         "secp384r1" => 48,
         "secp521r1" => 66,

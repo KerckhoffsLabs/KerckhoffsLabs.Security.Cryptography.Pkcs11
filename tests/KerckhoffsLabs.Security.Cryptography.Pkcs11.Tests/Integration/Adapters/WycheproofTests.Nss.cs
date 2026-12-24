@@ -14,7 +14,13 @@ public sealed class WycheproofTests_Nss(NssBackendFixture backend)
 
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(WycheproofEcdsaTestCases.Groups), MemberType = typeof(WycheproofEcdsaTestCases))]
-    public void Ecdsa_Verification_Wycheproof(string file, string leg) => WycheproofEcdsaTestCases.Assert_Ecdsa_Verification_Wycheproof(_backend, file, leg);
+    // NSS 3.51 answers an r‖s longer than 2·nLen with CKR_DATA_LEN_RANGE, not CKR_SIGNATURE_LEN_RANGE; the NSS the
+    // other legs run gives the spec code. Which release changed it is not known, so the declaration stops at 3.52.
+    public void Ecdsa_Verification_Wycheproof(string file, string leg) =>
+        WycheproofEcdsaTestCases.Assert_Ecdsa_Verification_Wycheproof(_backend, file, leg, v =>
+            _backend.SoftokenVersion < new Version(3, 52) && v.Signature.Length > 2 * WycheproofEcdsaTestCases.NLen(v.Curve)
+                ? "NSS 3.51 answers C_Verify with an r‖s longer than 2·nLen with CKR_DATA_LEN_RANGE."
+                : null);
 
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(WycheproofEdDsaTestCases.Curves), MemberType = typeof(WycheproofEdDsaTestCases))]
