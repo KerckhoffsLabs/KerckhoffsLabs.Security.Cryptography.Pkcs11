@@ -261,4 +261,24 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"A one-byte CKA_VALUE_LEN no longer generates a key ({row}: {failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmRefusesAShortKeyGenValueLen to true and delete this test.");
     }
+
+    // === Nested template read-back ===
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void NestedTemplateReadBack_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => KekTemplateEnforcementTestCases.Assert_KekTemplates_ReadBackAsSet(_backend));
+        Assert.True(failure is Pkcs11AttributeException { Attribute: CKA.CKA_WRAP_TEMPLATE },
+            $"Craton HSM now reads back CKA_WRAP_TEMPLATE as a CK_ATTRIBUTE array ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmReadsBackANestedTemplate to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void DeriveTemplateDropped_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => KekTemplateEnforcementTestCases.Assert_DeriveTemplate_ReadsBackAsSet(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKA_DERIVE_TEMPLATE reads as unavailable", StringComparison.Ordinal),
+            $"Craton HSM no longer drops CKA_DERIVE_TEMPLATE in C_GenerateKey ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmKeepsADeriveTemplate to true and delete this test.");
+    }
 }

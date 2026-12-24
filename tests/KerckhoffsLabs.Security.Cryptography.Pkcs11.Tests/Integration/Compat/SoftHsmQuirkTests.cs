@@ -96,4 +96,17 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
             $"A 4-byte CKA_TOKEN no longer generates a key ({row}: {failure?.Message ?? "the case passes"}): set " +
             "SoftHsmBackendFixture.SoftHsmRefusesAnOverlongKeyGenBool to true and delete this test.");
     }
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void NullMechanismInit_QuirkStillPresent()
+    {
+        if (!_backend.Library.LowLevelLibrary!.IsBoundThroughV3Interface)
+            Assert.Skip("The module is bound through its v2.40 function list.");
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, "Digest"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
+            $"SoftHSM2 now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmEndsAnOperationOnANullMechanism to true and delete this test.");
+    }
 }

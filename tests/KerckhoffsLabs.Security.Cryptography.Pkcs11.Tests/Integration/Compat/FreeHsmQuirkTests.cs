@@ -1,5 +1,6 @@
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
@@ -55,5 +56,24 @@ public sealed class FreeHsmQuirkTests(FreeHsmBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
             $"A 16-byte AES key no longer unwraps as a DES key ({row}: {failure?.Message ?? "the case passes"}): set " +
             "FreeHsmBackendFixture.FreeHsmChecksAnUnwrappedKeysShape to true and delete this test.");
+    }
+
+    // === Unload with other threads alive (BL-224) ===
+
+    // No tripwire: the crash kills the process, and a child that reproduces it does not die every time (an ubuntu-latest
+    // runner exits cleanly where others crash), so it could pin nothing. FreeHsmUnloadLeavesOtherThreadsSafe and
+    // KeepLoaded record it.
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void NullMechanismInit_QuirkStillPresent()
+    {
+        if (!_backend.Library.LowLevelLibrary!.IsBoundThroughV3Interface)
+            Assert.Skip("The module is bound through its v2.40 function list.");
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, "Digest"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
+            $"FreeHSM now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmEndsAnOperationOnANullMechanism to true and delete this test.");
     }
 }

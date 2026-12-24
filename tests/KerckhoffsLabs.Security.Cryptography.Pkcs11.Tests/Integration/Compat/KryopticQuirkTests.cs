@@ -91,4 +91,15 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
             $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_KEY_INDIGESTIBLE (got {rv}): set " +
             "KryopticBackendFixture.KryopticRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
+
+    // === Nested template read-back ===
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void ZeroFilledNestedMembers_QuirkStillPresent()
+    {
+        CKR rv = KekTemplateEnforcementTestCases.ReadMembersOfAZeroFilledArray(_backend);
+        Assert.True(rv == CKR.CKR_TEMPLATE_INCONSISTENT,
+            $"Kryoptic now answers a nested template's member call whose member types are zero ({rv}): set " +
+            "KryopticBackendFixture.KryopticIgnoresANestedMembersTypeOnInput to true and delete this test.");
+    }
 }

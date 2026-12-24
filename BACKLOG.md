@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 102, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 47 (16 partly resolved) | Low: 50 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 108, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 47 (16 partly resolved) | Low: 56 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -652,7 +652,7 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Effort:** S
 - **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/OpenCryptokiBackendFixture.cs` (`KeepInitialized`); `vendor/opencryptoki/usr/lib/api/api_interface.c` (`OSSL_LIB_CTX_free` in `C_Finalize`)
 - **Problem:** opencryptoki's `C_Finalize` frees the `OSSL_LIB_CTX` it made at `C_Initialize`, and OpenSSL then runs only the calling thread's thread-stop handlers (`OPENSSL_thread_stop_ex(3)`). Any other thread that drew on the token's RAND (key generation, signing) crashes when it exits later, in `rand_delete_thread_state` (CI run 49546512046, SIGSEGV mid-run). The fixture now keeps the module initialized for the life of the test process, so `C_Finalize` never runs in-process. Any application that finalizes opencryptoki and keeps its threads running is exposed the same way.
-- **Proposed action:** Report it to opencryptoki/opencryptoki (stop the context's thread state on the threads that used it, or don't free the context in `C_Finalize`). Once fixed upstream, drop `KeepInitialized` on the next `vendor/opencryptoki` bump.
+- **Proposed action:** Report it to opencryptoki/opencryptoki (stop the context's thread state on the threads that used it, or don't free the context in `C_Finalize`). Once fixed upstream, drop `KeepInitialized` on the next `vendor/opencryptoki` bump, set `OpenCryptokiFinalizeLeavesOtherThreadsSafe` to true and let `FinalizeWithLiveThreadsTests_OpenCryptoki.FinalizeWithLiveThreads_Survives` run. That probe runs the case in a child process (four workers that open a session, draw on the RNG, make an AES key and an ECDSA key pair and sign, then wait while the library is disposed); on the local opencryptoki 3.28 image, with either OpenSSL 3.5 build, it and the C program that does the same finish cleanly, so the crash needs more than the case itself and no tripwire pins it.
 - **Breaks public API?** No
 - **Raised by:** CI crash on PR #458
 
@@ -1292,6 +1292,67 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report them (Mozilla Bugzilla, opencryptoki/opencryptoki). The NSS gates have quirk tests that fail once fixed; the opencryptoki ones, like the fixture's others, have none, so check them on each `vendor/opencryptoki` bump.
 - **Breaks public API?** No
 - **Raised by:** Mechanism-coverage tests (CI run 43527188047)
+
+### [BL-222] Report NSS and Craton HSM giving back a nested template other than as its CK_ATTRIBUTE members
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssReadsBackANestedTemplate`); `CratonHsmBackendFixture.cs` (`CratonHsmReadsBackANestedTemplate`, `CratonHsmKeepsADeriveTemplate`)
+- **Problem:** Read back with C_GetAttributeValue's three calls (PKCS#11 v3.2 §5.7.5), `CKA_WRAP_TEMPLATE`, `CKA_UNWRAP_TEMPLATE` and `CKA_DERIVE_TEMPLATE` should give the members that were set. NSS softoken keeps the creating call's `CK_ATTRIBUTE` array as opaque bytes: the members' types and lengths come back, no value is written, and each member's `pValue` is the creating call's pointer, long freed. Craton HSM answers its own encoding of a wrap or unwrap template (a count, then type, length and value per member), which is no whole number of `CK_ATTRIBUTE`s, and takes `CKA_DERIVE_TEMPLATE` in C_GenerateKey only to drop it. The library restores its own member pointers and refuses a length that is no array, so neither reaches the caller as memory; callers simply cannot read these templates on the two tokens. Found with `KekTemplateEnforcementTestCases.Assert_KekTemplates_ReadBackAsSet` and `Assert_DeriveTemplate_ReadsBackAsSet`.
+- **Proposed action:** Report both upstream. After a bump with the fix, `NssQuirkTests.NestedTemplateReadBack_QuirkStillPresent`, `CratonHsmQuirkTests.NestedTemplateReadBack_QuirkStillPresent` or `CratonHsmQuirkTests.DeriveTemplateDropped_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-223] Report Kryoptic reading the member types of a nested template's discovery call
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticIgnoresANestedMembersTypeOnInput`); `vendor/kryoptic/src/object/factory.rs` (`get_template_attribute`)
+- **Problem:** The second C_GetAttributeValue call of a nested template read (the array given a buffer, every member's `pValue` NULL) is answered only when every member's type is `CK_UNAVAILABLE_INFORMATION`; a zero-filled array, every type `CKA_CLASS`, is refused with `CKR_TEMPLATE_INCONSISTENT`. PKCS#11 v3.2 §5.7.5: a member's type is ignored on input and set on output. The library now sends `CK_UNAVAILABLE_INFORMATION` (a value every module that follows the spec ignores), so its own reads work; another caller that zero-fills the buffer, as the spec allows, cannot read Kryoptic's templates.
+- **Proposed action:** Report it upstream. After a `vendor/kryoptic` bump with the fix, `KryopticQuirkTests.ZeroFilledNestedMembers_QuirkStillPresent` fails; set the flag to true and delete the test. Keep the library's `CK_UNAVAILABLE_INFORMATION` types: they cost nothing.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-224] FreeHSM's unload crashes a process whose other threads made FreeHSM calls
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/FreeHsmBackendFixture.cs` (`KeepLoaded`, `FreeHsmUnloadLeavesOtherThreadsSafe`)
+- **Problem:** libfreehsm.so's destructor frees the module's `OSSL_LIB_CTX`. A thread that made FreeHSM calls keeps OpenSSL thread state for that context, and when it exits after the unload, OpenSSL's thread-exit handler reads the freed context and the process dies with SIGSEGV. `Pkcs11Library.Dispose` unloads the module after the last load's `C_Finalize`, so an application that disposes its last library and keeps its threads is exposed. `C_Finalize` alone is safe (`FinalizeWithLiveThreadsTests_FreeHsm`). It has no tripwire: a child process that reproduces it does not crash on every runner (an ubuntu-latest runner exits cleanly where others die), so the fixture keeps the module loaded instead. opencryptoki's variant, in `C_Finalize`, is BL-189.
+- **Proposed action:** Report it upstream (stop the thread state of the threads that used the context, or do not free it in the destructor). After a `vendor/freehsm` bump with the fix, set the flag to true and drop `KeepLoaded`. Separately, consider whether `Pkcs11Library` should keep a module mapped for the life of the process, as some PKCS#11 consumers do.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-225] Report SoftHSM2, NSS, BouncyHsm and FreeHSM keeping an operation a C_*Init with a NULL mechanism should end
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/{SoftHsm,Nss,BouncyHsm,FreeHsm}BackendFixture.cs` (`*EndsAnOperationOnANullMechanism`); `src/KerckhoffsLabs.Security.Cryptography.Pkcs11/Native/LowLevelPkcs11Library.NullMechanismInit.cs`
+- **Problem:** PKCS#11 v3.0 and later define `C_EncryptInit`, `C_DecryptInit`, `C_DigestInit`, `C_SignInit` and `C_VerifyInit` called with `pMechanism = NULL_PTR` as ending the session's active operation of that kind (v3.2 §5.8, §5.10, §5.12, §5.13, §5.15). Each of these four modules is bound through a v3.x interface and keeps the operation: SoftHSM2, BouncyHsm and FreeHSM answer `CKR_ARGUMENTS_BAD`; NSS answers `CKR_OPERATION_ACTIVE` for a digest and `CKR_MECHANISM_PARAM_INVALID` for the others, and its `NSC_DigestInit` dereferences the NULL when no digest is active. Kryoptic, wolfPKCS11 and opencryptoki end the operation; Craton HSM is bound through v2.40, where the call is not defined. Found with `OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation`.
+- **Wrapper fallback, evaluated and not taken:** `Pkcs11SessionCore` warns that a module without `C_SessionCancel` keeps an operation it cannot end. Ending it with a NULL-mechanism Init instead would be wrong today: four of the seven v3.x modules here refuse the call, so it would rarely help, and NSS shows that a module that does not implement it may read through the NULL and crash the process, which no answer code can warn of beforehand. Every v3.x module here that honours the NULL mechanism also has `C_SessionCancel`, which the library already uses. Revisit only for a module that honours the NULL mechanism and lacks `C_SessionCancel`, and then behind a per-module opt-in.
+- **Proposed action:** Report it upstream (NSS's NULL dereference first). After a bump with the fix, the backend's `NullMechanismInit_QuirkStillPresent` fails; set its flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-226] Report NSS answering C_GetObjectSize with CKR_OK for a handle that names no object
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksTheHandleInGetObjectSize`); `vendor/nss/lib/softoken/pkcs11.c` (`NSC_GetObjectSize`)
+- **Problem:** softoken's `NSC_GetObjectSize` is a stub that sets the size to 0 and answers `CKR_OK` for any handle, `CK_INVALID_HANDLE` and the top of the range included; PKCS#11 v3.2 §5.7.4 has `CKR_OBJECT_HANDLE_INVALID`. Every other object function, and every other backend, answers that code. The library does not call `C_GetObjectSize`, so callers are not affected. Found with `OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid`.
+- **Proposed action:** Report it upstream; low priority. After a `vendor/nss` bump with the fix, `NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-227] Report tpm2-pkcs11 answering CKR_KEY_HANDLE_INVALID for an object handle that names nothing
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/Tpm2Pkcs11BackendFixture.cs` (`Tpm2Pkcs11NamesAnObjectHandleInvalid`)
+- **Problem:** `C_GetAttributeValue`, `C_SetAttributeValue` and `C_DestroyObject` of `CK_INVALID_HANDLE`, 0xFFFFFFFF or the largest `CK_ULONG` answer `CKR_KEY_HANDLE_INVALID`; PKCS#11 v3.2 §5.1.6 keeps that code for a key argument and has `CKR_OBJECT_HANDLE_INVALID` for an object. Seen on the swtpm/esysdb and tcgtpm/fapi legs of tpm2-pkcs11 0207c34. The library raises `Pkcs11ObjectException` for both codes, so callers are not affected. Found with `OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid`, whose tpm2-pkcs11 wrapper records the answer and fails once it changes.
+- **Proposed action:** Report it upstream; low priority. After a `vendor/tpm2-pkcs11` bump with the fix, set the flag to true.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
 
 ## PKCS#11 v3.2 Coverage Matrix
 

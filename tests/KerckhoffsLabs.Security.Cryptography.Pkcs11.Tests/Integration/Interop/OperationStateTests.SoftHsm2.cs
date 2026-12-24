@@ -91,4 +91,8 @@ public sealed class OperationStateTests_SoftHsm(SoftHsmBackendFixture backend)
             Assert.Skip("SoftHSM 2.5 takes C_SignInit and C_VerifyInit with CKM_ECDSA and an RSA key, and fails the C_Sign or C_Verify after.");
         OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
     }
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.NullMechanismInitAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 does not end an operation on a C_*Init with a NULL mechanism (BL-225)")]
+    [MemberData(nameof(OperationStateTestCases.NullMechanismInits), MemberType = typeof(OperationStateTestCases))]
+    public void NullMechanismInit_EndsTheOperation(string operation) => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, operation);
 }

@@ -75,7 +75,11 @@ fi
 # does not re-expose "dynamic" as a selectable feature of the `kryoptic` package itself (only of
 # its kryoptic-lib/ossl/ossl-sys dependencies) — it only reaches the build via `default`, so
 # `--no-default-features` here would silently drop it. Add features; never disable defaults.
-CARGO=(cargo build --release -p kryoptic --features pqc)
+# "profiles" is kryoptic-lib's own (cdylib does not re-expose it): the token then carries the built-in
+# CKO_PROFILE objects (Baseline, Extended, Authentication and Public Certificates, and HKDF-TLS with
+# "hkdf") that ProfileDiscoveryTestCases reads.
+FEATURES="pqc,kryoptic-lib/profiles"
+CARGO=(cargo build --release -p kryoptic --features "${FEATURES}")
 OUT_DIR="${SRC_DIR}/target/release"
 # NATIVE_SANITIZE=address: Rust's sanitizers are nightly-only (-Zsanitizer). An explicit --target
 # keeps the build scripts and proc macros, which run during the build, uninstrumented, and puts the
@@ -84,7 +88,7 @@ OUT_DIR="${SRC_DIR}/target/release"
 if [[ -n "$(sanitizer_flags)" ]]; then
   TARGET="$(rustc -vV | sed -n 's/^host: //p')"
   export RUSTFLAGS="-Zsanitizer=${NATIVE_SANITIZE} ${RUSTFLAGS:-}"
-  CARGO=(cargo +nightly build --release --target "${TARGET}" -p kryoptic --features pqc)
+  CARGO=(cargo +nightly build --release --target "${TARGET}" -p kryoptic --features "${FEATURES}")
   OUT_DIR="${SRC_DIR}/target/${TARGET}/release"
   echo "Sanitizer: ${NATIVE_SANITIZE} (nightly, ${TARGET})"
 fi

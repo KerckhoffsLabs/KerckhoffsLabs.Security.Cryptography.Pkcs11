@@ -449,6 +449,22 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// once it is fixed; it runs only the DES row, because the AES row over-reads.
     /// </summary>
     public const bool OpenCryptokiChecksAnUnwrappedKeysShape = false;
+
+    // === Finalize with other threads alive (BL-189) ===
+
+    /// <summary>
+    /// False while <c>C_Finalize</c> frees the <c>OSSL_LIB_CTX</c> opencryptoki made at <c>C_Initialize</c> while other
+    /// threads that drew on the token's RAND still hold thread state for it: such a thread crashes when it exits
+    /// (<c>rand_delete_thread_state</c>), see <see cref="s_keptInitialized"/> and BL-189. PKCS#11 v3.2 §5.4.2 lets an
+    /// application call <c>C_Finalize</c> while it keeps its threads. No tripwire: the crash came on CI's full run
+    /// (run 49546512046) and does not come in the out-of-process probe, nor in a C program that does the same, on the
+    /// local opencryptoki 3.28 image, so a test that expects it would fail without telling anything. Lift the gate
+    /// when the vendored opencryptoki stops the thread state of the other threads in <c>C_Finalize</c>.
+    /// </summary>
+    public const bool OpenCryptokiFinalizeLeavesOtherThreadsSafe = false;
+
+    /// <summary>Gate for the finalize-with-live-threads probe: see <see cref="OpenCryptokiFinalizeLeavesOtherThreadsSafe"/>.</summary>
+    public static bool FinalizeWithLiveThreadsAvailable => OpenCryptokiAvailable && OpenCryptokiFinalizeLeavesOtherThreadsSafe;
 }
 
 /// <summary>xUnit collection definition for the opencryptoki backend.</summary>

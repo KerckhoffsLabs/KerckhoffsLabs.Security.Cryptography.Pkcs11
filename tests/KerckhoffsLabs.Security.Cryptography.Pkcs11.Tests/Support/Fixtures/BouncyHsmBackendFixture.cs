@@ -691,6 +691,19 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
         string path = Path.Join(Settings.BouncyHsmDirectory, "runtimes", SoftHsmBackendFixture.GetRid(), "native", "BouncyHsm.Pkcs11Lib.so");
         return File.Exists(path) ? path : null;
     }
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    /// <summary>
+    /// False while BouncyHsm, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
+    /// v3.0 and later define as ending the active operation of that kind, with CKR_ARGUMENTS_BAD, and leaves the operation
+    /// active. Pinned by <c>BouncyHsmQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool BouncyHsmEndsAnOperationOnANullMechanism = false;
+
+    /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
+    /// <see cref="BouncyHsmEndsAnOperationOnANullMechanism"/>.</summary>
+    public static bool NullMechanismInitAvailable => BouncyHsmAvailable && BouncyHsmEndsAnOperationOnANullMechanism;
 }
 
 /// <summary>

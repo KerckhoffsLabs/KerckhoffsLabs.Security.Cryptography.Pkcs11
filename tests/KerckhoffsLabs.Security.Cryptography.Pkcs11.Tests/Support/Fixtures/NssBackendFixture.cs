@@ -815,6 +815,43 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. No tripwire: outside AddressSanitizer the
     /// answer depends on the bytes past the value.</summary>
     public const bool NssChecksAKeyGenUlongLength = false;
+
+    // === Nested template read-back ===
+
+    /// <summary>
+    /// False while softoken keeps <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> and <c>CKA_DERIVE_TEMPLATE</c> as the
+    /// opaque bytes of the creating call's <c>CK_ATTRIBUTE</c> array (the attributes are in <c>sdb.c</c>'s list, with no
+    /// handling of their members): a read back gives the members' types and lengths, but writes no member value, and
+    /// hands back the creating call's <c>pValue</c> pointers, long freed. PKCS#11 v3.2 §5.7.5: each member's value is
+    /// copied into the caller's buffer. The read ignores those pointers (it restores its own), so the values read as
+    /// zeros.
+    /// </summary>
+    public const bool NssReadsBackANestedTemplate = false;
+
+    /// <summary>Gate for the nested template read-back cases: see <see cref="NssReadsBackANestedTemplate"/>.</summary>
+    public static bool NestedTemplateReadBackAvailable => NssAvailable && NssReadsBackANestedTemplate;
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    /// <summary>
+    /// False while NSS softoken, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
+    /// v3.0 and later define as ending the active operation of that kind, with CKR_OPERATION_ACTIVE for a digest and CKR_MECHANISM_PARAM_INVALID for the others, and leaves the operation
+    /// active. NSS dereferences the NULL when no digest is active, so the case runs only with one active. Pinned by <c>NssQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool NssEndsAnOperationOnANullMechanism = false;
+
+    /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
+    /// <see cref="NssEndsAnOperationOnANullMechanism"/>.</summary>
+    public static bool NullMechanismInitAvailable => NssAvailable && NssEndsAnOperationOnANullMechanism;
+
+    // === C_GetObjectSize of a handle that names nothing (BL-226) ===
+
+    /// <summary>
+    /// False while softoken's <c>NSC_GetObjectSize</c> is a stub that answers CKR_OK and a size of 0 for any handle,
+    /// one that names no object included, where PKCS#11 v3.2 §5.7.4 has CKR_OBJECT_HANDLE_INVALID. Pinned by
+    /// <c>NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool NssChecksTheHandleInGetObjectSize = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

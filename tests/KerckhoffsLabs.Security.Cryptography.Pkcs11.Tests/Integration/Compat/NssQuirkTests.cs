@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
@@ -446,5 +447,44 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
             $"A 4-byte CKA_TOKEN no longer generates a key ({row}: {failure?.Message ?? "the case passes"}): set " +
             "NssBackendFixture.NssRefusesAnOverlongKeyGenBool to true and delete this test.");
+    }
+
+    // === Nested template read-back ===
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void NestedTemplateReadBack_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => KekTemplateEnforcementTestCases.Assert_KekTemplates_ReadBackAsSet(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKA_SENSITIVE=00", StringComparison.Ordinal),
+            $"NSS now writes a nested template's member values on a read back ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssReadsBackANestedTemplate to true and delete this test.");
+    }
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void NullMechanismInit_QuirkStillPresent()
+    {
+        if (!_backend.Library.LowLevelLibrary!.IsBoundThroughV3Interface)
+            Assert.Skip("The module is bound through its v2.40 function list.");
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, "Digest"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
+            $"NSS softoken now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssEndsAnOperationOnANullMechanism to true and delete this test.");
+    }
+
+    // === C_GetObjectSize of a handle that names nothing (BL-226) ===
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void ObjectSizeOfNoObject_QuirkStillPresent()
+    {
+        using var session = TestKeys.OpenLoggedInSession(_backend);
+        try
+        {
+            CKR rv = _backend.Library.LowLevelLibrary!.C_GetObjectSize((NativeCULong)session.SessionId, (NativeCULong)0UL, out NativeCULong _);
+            Assert.True(rv == CKR.CKR_OK,
+                $"C_GetObjectSize of CK_INVALID_HANDLE now answers {rv}: set NssBackendFixture.NssChecksTheHandleInGetObjectSize to true and delete this test.");
+        }
+        finally { TestKeys.LogoutIfRequired(_backend, session); }
     }
 }

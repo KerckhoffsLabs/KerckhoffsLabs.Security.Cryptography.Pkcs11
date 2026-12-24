@@ -434,6 +434,17 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
             // Best effort: it is a temporary directory.
         }
     }
+
+    // === Object handles that name nothing (BL-227) ===
+
+    /// <summary>
+    /// False while tpm2-pkcs11 answers <c>C_GetAttributeValue</c>, <c>C_SetAttributeValue</c> and
+    /// <c>C_DestroyObject</c> of a handle that names no object (CK_INVALID_HANDLE, 0xFFFFFFFF, the largest CK_ULONG)
+    /// with <c>CKR_KEY_HANDLE_INVALID</c>, where PKCS#11 v3.2 §5.1.6 has <c>CKR_OBJECT_HANDLE_INVALID</c>. Pinned by
+    /// the recorded answer in <c>OperationContractTests_Tpm2Pkcs11.HandleThatNamesNothing_IsObjectHandleInvalid</c>,
+    /// which fails once the module answers the spec's code.
+    /// </summary>
+    public const bool Tpm2Pkcs11NamesAnObjectHandleInvalid = false;
 }
 
 /// <summary>xUnit collection definition for the tpm2-pkcs11 backend.</summary>

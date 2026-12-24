@@ -1288,4 +1288,100 @@ internal static class OperationStateTestCases
             finally { session.DestroyObject(priv); session.DestroyObject(pub); }
         });
     }
+
+    // === C_*Init with a NULL mechanism (v3.0) ==================================
+
+    public static TheoryData<string> NullMechanismInits => ["Digest", "Encrypt", "Decrypt", "Sign", "Verify"];
+
+    // Since v3.0 an Init of an operation's kind called with pMechanism = NULL_PTR ends the session's active
+    // operation of that kind (v3.2 §5.8, §5.10, §5.12, §5.13, §5.15): it answers CKR_OK, the old operation's next
+    // call answers CKR_OPERATION_NOT_INITIALIZED, and a new Init starts and finishes an operation. Runs only on a
+    // module bound through a v3.x interface; the library never makes this call itself (C_SessionCancel is its
+    // way to end an operation).
+    internal static void Assert_NullMechanismInit_EndsTheOperation(IPkcs11Backend backend, string operation)
+    {
+        if (!backend.Library.LowLevelLibrary!.IsBoundThroughV3Interface)
+            Assert.Skip("The module is bound through its v2.40 function list; a NULL mechanism ends an operation from v3.0.");
+        backend.RequireMechanisms(operation switch
+        {
+            "Digest" => [CKM.CKM_SHA256],
+            "Encrypt" or "Decrypt" => [CKM.CKM_AES_CBC],
+            _ => [CKM.CKM_EC_KEY_PAIR_GEN, CKM.CKM_ECDSA],
+        });
+
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            switch (operation)
+            {
+                case "Digest":
+                    {
+                        AssertRv(CKR.CKR_OK, DigestInit(lowLevel, sid, new Mechanism(CKM.CKM_SHA256)), "C_DigestInit");
+                        AssertRv(CKR.CKR_OK, lowLevel.C_DigestInit(sid), "C_DigestInit with a NULL mechanism");
+                        AssertRv(CKR.CKR_OPERATION_NOT_INITIALIZED, lowLevel.C_Digest(sid, Message, new byte[32], lengthOnly: false, out _),
+                            "C_Digest of the ended operation");
+                        AssertDigestStillRuns(lowLevel, sid);
+                        break;
+                    }
+                case "Encrypt":
+                case "Decrypt":
+                    {
+                        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+                        ObjectHandle key = TestKeys.CreateAes256Key(session, rawKey);
+                        try
+                        {
+                            var cbc = new Mechanism(CKM.CKM_AES_CBC, Iv);
+                            bool encrypt = operation == "Encrypt";
+                            KeyedInit init = encrypt ? lowLevel.C_EncryptInit : lowLevel.C_DecryptInit;
+                            AssertRv(CKR.CKR_OK, Init(init, session, cbc, key), $"C_{operation}Init");
+                            AssertRv(CKR.CKR_OK, encrypt ? lowLevel.C_EncryptInit(sid) : lowLevel.C_DecryptInit(sid), $"C_{operation}Init with a NULL mechanism");
+
+                            using var aes = Aes.Create();
+                            aes.Key = rawKey;
+                            byte[] block = Message.AsSpan(0, 16).ToArray();
+                            byte[] ciphertext = aes.EncryptCbc(block, Iv, PaddingMode.None);
+                            byte[] input = encrypt ? block : ciphertext;
+                            byte[] output = new byte[16];
+                            CKR Run() => encrypt
+                                ? lowLevel.C_Encrypt(sid, input, output, lengthOnly: false, out _)
+                                : lowLevel.C_Decrypt(sid, input, output, lengthOnly: false, out _);
+                            AssertRv(CKR.CKR_OPERATION_NOT_INITIALIZED, Run(), $"C_{operation} of the ended operation");
+
+                            AssertRv(CKR.CKR_OK, Init(init, session, cbc, key), $"C_{operation}Init afterwards");
+                            AssertRv(CKR.CKR_OK, Run(), $"C_{operation} afterwards");
+                            Assert.Equal(encrypt ? ciphertext : block, output);
+                        }
+                        finally { session.DestroyObject(key); }
+                        break;
+                    }
+                default:
+                    {
+                        var (pub, priv) = TestKeys.GenerateEcP256KeyPair(session);
+                        try
+                        {
+                            var ecdsa = new Mechanism(CKM.CKM_ECDSA);
+                            byte[] digest = SHA256.HashData(Message);
+                            byte[] signature = session.Sign(ecdsa, priv, digest);
+                            bool sign = operation == "Sign";
+                            KeyedInit init = sign ? lowLevel.C_SignInit : lowLevel.C_VerifyInit;
+                            ObjectHandle key = sign ? priv : pub;
+                            AssertRv(CKR.CKR_OK, Init(init, sid, ecdsa, key), $"C_{operation}Init");
+                            AssertRv(CKR.CKR_OK, sign ? lowLevel.C_SignInit(sid) : lowLevel.C_VerifyInit(sid), $"C_{operation}Init with a NULL mechanism");
+
+                            byte[] produced = new byte[64];
+                            CKR Run() => sign
+                                ? lowLevel.C_Sign(sid, digest, produced, lengthOnly: false, out _)
+                                : lowLevel.C_Verify(sid, digest, signature);
+                            AssertRv(CKR.CKR_OPERATION_NOT_INITIALIZED, Run(), $"C_{operation} of the ended operation");
+
+                            AssertRv(CKR.CKR_OK, Init(init, sid, ecdsa, key), $"C_{operation}Init afterwards");
+                            AssertRv(CKR.CKR_OK, Run(), $"C_{operation} afterwards");
+                            if (sign)
+                                Assert.True(session.Verify(ecdsa, pub, digest, produced));
+                        }
+                        finally { session.DestroyObject(priv); session.DestroyObject(pub); }
+                        break;
+                    }
+            }
+        });
+    }
 }

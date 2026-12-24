@@ -1158,4 +1158,70 @@ internal static class OperationContractTestCases
             }
         });
     }
+
+    // === A search, and object handles that name nothing ======================
+
+    // A session closed in the middle of a search leaves no search behind for the next session, even when the
+    // module hands out the same session handle again: C_FindObjects and C_FindObjectsFinal there answer as they
+    // do with no search active (CKR_OPERATION_NOT_INITIALIZED, or the backend's recorded answer, as in
+    // OperationStateTestCases.CallsWithoutInit), C_FindObjects returns no handle, and a new search starts and ends.
+    internal static void Assert_Session_ClosedMidSearch_LeavesTheNextSessionClean(IPkcs11Backend backend,
+        CKR findObjectsWithoutASearch = CKR.CKR_OPERATION_NOT_INITIALIZED, CKR findObjectsFinalWithoutASearch = CKR.CKR_OPERATION_NOT_INITIALIZED)
+    {
+        WithSession(backend, (lowLevel, sid, _) =>
+        {
+            AssertOk(lowLevel.C_FindObjectsInit(sid, []), "FindObjectsInit");
+            AssertOk(lowLevel.C_FindObjects(sid, new NativeCULong[1], out NativeCULong _), "FindObjects");
+        });
+        WithSession(backend, (lowLevel, sid, _) =>
+        {
+            CKR rv = lowLevel.C_FindObjects(sid, new NativeCULong[4], out NativeCULong count);
+            Assert.True(rv == findObjectsWithoutASearch, $"C_FindObjects in the next session returned {rv}.");
+            if (rv == CKR.CKR_OK)
+                Assert.True((ulong)count == 0, $"C_FindObjects in the next session returned {(ulong)count} handles of the closed session's search.");
+            rv = lowLevel.C_FindObjectsFinal(sid);
+            Assert.True(rv == findObjectsFinalWithoutASearch, $"C_FindObjectsFinal in the next session returned {rv}.");
+            AssertOk(lowLevel.C_FindObjectsInit(sid, []), "FindObjectsInit in the next session");
+            AssertOk(lowLevel.C_FindObjectsFinal(sid), "FindObjectsFinal in the next session");
+        });
+    }
+
+    public static TheoryData<string> HandlesThatNameNothing => ["CK_INVALID_HANDLE (0)", "0xFFFFFFFF", "the largest CK_ULONG"];
+
+    // An object handle that names no object answers CKR_OBJECT_HANDLE_INVALID from every object function
+    // (§5.1.6), CK_INVALID_HANDLE (0) and the values at the top of the range included, which a module that
+    // indexes a table by the handle or truncates it to 32 bits might mistake for an object.
+    // checksObjectSize false records a module whose C_GetObjectSize answers CKR_OK for any handle, and answer
+    // a module's own code for such a handle.
+    internal static void Assert_HandleThatNamesNothing_IsObjectHandleInvalid(IPkcs11Backend backend, string row, bool checksObjectSize = true,
+        CKR answer = CKR.CKR_OBJECT_HANDLE_INVALID)
+    {
+        NativeCULong handle = row switch
+        {
+            "CK_INVALID_HANDLE (0)" => (NativeCULong)0UL,
+            "0xFFFFFFFF" => (NativeCULong)0xFFFF_FFFFUL,
+            _ => NativeCULong.MaxValue,
+        };
+        WithSession(backend, (lowLevel, sid, _) =>
+        {
+            CK_ATTRIBUTE[] cls = [new CK_ATTRIBUTE { type = (NativeCULong)(ulong)CKA.CKA_CLASS }];
+            // A template for C_SetAttributeValue and C_CopyObject, so that no argument is NULL: SoftHSM 2.5 answers a
+            // copy with a NULL template CKR_ARGUMENTS_BAD before it looks at the handle.
+            CK_ATTRIBUTE[] emptyLabel = [new CK_ATTRIBUTE { type = (NativeCULong)(ulong)CKA.CKA_LABEL }];
+            (string Call, CKR Answer)[] answers =
+            [
+                ("C_GetAttributeValue", lowLevel.C_GetAttributeValue(sid, handle, cls)),
+                ("C_SetAttributeValue", lowLevel.C_SetAttributeValue(sid, handle, emptyLabel)),
+                ("C_GetObjectSize", lowLevel.C_GetObjectSize(sid, handle, out NativeCULong _)),
+                ("C_CopyObject", lowLevel.C_CopyObject(sid, handle, emptyLabel, out NativeCULong _)),
+                ("C_DestroyObject", lowLevel.C_DestroyObject(sid, handle)),
+            ];
+            string[] wrong = [.. answers.Where(a => a.Answer != answer
+                    // A module may leave C_GetObjectSize (§5.7.4) or C_CopyObject out.
+                    && !(a.Call is "C_GetObjectSize" or "C_CopyObject" && a.Answer == CKR.CKR_FUNCTION_NOT_SUPPORTED)
+                    && !(a.Call == "C_GetObjectSize" && !checksObjectSize))
+                .Select(a => $"{a.Call} returned {a.Answer}")];
+            Assert.True(wrong.Length == 0, $"Object handle {row}: {string.Join("; ", wrong)}.");
+        });
+    }
 }

@@ -524,6 +524,18 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
         if (rc != 0)
             throw new InvalidOperationException($"setenv({name}) failed with errno {Marshal.GetLastPInvokeError()}.");
     }
+
+    // === Nested template read-back ===
+
+    /// <summary>
+    /// False while the <c>C_GetAttributeValue</c> call that asks for an attribute array's members (the array given a
+    /// buffer, each member's <c>pValue</c> NULL) reads the members' types: <c>get_template_attribute</c> in
+    /// <c>src/object/factory.rs</c> answers it only when every type is <c>CK_UNAVAILABLE_INFORMATION</c>, and refuses a
+    /// zero-filled array (every type <c>CKA_CLASS</c>, so duplicates) with <c>CKR_TEMPLATE_INCONSISTENT</c>. PKCS#11 v3.2
+    /// §5.7.5: a member's type is ignored on input and set on output. The library sends
+    /// <c>CK_UNAVAILABLE_INFORMATION</c>, so the read-back cases run; this records what a zero-filled call gets.
+    /// </summary>
+    public const bool KryopticIgnoresANestedMembersTypeOnInput = false;
 }
 
 /// <summary>xUnit collection definition for the Kryoptic backend.</summary>

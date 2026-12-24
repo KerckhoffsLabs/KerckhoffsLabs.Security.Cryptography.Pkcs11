@@ -121,6 +121,12 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // Parent directory that SoftHSM2 creates UUID token subdirs inside.
     private readonly string _tokenStoreDir;
     private readonly string _configPath;
+
+    /// <summary>
+    /// What a child process needs to load this fixture's tokens: <c>SOFTHSM2_CONF</c> names this fixture's
+    /// configuration, which the process-wide value may not, as <see cref="SoftHsmGateBackendFixture"/> sets it too.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string> ChildEnvironment => new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _configPath };
     private readonly string _utilPath;
 
     public static bool SoftHsmAvailable =>
@@ -563,6 +569,19 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. SoftHsmQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmRefusesAnOverlongKeyGenBool = false;
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    /// <summary>
+    /// False while SoftHSM2, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
+    /// v3.0 and later define as ending the active operation of that kind, with CKR_ARGUMENTS_BAD, and leaves the operation
+    /// active. Pinned by <c>SoftHsmQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool SoftHsmEndsAnOperationOnANullMechanism = false;
+
+    /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
+    /// <see cref="SoftHsmEndsAnOperationOnANullMechanism"/>.</summary>
+    public static bool NullMechanismInitAvailable => SoftHsmAvailable && SoftHsmEndsAnOperationOnANullMechanism;
 }
 
 /// <summary>

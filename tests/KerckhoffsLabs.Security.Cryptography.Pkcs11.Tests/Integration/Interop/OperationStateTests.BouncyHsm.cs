@@ -109,4 +109,8 @@ public sealed class OperationStateTests_BouncyHsm(BouncyHsmBackendFixture backen
         OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse,
             BouncyHsmBackendFixture.BouncyHsmReportsAKeyOfTheWrongTypeAsInconsistent ? null : [CKR.CKR_KEY_FUNCTION_NOT_PERMITTED]);
     }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.NullMechanismInitAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm does not end an operation on a C_*Init with a NULL mechanism (BL-225)")]
+    [MemberData(nameof(OperationStateTestCases.NullMechanismInits), MemberType = typeof(OperationStateTestCases))]
+    public void NullMechanismInit_EndsTheOperation(string operation) => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, operation);
 }

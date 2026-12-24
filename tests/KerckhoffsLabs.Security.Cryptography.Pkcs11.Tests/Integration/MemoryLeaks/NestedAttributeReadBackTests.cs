@@ -39,6 +39,22 @@ public sealed class NestedAttributeReadBackTests
         Assert.Equal(3, module.CallCount("C_GetAttributeValue"));
     }
 
+    /// <summary>
+    /// The call that asks for the members' types and lengths gives every member the type
+    /// <c>CK_UNAVAILABLE_INFORMATION</c>: PKCS#11 ignores it, and Kryoptic refuses anything else (a zero-filled block
+    /// is all <c>CKA_CLASS</c>) with <c>CKR_TEMPLATE_INCONSISTENT</c>.
+    /// </summary>
+    [Fact]
+    public void ReadBack_AsksForTheMembersWithUnknownTypes()
+    {
+        using var module = new WrapTemplateModule { Lie = Lie.RefuseKnownTypesOnSecondCall };
+        using var session = OpenSessionCore(module);
+
+        using ReadOnlyDisposableList<ObjectAttribute> read = session.GetAttributeValue(new ObjectHandle(1), [CKA.CKA_WRAP_TEMPLATE]);
+
+        Assert.Equal("inner", read[0].GetValueAsAttributeArray()[1].GetValueAsString());
+    }
+
     [Fact]
     public void ReadBack_LeavesNoBufferBehind()
     {
@@ -137,6 +153,7 @@ public sealed class NestedAttributeReadBackTests
         InflateMemberOnThirdCall,
         RedirectLabelOnSecondCall,
         WithdrawArrayOnThirdCall,
+        RefuseKnownTypesOnSecondCall,
     }
 
     /// <summary>
@@ -179,6 +196,8 @@ public sealed class NestedAttributeReadBackTests
                         break;
 
                     case CKA.CKA_WRAP_TEMPLATE:
+                        if (Lie == Lie.RefuseKnownTypesOnSecondCall && _call % 3 == 2 && !AllMembersUnknown(attribute.value, stride))
+                            return CKR.CKR_TEMPLATE_INCONSISTENT;
                         if (attribute.value != IntPtr.Zero)
                             AnswerMembers(attribute.value, stride);
                         attribute.valueLen = (NativeCULong)(ulong)(2 * stride);
@@ -214,6 +233,18 @@ public sealed class NestedAttributeReadBackTests
                     member.valueLen = (NativeCULong)4096UL;
                 UnmanagedMemory.Write(slot, in member);
             }
+        }
+
+        // As Kryoptic's discovery call reads the block: every member CK_UNAVAILABLE_INFORMATION, with no buffer.
+        private static bool AllMembersUnknown(IntPtr array, int stride)
+        {
+            for (int j = 0; j < 2; j++)
+            {
+                CK_ATTRIBUTE member = UnmanagedMemory.Read<CK_ATTRIBUTE>(IntPtr.Add(array, j * stride));
+                if (member.type != NativeCULong.MaxValue || member.value != IntPtr.Zero || (ulong)member.valueLen != 0)
+                    return false;
+            }
+            return true;
         }
 
         private static byte[] CreateDecoy()

@@ -29,6 +29,11 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
+  <!-- The two entry points take different options: LifecycleProbe names the test its child runs in the one built. -->
+  <PropertyGroup Condition="'$(UseMicrosoftTestingPlatformRunner)' == 'true'">
+    <DefineConstants>$(DefineConstants);MTP_RUNNER</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\KerckhoffsLabs.Security.Cryptography.Pkcs11\KerckhoffsLabs.Security.Cryptography.Pkcs11.csproj" />
     <!-- The documentation examples, which Examples/ExamplesTests.* run against every backend. -->

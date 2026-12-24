@@ -239,6 +239,30 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// FreeHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool FreeHsmChecksAnUnwrappedKeysShape = false;
+
+    // === Unload with other threads alive ===
+
+    /// <summary>
+    /// False while unloading libfreehsm.so with other threads alive that made FreeHSM calls crashes the process when one
+    /// of them exits: the module's destructor frees its <c>OSSL_LIB_CTX</c>, and OpenSSL's thread-exit handler then reads
+    /// it (see <see cref="s_keptLoaded"/>). <c>C_Finalize</c> alone leaves such threads safe. PKCS#11 says nothing of
+    /// unloading; <see cref="Pkcs11Library.Dispose"/> unloads the module after the last load's <c>C_Finalize</c>, so an
+    /// application that keeps its threads is exposed.
+    /// </summary>
+    public const bool FreeHsmUnloadLeavesOtherThreadsSafe = false;
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    /// <summary>
+    /// False while FreeHSM, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
+    /// v3.0 and later define as ending the active operation of that kind, with CKR_ARGUMENTS_BAD, and leaves the operation
+    /// active. Pinned by <c>FreeHsmQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool FreeHsmEndsAnOperationOnANullMechanism = false;
+
+    /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
+    /// <see cref="FreeHsmEndsAnOperationOnANullMechanism"/>.</summary>
+    public static bool NullMechanismInitAvailable => FreeHsmAvailable && FreeHsmEndsAnOperationOnANullMechanism;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>
