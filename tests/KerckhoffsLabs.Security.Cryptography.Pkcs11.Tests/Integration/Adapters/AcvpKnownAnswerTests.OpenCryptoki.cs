@@ -14,7 +14,14 @@ public sealed class AcvpKnownAnswerTests_OpenCryptoki(OpenCryptokiBackendFixture
 
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(WycheproofMlKemTestCases.ParameterSets), MemberType = typeof(WycheproofMlKemTestCases))]
-    public void MlKem_Decapsulation_Wycheproof(string parameterSet) => WycheproofMlKemTestCases.Assert_MlKem_Decapsulation_Wycheproof(_backend, parameterSet);
+    // opencryptoki refuses a ciphertext of the wrong length with CKR_FUNCTION_FAILED, and takes a decapsulation key of the
+    // wrong length, then answers C_DecapsulateKey with CKR_KEY_SIZE_RANGE. Each is still a refusal; only the return code
+    // is wrong.
+    public void MlKem_Decapsulation_Wycheproof(string parameterSet) =>
+        WycheproofMlKemTestCases.Assert_MlKem_Decapsulation_Wycheproof(_backend, parameterSet, v =>
+            v.Flags.Contains("IncorrectCiphertextLength") ? "opencryptoki answers C_DecapsulateKey with a ciphertext of the wrong length with CKR_FUNCTION_FAILED."
+            : v.Flags.Contains("IncorrectDecapsulationKeyLength") ? "opencryptoki takes a decapsulation key of the wrong length, then answers C_DecapsulateKey with CKR_KEY_SIZE_RANGE."
+            : null);
 
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(WycheproofMlKemTestCases.CctvCases), MemberType = typeof(WycheproofMlKemTestCases))]
