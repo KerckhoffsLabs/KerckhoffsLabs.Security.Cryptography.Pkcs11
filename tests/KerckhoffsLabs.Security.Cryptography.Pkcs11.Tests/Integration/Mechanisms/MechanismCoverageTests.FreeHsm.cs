@@ -127,4 +127,8 @@ public sealed class MechanismCoverageTests_FreeHsm(FreeHsmBackendFixture backend
     [InlineData(CKM.CKM_AES_ECB_ENCRYPT_DATA)]
     [InlineData(CKM.CKM_AES_CBC_ENCRYPT_DATA)]
     public void AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(CKM mechanism) => MechanismCoverageTestCases.Assert_AesEncryptData_OfDataShorterThanTheKey_IsDataLenRange(_backend, mechanism);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(MechanismCoverageTestCases.DesParityDerivations), MemberType = typeof(MechanismCoverageTestCases))]
+    public void DerivedDesKey_IsParityAdjusted(CKM mechanism, CKK type) => MechanismCoverageTestCases.Assert_DerivedDesKey_IsParityAdjusted(_backend, mechanism, type);
 }
