@@ -239,6 +239,17 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// FreeHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool FreeHsmChecksAnUnwrappedKeysShape = false;
+
+    // === Unload with other threads alive ===
+
+    /// <summary>
+    /// False while unloading libfreehsm.so with other threads alive that made FreeHSM calls crashes the process when one
+    /// of them exits: the module's destructor frees its <c>OSSL_LIB_CTX</c>, and OpenSSL's thread-exit handler then reads
+    /// it (see <see cref="s_keptLoaded"/>). <c>C_Finalize</c> alone leaves such threads safe. PKCS#11 says nothing of
+    /// unloading; <see cref="Pkcs11Library.Dispose"/> unloads the module after the last load's <c>C_Finalize</c>, so an
+    /// application that keeps its threads is exposed.
+    /// </summary>
+    public const bool FreeHsmUnloadLeavesOtherThreadsSafe = false;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>

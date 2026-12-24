@@ -652,7 +652,7 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Effort:** S
 - **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/OpenCryptokiBackendFixture.cs` (`KeepInitialized`); `vendor/opencryptoki/usr/lib/api/api_interface.c` (`OSSL_LIB_CTX_free` in `C_Finalize`)
 - **Problem:** opencryptoki's `C_Finalize` frees the `OSSL_LIB_CTX` it made at `C_Initialize`, and OpenSSL then runs only the calling thread's thread-stop handlers (`OPENSSL_thread_stop_ex(3)`). Any other thread that drew on the token's RAND (key generation, signing) crashes when it exits later, in `rand_delete_thread_state` (CI run 49546512046, SIGSEGV mid-run). The fixture now keeps the module initialized for the life of the test process, so `C_Finalize` never runs in-process. Any application that finalizes opencryptoki and keeps its threads running is exposed the same way.
-- **Proposed action:** Report it to opencryptoki/opencryptoki (stop the context's thread state on the threads that used it, or don't free the context in `C_Finalize`). Once fixed upstream, drop `KeepInitialized` on the next `vendor/opencryptoki` bump.
+- **Proposed action:** Report it to opencryptoki/opencryptoki (stop the context's thread state on the threads that used it, or don't free the context in `C_Finalize`). Once fixed upstream, drop `KeepInitialized` on the next `vendor/opencryptoki` bump, set `OpenCryptokiFinalizeLeavesOtherThreadsSafe` to true and let `FinalizeWithLiveThreadsTests_OpenCryptoki.FinalizeWithLiveThreads_Survives` run. That probe runs the case in a child process (four workers that open a session, draw on the RNG, make an AES key and an ECDSA key pair and sign, then wait while the library is disposed); on the local opencryptoki 3.28 image, with either OpenSSL 3.5 build, it and the C program that does the same finish cleanly, so the crash needs more than the case itself and no tripwire pins it.
 - **Breaks public API?** No
 - **Raised by:** CI crash on PR #458
 
@@ -1310,6 +1310,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticIgnoresANestedMembersTypeOnInput`); `vendor/kryoptic/src/object/factory.rs` (`get_template_attribute`)
 - **Problem:** The second C_GetAttributeValue call of a nested template read (the array given a buffer, every member's `pValue` NULL) is answered only when every member's type is `CK_UNAVAILABLE_INFORMATION`; a zero-filled array, every type `CKA_CLASS`, is refused with `CKR_TEMPLATE_INCONSISTENT`. PKCS#11 v3.2 §5.7.5: a member's type is ignored on input and set on output. The library now sends `CK_UNAVAILABLE_INFORMATION` (a value every module that follows the spec ignores), so its own reads work; another caller that zero-fills the buffer, as the spec allows, cannot read Kryoptic's templates.
 - **Proposed action:** Report it upstream. After a `vendor/kryoptic` bump with the fix, `KryopticQuirkTests.ZeroFilledNestedMembers_QuirkStillPresent` fails; set the flag to true and delete the test. Keep the library's `CK_UNAVAILABLE_INFORMATION` types: they cost nothing.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-224] FreeHSM's unload crashes a process whose other threads made FreeHSM calls
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/FreeHsmBackendFixture.cs` (`KeepLoaded`, `FreeHsmUnloadLeavesOtherThreadsSafe`)
+- **Problem:** libfreehsm.so's destructor frees the module's `OSSL_LIB_CTX`. A thread that made FreeHSM calls keeps OpenSSL thread state for that context, and when it exits after the unload, OpenSSL's thread-exit handler reads the freed context and the process dies with SIGSEGV. `Pkcs11Library.Dispose` unloads the module after the last load's `C_Finalize`, so an application that disposes its last library and keeps its threads is exposed. `C_Finalize` alone is safe (`FinalizeWithLiveThreadsTests_FreeHsm`). Pinned out of process by `FreeHsmQuirkTests.UnloadWithThreadsThatUsedTheModule_QuirkStillPresent`; the fixture keeps the module loaded for the same reason. opencryptoki's variant, in `C_Finalize`, is BL-189.
+- **Proposed action:** Report it upstream (stop the thread state of the threads that used the context, or do not free it in the destructor). After a `vendor/freehsm` bump with the fix, the tripwire fails: set the flag to true and drop `KeepLoaded`. Separately, consider whether `Pkcs11Library` should keep a module mapped for the life of the process, as some PKCS#11 consumers do.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (lifecycle and read-back)
 
