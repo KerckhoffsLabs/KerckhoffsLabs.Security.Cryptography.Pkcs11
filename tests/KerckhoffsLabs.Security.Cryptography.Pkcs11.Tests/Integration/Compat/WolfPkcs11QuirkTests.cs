@@ -628,4 +628,14 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"An RSA modulus below the minimum no longer gets CKR_FUNCTION_FAILED ({row}: {failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11RefusesAKeySizeOutOfRangeAsInvalid to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [InlineData("CKK_AES with CKA_VALUE_LEN 32")]
+    public void UnwrapAsAnotherLength_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 16-byte AES key no longer unwraps for a CKA_VALUE_LEN of 32 ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11ChecksAnUnwrappedKeysLength to true and delete this test.");
+    }
 }

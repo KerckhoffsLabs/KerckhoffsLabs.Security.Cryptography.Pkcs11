@@ -197,4 +197,13 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
                 : !NssBackendFixture.NssChecksAnImportedEdwardsPointIsOnTheCurve && row is "Ed25519: off the curve" or "Ed25519: the identity point"
                 ? "NSS stores an Ed25519 public key whose point is not on the curve, or is the identity."
                 : null);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedKeyGenAttributes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedKeyGenAttribute_IsRefused(string malformed)
+    {
+        if (malformed.Contains("CKA_TOKEN", StringComparison.Ordinal) && !NssBackendFixture.NssRefusesAnOverlongKeyGenBool)
+            Assert.Skip("NSS generates a key from a 4-byte CKA_TOKEN");
+        ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
+    }
 }

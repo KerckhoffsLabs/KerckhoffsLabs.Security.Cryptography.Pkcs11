@@ -1770,6 +1770,70 @@ internal static class AlgorithmConformanceTestCases
         });
     }
 
+    public static TheoryData<string> AesKeyWrapTargetsOfAnotherShape => ["CKK_DES3", "CKK_DES", "CKK_AES with CKA_VALUE_LEN 32"];
+
+    // An AES-KW blob of a 16-byte AES key does not unwrap as a key of another type or length (Tookan §3.2: the
+    // same bytes under another primitive): a DES3 key takes 24 bytes, a DES key 8, and an AES key whose template
+    // names CKA_VALUE_LEN 32 needs 32. C_UnwrapKey refuses each and makes nothing (found by label): with
+    // CKR_WRAPPED_KEY_LEN_RANGE or CKR_WRAPPED_KEY_INVALID (§5.18.4), a template code (CKR_TEMPLATE_INCONSISTENT,
+    // CKR_ATTRIBUTE_VALUE_INVALID, CKR_ATTRIBUTE_READ_ONLY for the CKA_VALUE_LEN, §4.1), CKR_KEY_SIZE_RANGE, or
+    // CKR_KEY_TYPE_INCONSISTENT from a token that takes no key of the type. A key made is the finding. Through the raw call, as the policy refuses a DES key. After pkcs11-check's
+    // unwrap-type-confusion row (7a84cd66; 8df40df3 found SoftHSM2 unwrapping an AES-128 blob as CKK_DES3).
+    internal static void Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(IPkcs11Backend backend, string target)
+    {
+        backend.RequireMechanismFlags(CKM.CKM_AES_KEY_WRAP, f => f.Wrap && f.Unwrap, "wrap and unwrap");
+        WithSession(backend, session =>
+        {
+            ObjectHandle kek = TestKeys.ImportAesWrappingKey(session, Kek);
+            ObjectHandle aes128 = TestKeys.ImportExtractableAesKey(session, Target[..16]);
+            try
+            {
+                byte[] blob = session.WrapKey(new Mechanism(CKM.CKM_AES_KEY_WRAP), kek, aes128);
+                Assert.Equal(24, blob.Length);
+
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                string label = $"kl-unwrap-shape-{Guid.NewGuid():N}";
+                CKK keyType = target switch { "CKK_DES3" => CKK.CKK_DES3, "CKK_DES" => CKK.CKK_DES, _ => CKK.CKK_AES };
+                using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                using var keyTypeAttr = new ObjectAttribute(CKA.CKA_KEY_TYPE, keyType);
+                using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+                using var encrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+                using var labelAttr = new ObjectAttribute(CKA.CKA_LABEL, label);
+                using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, 32UL);
+                ObjectAttribute[] attributes = keyType == CKK.CKK_AES
+                    ? [keyClass, keyTypeAttr, token, encrypt, labelAttr, valueLen]
+                    : [keyClass, keyTypeAttr, token, encrypt, labelAttr];
+                CK_ATTRIBUTE[] template = [.. attributes.Select(a => a.CkAttribute)];
+                using var scope = new MechanismParameterScope();
+                CK_MECHANISM mech = new Mechanism(CKM.CKM_AES_KEY_WRAP).Marshal(scope, out _);
+                CKR rv = lowLevel.C_UnwrapKey(sid, in mech, (NativeCULong)kek.ObjectId, blob, template, out NativeCULong made);
+                string what = "";
+                if (rv == CKR.CKR_OK)
+                {
+                    var key = new ObjectHandle((ulong)made);
+                    try
+                    {
+                        using var read = session.GetAttributeValue(key, [CKA.CKA_KEY_TYPE]);
+                        what = $", a {(CKK)read[0].GetValueAsUlong()} key";
+                        try
+                        {
+                            using var length = session.GetAttributeValue(key, [CKA.CKA_VALUE_LEN]);
+                            what += $" of CKA_VALUE_LEN {length[0].GetValueAsUlong()}";
+                        }
+                        catch (Exception e) when (e is Pkcs11Exception or Pkcs11AttributeException) { /* a DES key has no CKA_VALUE_LEN */ }
+                    }
+                    finally { session.DestroyObject(key); }
+                }
+                Assert.True(rv is CKR.CKR_WRAPPED_KEY_LEN_RANGE or CKR.CKR_WRAPPED_KEY_INVALID or CKR.CKR_TEMPLATE_INCONSISTENT or CKR.CKR_ATTRIBUTE_VALUE_INVALID
+                        or CKR.CKR_ATTRIBUTE_READ_ONLY or CKR.CKR_KEY_SIZE_RANGE or CKR.CKR_KEY_TYPE_INCONSISTENT,
+                    $"C_UnwrapKey(CKM_AES_KEY_WRAP) of a 16-byte AES key as {target} returned {rv}{what}.");
+                Assert.Empty(session.FindAllObjects([labelAttr]));
+            }
+            finally { session.DestroyObject(aes128); session.DestroyObject(kek); }
+        });
+    }
+
     // === Post-quantum ===========================================================
 
     private static Pkcs11Key GeneratePqcPair(Pkcs11Session session, CKK keyType, CKM generation, ulong parameterSet)

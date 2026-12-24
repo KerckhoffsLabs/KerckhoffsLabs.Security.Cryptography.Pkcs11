@@ -230,6 +230,15 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// FreeHsmQuirkTests.HugeConcatenatedKeyLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool FreeHsmBoundsAConcatenatedKeyLength = false;
+
+    /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a <c>CKK_DES</c> template
+    /// answers <c>CKR_OK</c> and makes a DES key of CKA_VALUE_LEN 16, where a DES key takes 8 bytes (the
+    /// <c>CKK_DES3</c> row is refused, with <c>CKR_KEY_TYPE_INCONSISTENT</c>). PKCS#11 v3.2 §5.18.4, §4.1:
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing. Not yet reported upstream.
+    /// FreeHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmChecksAnUnwrappedKeysShape = false;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>

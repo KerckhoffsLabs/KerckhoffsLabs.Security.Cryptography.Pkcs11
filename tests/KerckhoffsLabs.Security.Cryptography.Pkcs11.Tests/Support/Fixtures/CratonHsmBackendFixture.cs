@@ -519,6 +519,22 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// CratonHsmQuirkTests.MissingMechanismParameter_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool CratonHsmRefusesAMissingMechanismParameter = false;
+
+    /// <summary>
+    /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob answers <c>CKR_OK</c> with a
+    /// <c>CKK_DES3</c> or <c>CKK_DES</c> template, and with an AES template naming <c>CKA_VALUE_LEN</c> 32, making a key
+    /// of those 16 bytes each time. PKCS#11 v3.2 §5.18.4, §4.1: <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code,
+    /// making nothing. Not yet reported upstream. CratonHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails
+    /// once it is fixed.
+    /// </summary>
+    public const bool CratonHsmChecksAnUnwrappedKeysShape = false;
+
+    /// <summary>
+    /// False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> takes a one-byte <c>CKA_VALUE_LEN</c>, a CK_ULONG, and makes
+    /// the key. PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. Not yet reported upstream.
+    /// CratonHsmQuirkTests.ShortKeyGenValueLen_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmRefusesAShortKeyGenValueLen = false;
 }
 
 /// <summary>xUnit collection definition for the Craton HSM backend.</summary>

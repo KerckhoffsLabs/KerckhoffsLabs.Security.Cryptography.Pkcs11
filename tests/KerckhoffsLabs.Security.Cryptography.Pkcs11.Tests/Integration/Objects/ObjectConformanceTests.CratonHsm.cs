@@ -204,4 +204,13 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
                         || row.StartsWith("P-", StringComparison.Ordinal) && (row.EndsWith("truncated", StringComparison.Ordinal) || row.EndsWith("a DER length that lies", StringComparison.Ordinal)))
                 ? "Craton HSM stores an EC public key without checking its CKA_EC_POINT."
                 : null);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedKeyGenAttributes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedKeyGenAttribute_IsRefused(string malformed)
+    {
+        if (malformed.Contains("CKA_VALUE_LEN", StringComparison.Ordinal) && !CratonHsmBackendFixture.CratonHsmRefusesAShortKeyGenValueLen)
+            Assert.Skip("Craton HSM generates a key from a one-byte CKA_VALUE_LEN");
+        ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
+    }
 }

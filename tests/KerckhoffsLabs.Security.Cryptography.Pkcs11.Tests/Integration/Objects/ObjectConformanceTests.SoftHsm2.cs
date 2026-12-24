@@ -218,4 +218,13 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
             acceptedBecause: SoftHsmBackendFixture.SoftHsmValidatesAnImportedEcPublicKey || row.EndsWith("compressed", StringComparison.Ordinal)
                 ? null
                 : "SoftHSM stores an EC public key without checking its CKA_EC_PARAMS or CKA_EC_POINT.");
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedKeyGenAttributes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedKeyGenAttribute_IsRefused(string malformed)
+    {
+        if (malformed.Contains("CKA_TOKEN", StringComparison.Ordinal) && !SoftHsmBackendFixture.SoftHsmRefusesAnOverlongKeyGenBool)
+            Assert.Skip("SoftHSM2 generates a key from a 4-byte CKA_TOKEN");
+        ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
+    }
 }

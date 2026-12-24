@@ -162,4 +162,13 @@ public sealed class AlgorithmConformanceTests_CratonHsm(CratonHsmBackendFixture 
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void Dsa_DigestOfAnotherLength_IsDataLenRange() => AlgorithmConformanceTestCases.Assert_Dsa_DigestOfAnotherLength_IsDataLenRange(_backend);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(AlgorithmConformanceTestCases.AesKeyWrapTargetsOfAnotherShape), MemberType = typeof(AlgorithmConformanceTestCases))]
+    public void AesKeyWrap_UnwrapAsAnotherShape_IsRefused(string target)
+    {
+        if (!CratonHsmBackendFixture.CratonHsmChecksAnUnwrappedKeysShape)
+            Assert.Skip("Craton HSM unwraps a 16-byte AES key as a DES or DES3 key, or as a 32-byte AES key");
+        AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, target);
+    }
 }

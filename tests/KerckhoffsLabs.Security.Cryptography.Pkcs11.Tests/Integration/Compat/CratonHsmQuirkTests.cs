@@ -239,4 +239,26 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"Craton HSM now refuses a mechanism given no parameter ({row}: {failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmRefusesAMissingMechanismParameter to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("CKK_DES3")]
+    [InlineData("CKK_DES")]
+    [InlineData("CKK_AES with CKA_VALUE_LEN 32")]
+    public void UnwrapAsAnotherShape_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 16-byte AES key no longer unwraps as a key of another type or length ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmChecksAnUnwrappedKeysShape to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("C_GenerateKey with a 1-byte CKA_VALUE_LEN")]
+    public void ShortKeyGenValueLen_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Objects.ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A one-byte CKA_VALUE_LEN no longer generates a key ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmRefusesAShortKeyGenValueLen to true and delete this test.");
+    }
 }

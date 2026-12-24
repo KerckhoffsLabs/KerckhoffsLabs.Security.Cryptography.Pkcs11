@@ -2047,6 +2047,103 @@ internal static class ObjectConformanceTestCases
         });
     }
 
+    public static TheoryData<string> MalformedKeyGenAttributes =>
+    [
+        "C_GenerateKey with a 4-byte CKA_TOKEN", "C_GenerateKey with a 1-byte CKA_VALUE_LEN",
+        "C_GenerateKeyPair with a 4-byte CKA_TOKEN in the public template", "C_GenerateKeyPair with a 4-byte CKA_TOKEN in the private template",
+    ];
+
+    // The same rule for the key generation templates: an attribute whose value is not the length of its type (a
+    // CK_BBOOL of 4 bytes, a CK_ULONG of 1) makes C_GenerateKey(CKM_AES_KEY_GEN) and
+    // C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN) answer CKR_ATTRIBUTE_VALUE_INVALID (§4.1.1 point 2), or
+    // CKR_TEMPLATE_INCONSISTENT, and nothing is made (found by label). A module that takes it read a value other than the one meant. After pkcs11-check's
+    // scalar-length rows (70da6785, fcbb7906).
+    internal static void Assert_MalformedKeyGenAttribute_IsRefused(IPkcs11Backend backend, string malformed)
+    {
+        bool pair = malformed.StartsWith("C_GenerateKeyPair", StringComparison.Ordinal);
+        backend.RequireMechanism(pair ? CKM.CKM_EC_KEY_PAIR_GEN : CKM.CKM_AES_KEY_GEN);
+        WithSession(backend, session =>
+        {
+            LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+            var sid = (NativeCULong)session.SessionId;
+            string label = $"kl-malformed-keygen-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            var allocations = new List<IntPtr>();
+            try
+            {
+                CK_ATTRIBUTE Value(CKA type, byte[] value)
+                {
+                    IntPtr p = Marshal.AllocHGlobal(Math.Max(value.Length, 1));
+                    allocations.Add(p);
+                    Marshal.Copy(value, 0, p, value.Length);
+                    return new CK_ATTRIBUTE { type = (NativeCULong)(ulong)type, value = p, valueLen = (NativeCULong)(ulong)value.Length };
+                }
+                byte[] Ulong(ulong v)
+                {
+                    byte[] bytes = new byte[Unsafe.SizeOf<NativeCULong>()];
+                    MemoryMarshal.Write(bytes, (NativeCULong)v);
+                    return bytes;
+                }
+                byte[] labelBytes = System.Text.Encoding.UTF8.GetBytes(label);
+                CK_ATTRIBUTE wideToken = Value(CKA.CKA_TOKEN, [0x00, 0x00, 0x00, 0x00]);
+                CK_ATTRIBUTE token = Value(CKA.CKA_TOKEN, [0x00]);
+                using var scope = new MechanismParameterScope();
+                CKR rv;
+                var made = new List<NativeCULong>();
+                if (!pair)
+                {
+                    CK_ATTRIBUTE valueLen = malformed.Contains("CKA_VALUE_LEN", StringComparison.Ordinal)
+                        ? Value(CKA.CKA_VALUE_LEN, [32])
+                        : Value(CKA.CKA_VALUE_LEN, Ulong(32));
+                    CK_ATTRIBUTE[] template =
+                    [
+                        Value(CKA.CKA_CLASS, Ulong((ulong)CKO.CKO_SECRET_KEY)), Value(CKA.CKA_KEY_TYPE, Ulong((ulong)CKK.CKK_AES)),
+                        malformed.Contains("CKA_TOKEN", StringComparison.Ordinal) ? wideToken : token, valueLen,
+                        Value(CKA.CKA_ENCRYPT, [0x01]), Value(CKA.CKA_LABEL, labelBytes),
+                    ];
+                    CK_MECHANISM mech = new Mechanism(CKM.CKM_AES_KEY_GEN).Marshal(scope, out _);
+                    rv = lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong key);
+                    if (rv == CKR.CKR_OK)
+                        made.Add(key);
+                }
+                else
+                {
+                    bool inPublic = malformed.EndsWith("public template", StringComparison.Ordinal);
+                    CK_ATTRIBUTE[] publicTemplate =
+                    [
+                        inPublic ? wideToken : token, Value(CKA.CKA_EC_PARAMS, TestKeys.EcP256Oid),
+                        Value(CKA.CKA_VERIFY, [0x01]), Value(CKA.CKA_LABEL, labelBytes),
+                    ];
+                    CK_ATTRIBUTE[] privateTemplate =
+                    [
+                        inPublic ? token : wideToken, Value(CKA.CKA_SIGN, [0x01]), Value(CKA.CKA_SENSITIVE, [0x01]), Value(CKA.CKA_LABEL, labelBytes),
+                    ];
+                    CK_MECHANISM mech = new Mechanism(CKM.CKM_EC_KEY_PAIR_GEN).Marshal(scope, out _);
+                    rv = lowLevel.C_GenerateKeyPair(sid, in mech, publicTemplate, privateTemplate, out NativeCULong pub, out NativeCULong priv);
+                    if (rv == CKR.CKR_OK)
+                        made.AddRange([pub, priv]);
+                }
+                string what = "";
+                if (!pair && rv == CKR.CKR_OK)
+                {
+                    using var read = session.GetAttributeValue(new ObjectHandle((ulong)made[0]), [CKA.CKA_VALUE_LEN]);
+                    what = $", a key of CKA_VALUE_LEN {read[0].GetValueAsUlong()}";
+                }
+                foreach (NativeCULong handle in made)
+                    lowLevel.C_DestroyObject(sid, handle);
+                Assert.True(rv is CKR.CKR_ATTRIBUTE_VALUE_INVALID or CKR.CKR_TEMPLATE_INCONSISTENT,
+                    $"{malformed}: returned {rv}{what}, expected CKR_ATTRIBUTE_VALUE_INVALID or CKR_TEMPLATE_INCONSISTENT.");
+                Assert.Empty(session.FindAllObjects([attrLabel]));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_GetSessionInfo(sid, out _));
+            }
+            finally
+            {
+                foreach (IntPtr p in allocations)
+                    Marshal.FreeHGlobal(p);
+            }
+        });
+    }
+
     // === What a copy keeps =====================================================
 
     // A copy is the original with the template's changes (§5.7.2): with a template that names only CKA_LABEL,

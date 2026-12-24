@@ -46,4 +46,14 @@ public sealed class FreeHsmQuirkTests(FreeHsmBackendFixture backend)
             $"FreeHSM now refuses a concatenated CKA_VALUE_LEN near CK_ULONG_MAX ({row}: {failure?.Message ?? "the case passes"}): set " +
             "FreeHsmBackendFixture.FreeHsmBoundsAConcatenatedKeyLength to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [InlineData("CKK_DES")]
+    public void UnwrapAsAnotherShape_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_OK", StringComparison.Ordinal),
+            $"A 16-byte AES key no longer unwraps as a DES key ({row}: {failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmChecksAnUnwrappedKeysShape to true and delete this test.");
+    }
 }
