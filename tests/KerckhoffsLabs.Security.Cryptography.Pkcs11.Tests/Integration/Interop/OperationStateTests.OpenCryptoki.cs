@@ -81,5 +81,10 @@ public sealed class OperationStateTests_OpenCryptoki(OpenCryptokiBackendFixture 
 
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(OperationStateTestCases.KeysOfAnotherFamily), MemberType = typeof(OperationStateTestCases))]
-    public void KeyOfAnotherFamily_IsKeyTypeInconsistent(string misuse) => OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
+    public void KeyOfAnotherFamily_IsKeyTypeInconsistent(string misuse)
+    {
+        if (misuse == "AES-CMAC sign with an RSA private key" && !OpenCryptokiBackendFixture.OpenCryptokiChecksACmacKeysType)
+            Assert.Skip("opencryptoki starts CKM_AES_CMAC with an RSA key, and fails the C_Sign after");
+        OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
+    }
 }

@@ -746,12 +746,12 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
 
-### [BL-219] Report SoftHSM2, FreeHSM, Craton HSM, NSS and wolfPKCS11 unwrapping a key as another type or length
+### [BL-219] Report SoftHSM2, FreeHSM, Craton HSM, NSS, wolfPKCS11 and opencryptoki unwrapping a key as another type or length
 - **Area:** Security
 - **Severity:** Medium
 - **Effort:** S
-- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/SoftHsmBackendFixture.cs` (`SoftHsmChecksAnUnwrappedKeysShape`), `FreeHsmBackendFixture.cs` (`FreeHsmChecksAnUnwrappedKeysShape`), `CratonHsmBackendFixture.cs` (`CratonHsmChecksAnUnwrappedKeysShape`), `NssBackendFixture.cs` (`NssChecksAnUnwrappedKeysLength`), `WolfPkcs11BackendFixture.cs` (`WolfPkcs11ChecksAnUnwrappedKeysLength`)
-- **Problem:** `C_UnwrapKey(CKM_AES_KEY_WRAP)` of a 16-byte AES key's blob makes a key the template's type cannot hold: SoftHSM2 and Craton HSM make a `CKK_DES3` and a `CKK_DES` key of those 16 bytes, FreeHSM a `CKK_DES` key of CKA_VALUE_LEN 16, and NSS, wolfPKCS11 and Craton HSM a 16-byte AES key for a template naming CKA_VALUE_LEN 32. The same bytes end up under another primitive (Tookan §3.2). Kryoptic, BouncyHsm and the other rows refuse. Found by `AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused`.
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/SoftHsmBackendFixture.cs` (`SoftHsmChecksAnUnwrappedKeysShape`), `FreeHsmBackendFixture.cs` (`FreeHsmChecksAnUnwrappedKeysShape`), `CratonHsmBackendFixture.cs` (`CratonHsmChecksAnUnwrappedKeysShape`), `NssBackendFixture.cs` (`NssChecksAnUnwrappedKeysLength`), `WolfPkcs11BackendFixture.cs` (`WolfPkcs11ChecksAnUnwrappedKeysLength`), `OpenCryptokiBackendFixture.cs` (`OpenCryptokiChecksAnUnwrappedKeysShape`)
+- **Problem:** `C_UnwrapKey(CKM_AES_KEY_WRAP)` of a 16-byte AES key's blob makes a key the template's type cannot hold: SoftHSM2 and Craton HSM make a `CKK_DES3` and a `CKK_DES` key of those 16 bytes, FreeHSM a `CKK_DES` key of CKA_VALUE_LEN 16, and NSS, wolfPKCS11 and Craton HSM a 16-byte AES key for a template naming CKA_VALUE_LEN 32; opencryptoki makes a `CKK_DES` key, and for CKA_VALUE_LEN 32 an AES key that reads CKA_VALUE_LEN 32 from the 16 bytes. The same bytes end up under another primitive (Tookan §3.2). Kryoptic, BouncyHsm and the other rows refuse. Found by `AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused`.
 - **Proposed action:** Report each upstream. After a bump with the fix, the backend's `UnwrapAsAnotherShape_QuirkStillPresent` or `UnwrapAsAnotherLength_QuirkStillPresent` fails; set the flag to true and delete the test.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (mechanism contracts)
