@@ -1293,6 +1293,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** Mechanism-coverage tests (CI run 43527188047)
 
+### [BL-222] Report NSS and Craton HSM giving back a nested template other than as its CK_ATTRIBUTE members
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssReadsBackANestedTemplate`); `CratonHsmBackendFixture.cs` (`CratonHsmReadsBackANestedTemplate`, `CratonHsmKeepsADeriveTemplate`)
+- **Problem:** Read back with C_GetAttributeValue's three calls (PKCS#11 v3.2 §5.7.5), `CKA_WRAP_TEMPLATE`, `CKA_UNWRAP_TEMPLATE` and `CKA_DERIVE_TEMPLATE` should give the members that were set. NSS softoken keeps the creating call's `CK_ATTRIBUTE` array as opaque bytes: the members' types and lengths come back, no value is written, and each member's `pValue` is the creating call's pointer, long freed. Craton HSM answers its own encoding of a wrap or unwrap template (a count, then type, length and value per member), which is no whole number of `CK_ATTRIBUTE`s, and takes `CKA_DERIVE_TEMPLATE` in C_GenerateKey only to drop it. The library restores its own member pointers and refuses a length that is no array, so neither reaches the caller as memory; callers simply cannot read these templates on the two tokens. Found with `KekTemplateEnforcementTestCases.Assert_KekTemplates_ReadBackAsSet` and `Assert_DeriveTemplate_ReadsBackAsSet`.
+- **Proposed action:** Report both upstream. After a bump with the fix, `NssQuirkTests.NestedTemplateReadBack_QuirkStillPresent`, `CratonHsmQuirkTests.NestedTemplateReadBack_QuirkStillPresent` or `CratonHsmQuirkTests.DeriveTemplateDropped_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-223] Report Kryoptic reading the member types of a nested template's discovery call
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticIgnoresANestedMembersTypeOnInput`); `vendor/kryoptic/src/object/factory.rs` (`get_template_attribute`)
+- **Problem:** The second C_GetAttributeValue call of a nested template read (the array given a buffer, every member's `pValue` NULL) is answered only when every member's type is `CK_UNAVAILABLE_INFORMATION`; a zero-filled array, every type `CKA_CLASS`, is refused with `CKR_TEMPLATE_INCONSISTENT`. PKCS#11 v3.2 §5.7.5: a member's type is ignored on input and set on output. The library now sends `CK_UNAVAILABLE_INFORMATION` (a value every module that follows the spec ignores), so its own reads work; another caller that zero-fills the buffer, as the spec allows, cannot read Kryoptic's templates.
+- **Proposed action:** Report it upstream. After a `vendor/kryoptic` bump with the fix, `KryopticQuirkTests.ZeroFilledNestedMembers_QuirkStillPresent` fails; set the flag to true and delete the test. Keep the library's `CK_UNAVAILABLE_INFORMATION` types: they cost nothing.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
 ## PKCS#11 v3.2 Coverage Matrix
 
 **Corrected 2026-08-11:** the three public-façade rows below marked ❌ were previously recorded as ✅. A grep over `Internal/`, `Algorithms/`, `Objects/` and the root types finds no caller for `C_SignUpdate`, `C_SignFinal` or `C_SignRecover`, while `C_EncryptUpdate`/`C_DigestUpdate`/`C_VerifyUpdate` all have callers — and `Pkcs11Key`/`Pkcs11Session` expose no `Stream` overload at all. See BL-087 and BL-099.

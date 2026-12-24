@@ -535,6 +535,30 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// CratonHsmQuirkTests.ShortKeyGenValueLen_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool CratonHsmRefusesAShortKeyGenValueLen = false;
+
+    // === Nested template read-back ===
+
+    /// <summary>
+    /// False while <c>C_GetAttributeValue</c> of <c>CKA_WRAP_TEMPLATE</c> or <c>CKA_UNWRAP_TEMPLATE</c> answers Craton's own
+    /// encoding of the template (<c>encode_nested_template</c> in <c>src/pkcs11_abi/functions.rs</c>: a count, then type,
+    /// length and value per member) rather than a <c>CK_ATTRIBUTE</c> array, so the length is no whole number of
+    /// <c>CK_ATTRIBUTE</c>s and the read refuses it. PKCS#11 v3.2 §5.7.5 and §4.1.3: the value is an array of
+    /// <c>CK_ATTRIBUTE</c>s.
+    /// </summary>
+    public const bool CratonHsmReadsBackANestedTemplate = false;
+
+    /// <summary>
+    /// False while <c>C_GenerateKey</c> takes <c>CKA_DERIVE_TEMPLATE</c> and keeps nothing of it: the attribute has no case
+    /// in the template parser, so it is dropped, and a read answers <c>CKR_ATTRIBUTE_TYPE_INVALID</c>. PKCS#11 v3.2 §5.1.6:
+    /// an attribute the token does not take is refused (<c>CKR_ATTRIBUTE_TYPE_INVALID</c>) rather than ignored.
+    /// </summary>
+    public const bool CratonHsmKeepsADeriveTemplate = false;
+
+    /// <summary>Gate for the KEK template read-back case: see <see cref="CratonHsmReadsBackANestedTemplate"/>.</summary>
+    public static bool NestedTemplateReadBackAvailable => CratonHsmAvailable && CratonHsmReadsBackANestedTemplate;
+
+    /// <summary>Gate for the derive template read-back case: see <see cref="CratonHsmKeepsADeriveTemplate"/>.</summary>
+    public static bool DeriveTemplateReadBackAvailable => CratonHsmAvailable && CratonHsmKeepsADeriveTemplate;
 }
 
 /// <summary>xUnit collection definition for the Craton HSM backend.</summary>

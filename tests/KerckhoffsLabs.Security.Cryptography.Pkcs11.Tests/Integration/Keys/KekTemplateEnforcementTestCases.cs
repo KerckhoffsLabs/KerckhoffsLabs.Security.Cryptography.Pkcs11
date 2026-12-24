@@ -1,6 +1,9 @@
+using System.Runtime.InteropServices;
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
@@ -290,6 +293,91 @@ internal static class KekTemplateEnforcementTestCases
         {
             foreach (ObjectHandle handle in core.FindAllObjects([attrLabel]))
                 core.DestroyObject(handle);
+        }
+    }
+
+    // === Reading the templates back ===========================================
+
+    // C_GetAttributeValue of an attribute array is three calls: the array's length, then each member's type and
+    // length (every member's pValue NULL), then the values (PKCS#11 v3.2 §4.1.3, §5.7.5). The members read back must
+    // be what was set: CKA_WRAP_TEMPLATE = {CKA_SENSITIVE = TRUE} and CKA_UNWRAP_TEMPLATE = {CKA_SENSITIVE = TRUE,
+    // CKA_EXTRACTABLE = FALSE}, from GenerateAesKeyEncryptionKey. pkcs11-check crashed FreeHSM with a second call whose
+    // member pValues were not NULL.
+    internal static void Assert_KekTemplates_ReadBackAsSet(IPkcs11Backend backend)
+    {
+        using var session = OpenSession(backend);
+        using var kek = session.GenerateAesKeyEncryptionKey();
+
+        AssertTemplate(session, kek, CKA.CKA_WRAP_TEMPLATE, new() { [CKA.CKA_SENSITIVE] = [1] });
+        AssertTemplate(session, kek, CKA.CKA_UNWRAP_TEMPLATE, new() { [CKA.CKA_SENSITIVE] = [1], [CKA.CKA_EXTRACTABLE] = [0] });
+
+        // Both in one read: two arrays laid out in the same second and third calls.
+        using var both = session.Core.GetAttributeValue(kek.PrivateHandle, [CKA.CKA_WRAP_TEMPLATE, CKA.CKA_UNWRAP_TEMPLATE]);
+        Assert.Single(both[0].GetValueAsAttributeArray());
+        Assert.Equal(2, both[1].GetValueAsAttributeArray().Length);
+    }
+
+    // CKA_DERIVE_TEMPLATE, read the same way. A token that does not take the attribute in C_GenerateKey
+    // (CKR_ATTRIBUTE_TYPE_INVALID: it is optional) skips.
+    internal static void Assert_DeriveTemplate_ReadsBackAsSet(IPkcs11Backend backend)
+    {
+        using var session = OpenSession(backend);
+        using var template = ObjectTemplate.ForSecretKey(CKK.CKK_AES).ValueLen(32).Derive()
+            .DeriveTemplate(t => t.Sensitive().NonExtractable())
+            .Build();
+        Pkcs11Key key;
+        try
+        {
+            key = session.GenerateKey(new Mechanism(CKM.CKM_AES_KEY_GEN), template);
+        }
+        catch (Pkcs11Exception ex) when (ex.ReturnValue is CKR.CKR_ATTRIBUTE_TYPE_INVALID or CKR.CKR_TEMPLATE_INCONSISTENT)
+        {
+            Assert.Skip($"The token does not take CKA_DERIVE_TEMPLATE on an AES key ({ex.ReturnValue}).");
+            return;
+        }
+
+        using (key)
+            AssertTemplate(session, key, CKA.CKA_DERIVE_TEMPLATE, new() { [CKA.CKA_SENSITIVE] = [1], [CKA.CKA_EXTRACTABLE] = [0] });
+    }
+
+    private static void AssertTemplate(Pkcs11Session session, Pkcs11Key key, CKA attribute, Dictionary<CKA, byte[]> expected)
+    {
+        using var read = session.Core.GetAttributeValue(key.PrivateHandle, [attribute]);
+        Assert.False(read[0].CannotBeRead, $"{attribute} reads as unavailable.");
+        ObjectAttribute[] members = read[0].GetValueAsAttributeArray();
+        Assert.Equal(Describe(expected.Select(e => (e.Key, e.Value))), Describe(members.Select(m => (m.Type, m.GetValueAsByteArray()))));
+    }
+
+    // "CKA_SENSITIVE=01, CKA_EXTRACTABLE=00", in type order, so a mismatch shows every member.
+    private static string Describe(IEnumerable<(CKA Type, byte[] Value)> members) =>
+        string.Join(", ", members.OrderBy(m => (ulong)m.Type).Select(m => $"{m.Type}={Convert.ToHexString(m.Value)}"));
+
+    /// <summary>
+    /// The second call of a KEK's <c>CKA_UNWRAP_TEMPLATE</c> read made directly, with the members' block zero-filled (every
+    /// type 0, <c>pValue</c> NULL, <c>ulValueLen</c> 0), as a caller that does not set the ignored types makes it.
+    /// </summary>
+    /// <returns>What the module answers.</returns>
+    internal static CKR ReadMembersOfAZeroFilledArray(IPkcs11Backend backend)
+    {
+        using var session = OpenSession(backend);
+        using var kek = session.GenerateAesKeyEncryptionKey();
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        var sessionId = (NativeCULong)session.Core.SessionId;
+        var objectId = (NativeCULong)kek.PrivateHandle.ObjectId;
+
+        CK_ATTRIBUTE[] template = [new CK_ATTRIBUTE { type = (NativeCULong)(ulong)CKA.CKA_UNWRAP_TEMPLATE }];
+        Assert.Equal(CKR.CKR_OK, lowLevel.C_GetAttributeValue(sessionId, objectId, template));
+        int length = checked((int)(ulong)template[0].valueLen);
+        IntPtr members = Marshal.AllocHGlobal(length);
+        try
+        {
+            Marshal.Copy(new byte[length], 0, members, length);
+            template[0].value = members;
+            return lowLevel.C_GetAttributeValue(sessionId, objectId, template);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(members);
         }
     }
 }

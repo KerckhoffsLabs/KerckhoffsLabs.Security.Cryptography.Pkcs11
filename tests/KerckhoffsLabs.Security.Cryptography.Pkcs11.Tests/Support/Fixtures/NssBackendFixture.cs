@@ -815,6 +815,21 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. No tripwire: outside AddressSanitizer the
     /// answer depends on the bytes past the value.</summary>
     public const bool NssChecksAKeyGenUlongLength = false;
+
+    // === Nested template read-back ===
+
+    /// <summary>
+    /// False while softoken keeps <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> and <c>CKA_DERIVE_TEMPLATE</c> as the
+    /// opaque bytes of the creating call's <c>CK_ATTRIBUTE</c> array (the attributes are in <c>sdb.c</c>'s list, with no
+    /// handling of their members): a read back gives the members' types and lengths, but writes no member value, and
+    /// hands back the creating call's <c>pValue</c> pointers, long freed. PKCS#11 v3.2 §5.7.5: each member's value is
+    /// copied into the caller's buffer. The read ignores those pointers (it restores its own), so the values read as
+    /// zeros.
+    /// </summary>
+    public const bool NssReadsBackANestedTemplate = false;
+
+    /// <summary>Gate for the nested template read-back cases: see <see cref="NssReadsBackANestedTemplate"/>.</summary>
+    public static bool NestedTemplateReadBackAvailable => NssAvailable && NssReadsBackANestedTemplate;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

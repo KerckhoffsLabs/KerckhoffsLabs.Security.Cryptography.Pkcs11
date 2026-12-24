@@ -447,4 +447,15 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"A 4-byte CKA_TOKEN no longer generates a key ({row}: {failure?.Message ?? "the case passes"}): set " +
             "NssBackendFixture.NssRefusesAnOverlongKeyGenBool to true and delete this test.");
     }
+
+    // === Nested template read-back ===
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void NestedTemplateReadBack_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => KekTemplateEnforcementTestCases.Assert_KekTemplates_ReadBackAsSet(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKA_SENSITIVE=00", StringComparison.Ordinal),
+            $"NSS now writes a nested template's member values on a read back ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssReadsBackANestedTemplate to true and delete this test.");
+    }
 }
