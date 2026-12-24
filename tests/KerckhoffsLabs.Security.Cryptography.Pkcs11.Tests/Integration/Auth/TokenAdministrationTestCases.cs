@@ -673,9 +673,11 @@ internal static class TokenAdministrationTestCases
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login.");
-        if (tries is null)
+        if (tries is not int limit)
+        {
             Assert.Skip("The token locks no PIN.");
-        int limit = tries.Value;
+            return; // Assert.Skip always throws; xunit.v3.assert lacks [DoesNotReturn].
+        }
         Pkcs11Slot slot = ProvisionScratch(backend, NewLabel("unlock"), ScratchUserPin);
         LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
         byte[] newPin = "kl-user-1357"u8.ToArray();
@@ -728,9 +730,11 @@ internal static class TokenAdministrationTestCases
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login.");
-        if (tries is null)
+        if (tries is not int limit)
+        {
             Assert.Skip("The token locks no PIN.");
-        int limit = tries.Value;
+            return; // Assert.Skip always throws; xunit.v3.assert lacks [DoesNotReturn].
+        }
         if (isolate is null)
             Assert.Skip("The fixture has no private instance of its module to restart.");
         Assert.True(limit >= 2, "A PIN locked by its first wrong try leaves nothing to count across a restart.");
