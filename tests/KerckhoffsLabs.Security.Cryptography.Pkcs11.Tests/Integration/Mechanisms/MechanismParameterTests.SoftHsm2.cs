@@ -51,11 +51,9 @@ public sealed class MechanismParameterTests_SoftHsm(SoftHsmBackendFixture backen
     [MemberData(nameof(MechanismParameterTestCases.HugeValueLenCalls), MemberType = typeof(MechanismParameterTestCases))]
     public void HugeValueLen_IsRefused(string row)
     {
-        if (row.StartsWith("C_DeriveKey(CKM_ECDH1_DERIVE)", StringComparison.Ordinal) || row.Contains("CONCATENATE", StringComparison.Ordinal))
-        {
-            if (!SoftHsmBackendFixture.SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid)
-                Assert.Skip("SoftHSM2 refuses a derived CKA_VALUE_LEN near CK_ULONG_MAX with CKR_FUNCTION_FAILED");
-        }
+        bool derived = row.StartsWith("C_DeriveKey(CKM_ECDH1_DERIVE)", StringComparison.Ordinal) || row.Contains("CONCATENATE", StringComparison.Ordinal);
+        if (derived && !SoftHsmBackendFixture.SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid)
+            Assert.Skip("SoftHSM2 refuses a derived CKA_VALUE_LEN near CK_ULONG_MAX with CKR_FUNCTION_FAILED");
         MechanismParameterTestCases.Assert_HugeValueLen_IsRefused(_backend, row);
     }
 
