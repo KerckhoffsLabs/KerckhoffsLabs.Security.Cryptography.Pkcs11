@@ -121,12 +121,21 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_SetPIN</c> takes a PIN shorter than the token's own <c>ulMinPinLen</c>: <c>C_GetTokenInfo</c>
     /// reports 8 (<c>src/token.rs</c>), but only the NSS database storage checks a PIN's length, so a 7-byte PIN is
     /// set. PKCS#11 v3.2 §5.5.9 and §5.1.6: a PIN of a length outside the range is <c>CKR_PIN_LEN_RANGE</c>. A slot's
-    /// first <c>C_InitToken</c> takes a 7-byte SO PIN the same way.
+    /// first <c>C_InitToken</c> takes a 7-byte SO PIN the same way, and the SO's <c>C_InitPIN</c> a 7-byte user PIN.
     /// </summary>
     public const bool KryopticEnforcesItsMinimumPinLength = false;
 
     /// <summary>Gate for the PIN length case: see <see cref="KryopticEnforcesItsMinimumPinLength"/>.</summary>
     public static bool PinLengthRangeAvailable => KryopticAvailable && KryopticEnforcesItsMinimumPinLength;
+
+    /// <summary>
+    /// False while <c>C_GetTokenInfo</c> still reports <c>CKF_USER_PIN_LOCKED</c> after the SO's <c>C_InitPIN</c> has
+    /// set a new user PIN: <c>Token::set_pin</c> (<c>src/token.rs</c>) stores the PIN and its fresh retry count but leaves
+    /// the flags as the last login computed them, so the flag clears only once the new PIN logs in, which it does. PKCS#11
+    /// v3.2 CK_TOKEN_INFO: <c>CKF_USER_PIN_LOCKED</c> is set while the user PIN is locked. KryopticQuirkTests.LockFlagAfterInitPin_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool KryopticClearsTheLockFlagOnInitPin = false;
 
     /// <summary>
     /// False while a <c>CKA_UNIQUE_ID</c> from the caller is refused with other codes than
@@ -443,6 +452,21 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// A private instance of the module with a one-slot token store of its own, for a case that restarts the module
+    /// (<see cref="IsolatedModule"/>); its slot 0 holds no token until the case initializes one.
+    /// </summary>
+    internal IsolatedModule CreateIsolatedModule() => new(LibraryPath, directory =>
+    {
+        string config = Path.Join(directory, "kryoptic.conf");
+        File.WriteAllText(config,
+            "[[slots]]\n" +
+            "slot = 0\n" +
+            "dbtype = \"sqlite\"\n" +
+            $"dbargs = \"{Path.Join(directory, "token.sql").Replace("\\", "\\\\")}\"\n");
+        return new Dictionary<string, string> { ["KRYOPTIC_CONF"] = config };
+    });
 
     public void Dispose()
     {

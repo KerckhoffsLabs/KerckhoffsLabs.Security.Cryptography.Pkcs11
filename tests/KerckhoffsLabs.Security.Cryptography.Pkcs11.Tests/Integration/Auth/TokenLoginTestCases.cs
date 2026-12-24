@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Runtime.InteropServices;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
@@ -413,6 +416,217 @@ internal static class TokenLoginTestCases
                     "CKA_ALWAYS_AUTHENTICATE, so only the library's side of the flow was checked.");
             }
             Assert.Equal(2, accepted);
+        }
+        finally
+        {
+            key.Destroy();
+        }
+    }
+
+    // === What a context login authorizes ====================================================================
+
+    // A key pair whose private half has CKA_ALWAYS_AUTHENTICATE = TRUE: P-256 for signing, or RSA-2048 for
+    // decryption. tokenMarksTheKey leaves the attribute out of the template, for a token that sets it itself (BouncyHsm's
+    // qualified area); a key the token did not mark then skips the case. alsoSigns gives a decryption key pair the
+    // signature usages too, for a token whose RSA keys always have both (a TPM key: tpm2-pkcs11 refuses
+    // CKA_VERIFY = FALSE with CKR_GENERAL_ERROR, "User specified and TPM specified attr mismatch").
+    private static Pkcs11Key NewAlwaysAuthenticateKey(Pkcs11Session session, bool decrypt, bool tokenKeys, bool tokenMarksTheKey,
+        bool alsoSigns = false)
+    {
+        string label = $"kl-login-aa-{Guid.NewGuid():N}";
+        byte[] id = TestKeys.IdFor(label);
+        PublicKeyTemplateBuilder publicBuilder = decrypt
+            ? ObjectTemplate.ForPublicKey(CKK.CKK_RSA).ModulusBits(2048).PublicExponent([0x01, 0x00, 0x01]).Encrypt().Verify(alsoSigns)
+            : ObjectTemplate.ForPublicKey(CKK.CKK_EC).EcParams(Pkcs11ECCurve.NamedCurves.NistP256.GetEcParams()).Verify();
+        using var publicTemplate = publicBuilder.Label(label).Id(id).OnToken(tokenKeys).Build();
+        PrivateKeyTemplateBuilder privateBuilder = decrypt
+            ? ObjectTemplate.ForPrivateKey(CKK.CKK_RSA).Decrypt().Sign(alsoSigns)
+            : ObjectTemplate.ForPrivateKey(CKK.CKK_EC).Sign();
+        if (!tokenMarksTheKey)
+            privateBuilder = privateBuilder.Attribute(CKA.CKA_ALWAYS_AUTHENTICATE, true);
+        using var privateTemplate = privateBuilder.Label(label).Id(id).OnToken(tokenKeys).Build();
+        var generate = new Mechanism(decrypt ? CKM.CKM_RSA_PKCS_KEY_PAIR_GEN : CKM.CKM_EC_KEY_PAIR_GEN);
+        Pkcs11Key key = session.GenerateKeyPair(generate, publicTemplate, privateTemplate);
+        if (!key.AlwaysAuthenticate)
+        {
+            key.Destroy();
+            key.Dispose();
+            Assert.Skip("The token did not set CKA_ALWAYS_AUTHENTICATE on the key.");
+        }
+        return key;
+    }
+
+    private static void AssertRv(CKR expected, CKR actual, string step) =>
+        Assert.True(actual == expected, $"{step} was expected to return {expected} but returned {actual}.");
+
+    private delegate CKR KeyedInit(NativeCULong session, in CK_MECHANISM mechanism, NativeCULong key);
+
+    private static CKR Init(KeyedInit init, NativeCULong session, Mechanism mechanism, ObjectHandle key)
+    {
+        using var scope = new MechanismParameterScope();
+        CK_MECHANISM marshalled = mechanism.Marshal(scope, out _);
+        return init(session, in marshalled, (NativeCULong)key.ObjectId);
+    }
+
+    // C_Login(CKU_CONTEXT_SPECIFIC) after the operation's init. A module that answers CKR_OPERATION_NOT_INITIALIZED does
+    // not enforce the attribute, and the case cannot say what a context login authorizes there.
+    private static void ContextLogin(LowLevelPkcs11Library lowLevel, NativeCULong session, ReadOnlySpan<byte> pin, string step)
+    {
+        CKR rv = lowLevel.C_Login(session, CKU.CKU_CONTEXT_SPECIFIC, pin);
+        if (rv == CKR.CKR_OPERATION_NOT_INITIALIZED)
+        {
+            Assert.Skip("The module answered the context login CKR_OPERATION_NOT_INITIALIZED: it does not enforce " +
+                "CKA_ALWAYS_AUTHENTICATE.");
+        }
+        AssertRv(CKR.CKR_OK, rv, step);
+    }
+
+    /// <summary>
+    /// What one <c>C_Login(CKU_CONTEXT_SPECIFIC)</c> authorizes, at the module (PKCS#11 v3.2 §4.9, private key objects:
+    /// the user "has to supply the PIN each time the key is used"; without it the operation fails with
+    /// <c>CKR_USER_NOT_LOGGED_IN</c>). Through the raw dispatch, with an ECDSA key: a length query and a
+    /// <c>CKR_BUFFER_TOO_SMALL</c> leave the login to the signature they precede (§5.2: neither ends the operation); the
+    /// signature uses it up, so the next <c>C_SignInit</c> and <c>C_Sign</c> with no context login of its own are
+    /// refused; and it belongs to its session: another session of the same login, signing at the same time, is refused.
+    /// A refused signature ends its operation, and a new context login signs again. The library's flow, which sends one
+    /// context login per operation, relies on all of it.
+    /// </summary>
+    /// <param name="backend">The backend whose token makes the key.</param>
+    /// <param name="tokenKeys">Make the key pair token objects, on a token that makes key pairs only on the token.</param>
+    /// <param name="tokenMarksTheKey">As for <see cref="Assert_AlwaysAuthenticateKey_SignsWithContextLogin"/>.</param>
+    /// <param name="contextPin">The PIN the token's context login takes; <see langword="null"/> for the user PIN.</param>
+    /// <param name="refusalEndsTheOperation">
+    /// <see langword="false"/> on a module that keeps the operation active after refusing <c>C_Sign</c> for want of a
+    /// context login (a gap the backend's quirk tests track): the next <c>C_SignInit</c> is then asserted
+    /// <c>CKR_OPERATION_ACTIVE</c>, and the context login is sent into the operation still active.
+    /// </param>
+    internal static void Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(IPkcs11Backend backend,
+        bool tokenKeys = false, bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null,
+        bool refusalEndsTheOperation = true)
+    {
+        RequireLoginAndEcdsa(backend);
+        ReadOnlySpan<byte> pin = (contextPin ?? backend.UserPin).Span;
+
+        using Pkcs11Login login = LogIn(backend);
+        using Pkcs11Session first = login.OpenSession();
+        using Pkcs11Session second = login.OpenSession();
+        using Pkcs11Key key = NewAlwaysAuthenticateKey(first, decrypt: false, tokenKeys, tokenMarksTheKey);
+        try
+        {
+            LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+            var a = (NativeCULong)first.Core.SessionId;
+            var b = (NativeCULong)second.Core.SessionId;
+            ObjectHandle handle = key.PrivateHandle;
+            var ecdsa = new Mechanism(CKM.CKM_ECDSA);
+
+            // A length query and a buffer one byte long, then the signature: one context login for the three.
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, a, ecdsa, handle), "C_SignInit");
+            ContextLogin(lowLevel, a, pin, "The context login");
+            AssertRv(CKR.CKR_OK, lowLevel.C_Sign(a, Digest, default, lengthOnly: true, out NativeCULong needed), "C_Sign (length query)");
+            Assert.True((ulong)needed >= 64, $"C_Sign reported {needed} bytes for a P-256 signature.");
+            AssertRv(CKR.CKR_BUFFER_TOO_SMALL, lowLevel.C_Sign(a, Digest, new byte[1], lengthOnly: false, out _), "C_Sign into 1 byte");
+            byte[] signature = new byte[(int)(ulong)needed];
+            AssertRv(CKR.CKR_OK, lowLevel.C_Sign(a, Digest, signature, lengthOnly: false, out NativeCULong written),
+                "C_Sign after a length query and CKR_BUFFER_TOO_SMALL, with no new context login");
+            Assert.True(key.Verify(ecdsa, Digest, signature.AsSpan(0, (int)(ulong)written)));
+
+            // Used up: a new operation with no context login of its own is refused.
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, a, ecdsa, handle), "C_SignInit after the signature");
+            AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Sign(a, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                "C_Sign with no context login since the last signature");
+
+            // A refused C_Sign ends the operation (§5.2), and a new context login signs again.
+            if (refusalEndsTheOperation)
+                AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, a, ecdsa, handle), "C_SignInit after the refusal");
+            else
+                AssertRv(CKR.CKR_OPERATION_ACTIVE, Init(lowLevel.C_SignInit, a, ecdsa, handle), "C_SignInit after the refusal");
+            ContextLogin(lowLevel, a, pin, "A new context login");
+            AssertRv(CKR.CKR_OK, lowLevel.C_Sign(a, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                "C_Sign after a new context login");
+
+            // Kept to its session: the first session's login does not let the second sign.
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, a, ecdsa, handle), "C_SignInit (first session)");
+            ContextLogin(lowLevel, a, pin, "The first session's context login");
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, b, ecdsa, handle), "C_SignInit (second session)");
+            AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Sign(b, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                "C_Sign in a session with no context login of its own");
+            AssertRv(CKR.CKR_OK, lowLevel.C_Sign(a, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                "C_Sign in the session that made the context login");
+        }
+        finally
+        {
+            key.Destroy();
+        }
+    }
+
+    /// <summary>
+    /// A decryption key with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c> (RSA-OAEP, SHA-256): through the library, each
+    /// decryption asks for the PIN once, including one into a destination too short for the plaintext, where the
+    /// library meets <c>CKR_BUFFER_TOO_SMALL</c> and finishes the operation in a buffer of its own with no new context
+    /// login; and every context login sent was accepted. Through the raw dispatch, as for signing: a length query and
+    /// <c>CKR_BUFFER_TOO_SMALL</c> keep the login for the decryption, which uses it up. <c>alsoSigns</c> gives the key
+    /// pair the signature usages too, on a token whose RSA keys always have both.
+    /// </summary>
+    internal static void Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(IPkcs11Backend backend, bool tokenKeys = false,
+        bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null, bool alsoSigns = false)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        backend.RequireMechanisms(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN, CKM.CKM_RSA_PKCS_OAEP);
+        ReadOnlyMemory<byte> pin = contextPin ?? backend.UserPin;
+
+        using Pkcs11Login login = LogIn(backend);
+        using Pkcs11Session session = login.OpenSession();
+        using Pkcs11Key key = NewAlwaysAuthenticateKey(session, decrypt: true, tokenKeys, tokenMarksTheKey, alsoSigns);
+        try
+        {
+            Mechanism oaep = Pkcs11MechanismMap.RsaOaep(HashAlgorithmName.SHA256);
+            byte[] plaintext = RandomNumberGenerator.GetBytes(32);
+            byte[] ciphertext = key.Encrypt(oaep, plaintext);
+
+            int asked = 0;
+            session.ContextAuthentication = ContextAuthentication.FromPinSource(_ =>
+            {
+                asked++;
+                return new SecurePin(pin.Span);
+            });
+
+            Assert.Equal(plaintext, key.Decrypt(oaep, ciphertext));
+            Assert.Equal(plaintext, key.Decrypt(oaep, ciphertext));
+            Assert.Equal(2, asked);
+
+            byte[] tooShort = new byte[plaintext.Length - 1];
+            Assert.False(key.TryDecrypt(oaep, ciphertext, tooShort, out _));
+            Assert.Equal(3, asked);
+            byte[] destination = new byte[plaintext.Length];
+            Assert.True(key.TryDecrypt(oaep, ciphertext, destination, out int written));
+            Assert.Equal(plaintext, destination.AsSpan(0, written).ToArray());
+            Assert.Equal(4, asked);
+
+            (int accepted, int notNeeded) = session.Core.ContextLogins;
+            if (notNeeded > 0)
+            {
+                Assert.Skip("The module answered the context login CKR_OPERATION_NOT_INITIALIZED: it does not enforce " +
+                    "CKA_ALWAYS_AUTHENTICATE, so only the library's side of the flow was checked.");
+            }
+            Assert.Equal(4, accepted);
+
+            LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+            var sid = (NativeCULong)session.Core.SessionId;
+            ObjectHandle handle = key.PrivateHandle;
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_DecryptInit, sid, oaep, handle), "C_DecryptInit");
+            ContextLogin(lowLevel, sid, pin.Span, "The context login");
+            AssertRv(CKR.CKR_OK, lowLevel.C_Decrypt(sid, ciphertext, default, lengthOnly: true, out NativeCULong needed), "C_Decrypt (length query)");
+            Assert.True((ulong)needed >= (ulong)plaintext.Length, $"C_Decrypt reported {needed} bytes for a {plaintext.Length}-byte plaintext.");
+            AssertRv(CKR.CKR_BUFFER_TOO_SMALL, lowLevel.C_Decrypt(sid, ciphertext, new byte[1], lengthOnly: false, out _), "C_Decrypt into 1 byte");
+            byte[] output = new byte[(int)(ulong)needed];
+            AssertRv(CKR.CKR_OK, lowLevel.C_Decrypt(sid, ciphertext, output, lengthOnly: false, out NativeCULong length),
+                "C_Decrypt after a length query and CKR_BUFFER_TOO_SMALL, with no new context login");
+            Assert.Equal(plaintext, output.AsSpan(0, (int)(ulong)length).ToArray());
+
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_DecryptInit, sid, oaep, handle), "C_DecryptInit after the decryption");
+            AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Decrypt(sid, ciphertext, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                "C_Decrypt with no context login since the last decryption");
         }
         finally
         {

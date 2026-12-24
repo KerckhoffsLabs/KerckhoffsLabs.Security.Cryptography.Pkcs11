@@ -32,4 +32,17 @@ public sealed class TokenAdministrationTests_BouncyHsm(BouncyHsmBackendFixture b
     // BouncyHsm locks no PIN, however many wrong ones it is given.
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.PinCountLowAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm raises no CKF_*_PIN_COUNT_LOW after a wrong PIN")]
     public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: null);
+
+    // The token locks no PIN, so the lockout cases skip.
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
+        TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: null);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void WrongPins_SurviveAModuleRestart() =>
+        TokenAdministrationTestCases.Assert_WrongPins_SurviveAModuleRestart(_backend, tries: null, isolate: null);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.InitPinLengthCheckAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm's C_InitPIN takes a PIN of any length")]
+    public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
+        TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
 }

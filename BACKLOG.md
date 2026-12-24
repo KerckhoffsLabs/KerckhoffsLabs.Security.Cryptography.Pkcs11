@@ -4,8 +4,8 @@ _Generated 2026-07-09 and extended 2026-08-11 by two multi-specialist reviews (c
 
 ## Summary
 
-- Open items: 90, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
-- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 40 (8 partly resolved; includes the Info entry BL-158)
+- Open items: 95, 25 of them partly resolved. Item IDs keep their numbering, so gaps are resolved items.
+- Critical: 0 | High: 5 (1 partly resolved) | Medium: 45 (16 partly resolved) | Low: 45 (8 partly resolved; includes the Info entry BL-158)
 - Headline risks:
   - **The advertised streaming surface does not exist.** No multi-part or streaming operation is reachable from the public API, and multi-part *sign* is not implemented at any layer: `C_SignUpdate`/`C_SignFinal`/`C_SignRecover` have zero callers outside `Native/` while their encrypt/digest/verify counterparts all have wrappers. A consumer cannot sign or encrypt a payload larger than memory (BL-087, BL-099).
   - **The public surface is narrower than the module's.** There is no capability probe for the v3.0 message API or the v3.2 functions (BL-077), and most of the v3.0 and v3.2 functions bound at the interop layer have no public caller (BL-019, BL-099).
@@ -786,6 +786,56 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Proposed action:** Report upstream. After a bump with a fix, `PqcImportTests_*.PqcKey_MalformedValue_IsRefused` and the `PqcKeyOfTheWrongLength_QuirkStillPresent` tripwires fail; set the flag to true.
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (PQC import)
+
+### [BL-210] Lift the BouncyHsm refused-signature gate once C_Sign ends the operation it refuses
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/BouncyHsmBackendFixture.cs` (`BouncyHsmEndsASignatureRefusedForWantOfAContextLogin`); `vendor/bouncyhsm/src/Src/BouncyHsm.Core/Services/P11Handlers/SignHandler.cs`, `States/SignState.cs`
+- **Problem:** For a key with `CKA_ALWAYS_AUTHENTICATE` and no context login, `C_Sign` answers `CKR_USER_NOT_LOGGED_IN` from `SignState.GetSignature`, which throws before `SignHandler` clears the session's state, so the operation stays active: the next `C_SignInit` is `CKR_OPERATION_ACTIVE`, and a context login sent then signs. PKCS#11 v3.2 §5.2: `C_Sign` always ends the operation unless it returns `CKR_BUFFER_TOO_SMALL` or is a length query. The library cancels an operation that fails, so its callers do not see it.
+- **Proposed action:** Report it to harrison314/BouncyHsm (clear the state on every failure of `C_Sign`, as on success). After a `vendor/bouncyhsm` bump with the fix, `BouncyHsmQuirkTests.SignatureRefusedForWantOfAContextLogin_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (CKA_ALWAYS_AUTHENTICATE)
+
+### [BL-211] Lift the BouncyHsm C_InitPIN length gate once it checks the PIN against ulMinPinLen and ulMaxPinLen
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/BouncyHsmBackendFixture.cs` (`BouncyHsmChecksTheInitPinLength`, `InitPinLengthCheckAvailable`); `vendor/bouncyhsm/src/Src/BouncyHsm.Core/Services/P11Handlers/InitPINHandler.cs`
+- **Problem:** `C_InitPIN` stores the user PIN unchecked, though `C_GetTokenInfo` advertises `ulMinPinLen` 4 and `ulMaxPinLen` 512: a 3-byte PIN is set. PKCS#11 v3.2 §5.1.6: a PIN outside the range is `CKR_PIN_LEN_RANGE` for a function that sets one.
+- **Proposed action:** Report it upstream. After a bump with the fix, `BouncyHsmQuirkTests.InitPinLength_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (C_InitPIN length range)
+
+### [BL-212] Lift the Kryoptic stale CKF_USER_PIN_LOCKED gate once C_InitPIN clears the flag
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticClearsTheLockFlagOnInitPin`); `vendor/kryoptic/src/token.rs` (`Token::set_pin`)
+- **Problem:** After the SO's `C_InitPIN` sets a new user PIN on a locked token, `C_GetTokenInfo` still reports `CKF_USER_PIN_LOCKED`: `set_pin` stores the PIN and its fresh retry count but leaves the flags the last login computed. The new PIN logs in, which clears the flag. An application that reads the flags before logging in thinks the token is still locked.
+- **Proposed action:** Report it to latchset/kryoptic (recompute the flags in `set_pin`). After a bump with the fix, `KryopticQuirkTests.LockFlagAfterInitPin_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (PIN lockout)
+
+### [BL-213] Lift the FreeHSM session-limit gate once the module enforces the limit it advertises
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/FreeHsmBackendFixture.cs` (`FreeHsmEnforcesItsAdvertisedSessionLimit`, `SessionLimitAvailable`); `vendor/freehsm/src/fhsm_session.c` (`fhsm_session_open`), `src/fhsm_pkcs11.c` (`C_GetTokenInfo`)
+- **Problem:** The session table holds 127 sessions across all slots (handle 0 unused) though `ulMaxSessionCount` and `ulMaxRwSessionCount` are 128; the next `C_OpenSession` answers `CKR_HOST_MEMORY`, not `CKR_SESSION_COUNT` (PKCS#11 v3.2 §5.6.1); and `ulSessionCount` and `ulRwSessionCount` are hard-coded 0. The library's `CKR_SESSION_COUNT` explanations never fire on FreeHSM, and a caller cannot see how many sessions are left.
+- **Proposed action:** Report it upstream. After a bump with the fix, `FreeHsmQuirkTests.SessionLimit_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (session limits)
+
+### [BL-214] Lift the FreeHSM C_CloseAllSessions gate once it closes the sessions of the slot it is given
+- **Area:** QA
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/FreeHsmBackendFixture.cs` (`FreeHsmClosesTheSessionsOfTheSlotGiven`, `CloseAllSessionsAvailable`); `vendor/freehsm/src/fhsm_pkcs11.c` (`C_CloseAllSessions`)
+- **Problem:** `C_CloseAllSessions` answers `CKR_SLOT_ID_INVALID` for every slot but 0, though `C_OpenSession` opens sessions on slots 1 to 3, and on slot 0 it closes the sessions of every slot. PKCS#11 v3.2 §5.6.3: it closes the application's sessions with the token in the slot given. An application with tokens in two slots that closes one loses both.
+- **Proposed action:** Report it upstream. After a bump with the fix, `FreeHsmQuirkTests.CloseAllSessions_QuirkStillPresent` fails. Then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (C_CloseAllSessions)
 
 ### [BL-061] Vendor parameter writer covers input-only, flat structs — not read-back or nested layouts
 - **Area:** .NET API Design

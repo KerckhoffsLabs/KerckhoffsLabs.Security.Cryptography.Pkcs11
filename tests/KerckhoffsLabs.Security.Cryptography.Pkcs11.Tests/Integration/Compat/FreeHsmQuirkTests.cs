@@ -1,0 +1,38 @@
+using KerckhoffsLabs.Runtime.InteropServices;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using Xunit.Sdk;
+
+namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
+
+/// <summary>
+/// One test per FreeHSM gap a gate on <see cref="FreeHsmBackendFixture"/> works around: each reproduces it directly and
+/// asserts that it is still there. When a FreeHSM bump brings the fix, the matching test fails, telling us to remove the
+/// gate so the shared test cases run again.
+/// </summary>
+[Collection("FreeHsm")]
+public sealed class FreeHsmQuirkTests(FreeHsmBackendFixture backend)
+{
+    private readonly FreeHsmBackendFixture _backend = backend;
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void SessionLimit_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SessionConformanceTestCases.Assert_AdvertisedSessionLimits_AreEnforced(_backend));
+        Assert.True(failure is XunitException and not SkipException
+                && failure.Message.Contains(nameof(CKR.CKR_HOST_MEMORY), StringComparison.Ordinal),
+            $"C_OpenSession past the session table no longer answers CKR_HOST_MEMORY ({failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmEnforcesItsAdvertisedSessionLimit to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void CloseAllSessions_QuirkStillPresent()
+    {
+        NativeCULong scratch = _backend.ScratchSlotId ?? throw SkipException.ForSkip("The fixture has no scratch slot.");
+        CKR rv = _backend.Library.LowLevelLibrary!.C_CloseAllSessions(scratch);
+        Assert.True(rv == CKR.CKR_SLOT_ID_INVALID,
+            $"C_CloseAllSessions of slot {(ulong)scratch} now answers {rv}: check that it closes that slot's sessions alone, set " +
+            "FreeHsmBackendFixture.FreeHsmClosesTheSessionsOfTheSlotGiven to true and delete this test.");
+    }
+}

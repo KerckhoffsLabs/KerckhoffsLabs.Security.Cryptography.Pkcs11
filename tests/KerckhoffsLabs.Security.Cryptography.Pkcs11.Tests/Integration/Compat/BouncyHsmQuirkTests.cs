@@ -579,6 +579,33 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
     }
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void SignatureRefusedForWantOfAContextLogin_QuirkStillPresent()
+    {
+        var fixture = (BouncyHsmBackendFixture)_backend;
+        BouncyHsmQualifiedAreaToken token = fixture.QualifiedAreaToken
+            ?? throw SkipException.ForSkip(fixture.QualifiedAreaUnavailableReason ?? "BouncyHsm's qualified-area token is not set up.");
+        Exception? ex = Record.Exception(() => TokenLoginTestCases.Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(
+            token, tokenMarksTheKey: true, contextPin: token.SignaturePin, refusalEndsTheOperation: true));
+        if (ex is SkipException skip)
+            Assert.Skip(skip.Message);
+
+        Assert.True(ex is XunitException && ex.Message.Contains("C_SignInit after the refusal", StringComparison.Ordinal)
+                && ex.Message.Contains(nameof(CKR.CKR_OPERATION_ACTIVE), StringComparison.Ordinal),
+            "C_Sign refused for want of a context login now ends the operation " +
+            $"(got {ex?.Message ?? "no failure"}): make BouncyHsmBackendFixture.BouncyHsmEndsASignatureRefusedForWantOfAContextLogin " +
+            "true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void InitPinLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"C_InitPIN now refuses a PIN shorter than ulMinPinLen ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheInitPinLength to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void SecondKeysAllowedMechanisms_QuirkStillPresent()
     {
         Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced(_backend, "excludes it"));

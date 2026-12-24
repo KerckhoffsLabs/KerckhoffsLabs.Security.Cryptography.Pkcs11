@@ -33,4 +33,21 @@ public sealed class TokenAdministrationTests_Kryoptic(KryopticBackendFixture bac
     // Kryoptic locks a PIN after ten wrong ones (MAX_LOGIN_ATTEMPTS).
     [Fact(SkipUnless = nameof(KryopticBackendFixture.PinCountFlagsAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic sets CKF_*_PIN_COUNT_LOW only with two or three tries left")]
     public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: 10);
+
+    // See KryopticBackendFixture.KryopticClearsTheLockFlagOnInitPin.
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
+        TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: 10,
+            initPinClearsTheLockFlag: KryopticBackendFixture.KryopticClearsTheLockFlagOnInitPin);
+
+    // On a private instance of the module with a token store of its own: see KryopticBackendFixture.CreateIsolatedModule,
+    // and KryopticClearsTheLockFlagOnInitPin.
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void WrongPins_SurviveAModuleRestart() =>
+        TokenAdministrationTestCases.Assert_WrongPins_SurviveAModuleRestart(_backend, tries: 10, isolate: _backend.CreateIsolatedModule,
+            initPinClearsTheLockFlag: KryopticBackendFixture.KryopticClearsTheLockFlagOnInitPin);
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.PinLengthRangeAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic sets a PIN shorter than its own minimum")]
+    public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
+        TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
 }

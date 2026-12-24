@@ -56,6 +56,31 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// the module offers no such slot.</summary>
     public NativeCULong? FreshSlotId { get; }
 
+    /// <summary>
+    /// False while the session table departs from the limit <c>C_GetTokenInfo</c> advertises: it holds 127 sessions
+    /// across all slots (<c>fhsm_session_open</c> in <c>src/fhsm_session.c</c> leaves handle 0 unused) though
+    /// <c>ulMaxSessionCount</c> and <c>ulMaxRwSessionCount</c> are 128; the next <c>C_OpenSession</c> answers
+    /// <c>CKR_HOST_MEMORY</c>; and <c>ulSessionCount</c> and <c>ulRwSessionCount</c> are 0 whatever is open. PKCS#11 v3.2
+    /// §5.6.1: an open beyond the token's limit is <c>CKR_SESSION_COUNT</c>; CK_TOKEN_INFO counts the sessions the
+    /// application has open. FreeHsmQuirkTests.SessionLimit_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmEnforcesItsAdvertisedSessionLimit = false;
+
+    /// <summary>Gate for the session limit case: see <see cref="FreeHsmEnforcesItsAdvertisedSessionLimit"/>.</summary>
+    public static bool SessionLimitAvailable => FreeHsmAvailable && FreeHsmEnforcesItsAdvertisedSessionLimit;
+
+    /// <summary>
+    /// False while <c>C_CloseAllSessions</c> takes slot 0 alone and ignores the slot it is given: any other slot is
+    /// <c>CKR_SLOT_ID_INVALID</c>, though <c>C_OpenSession</c> opens sessions there, and slot 0 closes the sessions of
+    /// every slot (<c>C_CloseAllSessions</c> in <c>src/fhsm_pkcs11.c</c>). PKCS#11 v3.2 §5.6.3: it closes all the
+    /// application's sessions with the token in the slot given. FreeHsmQuirkTests.CloseAllSessions_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmClosesTheSessionsOfTheSlotGiven = false;
+
+    /// <summary>Gate for the C_CloseAllSessions case: see <see cref="FreeHsmClosesTheSessionsOfTheSlotGiven"/>.</summary>
+    public static bool CloseAllSessionsAvailable => FreeHsmAvailable && FreeHsmClosesTheSessionsOfTheSlotGiven;
+
     private readonly string _stateDir = string.Empty;
 
     // libfreehsm.so held loaded for the life of the test process, never freed. Unloading it runs its destructor,
@@ -175,6 +200,14 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
             // Best effort: a leftover directory under the temp path holds only throwaway test state.
         }
     }
+
+    /// <summary>
+    /// A private instance of the module with a token directory of its own, for a case that restarts the module
+    /// (<see cref="IsolatedModule"/>); its slots hold no token until the case initializes one. It shares the fixture's
+    /// configuration file (FHSM_CONF).
+    /// </summary>
+    internal IsolatedModule CreateIsolatedModule() => new(LibraryPath, directory =>
+        new Dictionary<string, string> { ["FHSM_TOKENS_DIR"] = directory });
 
     private static void SetEnv(string name, string value)
     {

@@ -107,4 +107,13 @@ public sealed class SessionConformanceTests_FreeHsm(FreeHsmBackendFixture backen
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void PublicTokenObjects_WithoutALogin_AreMadeAndKept() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.SessionLimitAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "FreeHSM holds 127 sessions, advertises 128, and refuses the next with CKR_HOST_MEMORY")]
+    public void AdvertisedSessionLimits_AreEnforced() => SessionConformanceTestCases.Assert_AdvertisedSessionLimits_AreEnforced(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.CloseAllSessionsAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "FreeHSM's C_CloseAllSessions refuses every slot but 0, and closes every slot's sessions on slot 0")]
+    public void CloseAllSessions_InvalidatesEveryHandleAndLogsOut() => SessionConformanceTestCases.Assert_CloseAllSessions_InvalidatesEveryHandleAndLogsOut(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void SessionValidationFlags_AreAnswered() => SessionConformanceTestCases.Assert_SessionValidationFlags_AreAnswered(_backend);
 }

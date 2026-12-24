@@ -33,4 +33,17 @@ public sealed class TokenAdministrationTests_SoftHsm(SoftHsmBackendFixture backe
     // SoftHSM2 raises CKF_*_PIN_COUNT_LOW on a wrong PIN and clears it on the right one, and locks no PIN.
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void WrongPins_RaiseTheRetryFlags_UntilTheLock() => TokenAdministrationTestCases.Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock(_backend, tries: null);
+
+    // The token locks no PIN, so the lockout cases skip.
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
+        TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: null);
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void WrongPins_SurviveAModuleRestart() =>
+        TokenAdministrationTestCases.Assert_WrongPins_SurviveAModuleRestart(_backend, tries: null, isolate: null);
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
+        TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
 }

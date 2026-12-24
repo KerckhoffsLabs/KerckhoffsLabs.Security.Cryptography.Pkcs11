@@ -283,6 +283,27 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     public const bool BouncyHsmTakesAlwaysAuthenticateInATemplate = false;
 
     /// <summary>
+    /// False while <c>C_Sign</c> refused with <c>CKR_USER_NOT_LOGGED_IN</c>, for a key with <c>CKA_ALWAYS_AUTHENTICATE</c>
+    /// and no context login, leaves the signing operation active: <c>SignState.GetSignature</c> throws before
+    /// <c>SignHandler</c> clears the session's state, so the next <c>C_SignInit</c> answers <c>CKR_OPERATION_ACTIVE</c>, and
+    /// a context login sent then signs. PKCS#11 v3.2 §5.2: a call to <c>C_Sign</c> always ends the operation unless it
+    /// returns <c>CKR_BUFFER_TOO_SMALL</c> or is a length query. BouncyHsmQuirkTests.SignatureRefusedForWantOfAContextLogin_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmEndsASignatureRefusedForWantOfAContextLogin = false;
+
+    /// <summary>
+    /// False while <c>C_InitPIN</c> sets a user PIN of any length: <c>InitPINHandler</c> stores it unchecked, though
+    /// <c>C_GetTokenInfo</c> advertises <c>ulMinPinLen</c> 4 and <c>ulMaxPinLen</c> 512, so a 3-byte PIN is set. PKCS#11
+    /// v3.2 §5.1.6: a PIN outside the range is <c>CKR_PIN_LEN_RANGE</c> for a function that sets one.
+    /// BouncyHsmQuirkTests.InitPinLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksTheInitPinLength = false;
+
+    /// <summary>Gate for the C_InitPIN length case: see <see cref="BouncyHsmChecksTheInitPinLength"/>.</summary>
+    public static bool InitPinLengthCheckAvailable => BouncyHsmAvailable && BouncyHsmChecksTheInitPinLength;
+
+    /// <summary>
     /// False while <c>C_CopyObject</c> changes <c>CKA_ALLOWED_MECHANISMS</c>, wider or narrower, with <c>CKR_OK</c>.
     /// PKCS#11 v3.2 §4.1.3: <c>CKA_ALLOWED_MECHANISMS</c> has no footnote 8, so a copy cannot change it. Not yet reported upstream.
     /// BouncyHsmQuirkTests.AllowedMechanismsCopy_QuirkStillPresent fails once it is fixed.

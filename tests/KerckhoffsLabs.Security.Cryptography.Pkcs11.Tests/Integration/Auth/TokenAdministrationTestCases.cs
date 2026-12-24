@@ -604,4 +604,266 @@ internal static class TokenAdministrationTestCases
             InitScratchPastABackoff(slot, NewLabel("pin-flags-2"));
         }
     }
+
+    // === A locked user PIN ===========================================================================================
+
+    // A PIN of length bytes in the scratch PINs' alphabet: letters, digits and a hyphen, at least three distinct bytes
+    // from four on (Craton HSM's rules).
+    private static byte[] PinOfLength(int length)
+    {
+        ReadOnlySpan<byte> characters = "kl-user-2468"u8;
+        byte[] pin = new byte[length];
+        for (int i = 0; i < pin.Length; i++)
+            pin[i] = characters[i % characters.Length];
+        return pin;
+    }
+
+    // A wrong user PIN through the raw C_Login, sent again while a rate-limiting module (Craton HSM) answers
+    // CKR_PIN_LOCKED for its backoff without having locked the PIN. Returns the module's answer to the attempt it counted.
+    private static CKR SendWrongUserPin(LowLevelPkcs11Library lowLevel, Pkcs11Slot slot, NativeCULong session)
+    {
+        DateTime giveUp = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+        while (true)
+        {
+            CKR rv = lowLevel.C_Login(session, CKU.CKU_USER, "kl-not-the-user-9753"u8);
+            if (rv != CKR.CKR_PIN_LOCKED || slot.GetTokenInfo().TokenFlags.UserPinLocked || DateTime.UtcNow > giveUp)
+                return rv;
+            Thread.Sleep(250);
+        }
+    }
+
+    // Wrong user PINs until the token reports CKF_USER_PIN_LOCKED, which tries of them must bring and fewer must not.
+    private static void LockTheUserPin(LowLevelPkcs11Library lowLevel, Pkcs11Slot slot, NativeCULong session, int tries, int alreadySpent = 0)
+    {
+        var answers = new List<CKR>();
+        for (int attempt = alreadySpent + 1; attempt <= tries; attempt++)
+        {
+            Assert.False(slot.GetTokenInfo().TokenFlags.UserPinLocked, $"{attempt - 1} of {tries} wrong user PINs locked the user PIN.");
+            CKR rv = SendWrongUserPin(lowLevel, slot, session);
+            answers.Add(rv);
+            Assert.True(rv is CKR.CKR_PIN_INCORRECT or CKR.CKR_PIN_LOCKED, $"Wrong user PIN {attempt} of {tries} returned {rv}.");
+        }
+        Assert.True(slot.GetTokenInfo().TokenFlags.UserPinLocked,
+            $"CKF_USER_PIN_LOCKED is not set after {tries} wrong user PINs (answers {string.Join(", ", answers)}).");
+    }
+
+    // After the SO's C_InitPIN of a locked user PIN: CKF_USER_PIN_LOCKED is clear, and the new PIN logs in (logIn). On a
+    // module that clears the flag late, it is asserted clear after the login.
+    private static void AssertUnlocked(Pkcs11Slot slot, bool initPinClearsTheLockFlag, Action logIn)
+    {
+        if (initPinClearsTheLockFlag)
+            Assert.False(slot.GetTokenInfo().TokenFlags.UserPinLocked, "CKF_USER_PIN_LOCKED is still set after the SO's C_InitPIN.");
+        logIn();
+        Assert.False(slot.GetTokenInfo().TokenFlags.UserPinLocked, "CKF_USER_PIN_LOCKED is still set after the new user PIN logged in.");
+    }
+
+    /// <summary>
+    /// The SO recovers a locked user PIN: once <paramref name="tries"/> wrong user PINs have locked it, the right PIN is
+    /// <c>CKR_PIN_LOCKED</c>; the SO's <c>C_InitPIN</c> sets a new one (PKCS#11 v3.2 §5.5.8), which clears
+    /// <c>CKF_USER_PIN_LOCKED</c> and logs in. On the scratch token, initialized again at the end.
+    /// </summary>
+    /// <param name="backend">The backend.</param>
+    /// <param name="tries">The wrong user PINs in a row that lock the user PIN, or null for a token that locks none.</param>
+    /// <param name="initPinClearsTheLockFlag">
+    /// <see langword="false"/> on a module whose <c>C_GetTokenInfo</c> still reports <c>CKF_USER_PIN_LOCKED</c> after the
+    /// SO's <c>C_InitPIN</c> (a gap the backend's quirk tests track): the flag is then asserted cleared only once the new
+    /// PIN has logged in.
+    /// </param>
+    internal static void Assert_LockedUserPin_IsUnlockedByTheSosInitPin(IPkcs11Backend backend, int? tries, bool initPinClearsTheLockFlag = true)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        if (tries is not int limit)
+        {
+            Assert.Skip("The token locks no PIN.");
+            return; // Assert.Skip always throws; xunit.v3.assert lacks [DoesNotReturn].
+        }
+        Pkcs11Slot slot = ProvisionScratch(backend, NewLabel("unlock"), ScratchUserPin);
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        byte[] newPin = "kl-user-1357"u8.ToArray();
+        try
+        {
+            NativeCULong session = OpenRawSession(lowLevel, backend.ScratchSlotId!.Value);
+            try
+            {
+                LockTheUserPin(lowLevel, slot, session, limit);
+                Assert.Equal(CKR.CKR_PIN_LOCKED, lowLevel.C_Login(session, CKU.CKU_USER, ScratchUserPin));
+            }
+            finally { lowLevel.C_CloseSession(session); }
+
+            using (var soPin = new SecurePin(ScratchSoPin))
+            using (Pkcs11Login so = slot.Login(TokenUser.SecurityOfficer, soPin))
+            using (var pin = new SecurePin(newPin))
+                so.InitUserPinWithPin(pin);
+
+            AssertUnlocked(slot, initPinClearsTheLockFlag, () =>
+            {
+                using Pkcs11Login login = LogInPastABackoff(slot, newPin);
+                using Pkcs11Session user = login.OpenSession();
+                Assert.Equal(CKS.CKS_RW_USER_FUNCTIONS, user.GetSessionInfo().State);
+            });
+        }
+        finally
+        {
+            slot.ForgetRefusedPins();
+            InitScratchPastABackoff(slot, NewLabel("unlock-2"));
+        }
+    }
+
+    /// <summary>
+    /// The user PIN's retry count lives with the token, not with the module's process state: on a private instance of
+    /// the module (<see cref="IsolatedModule"/>) with a token store of its own, one short of <paramref name="tries"/>
+    /// wrong user PINs, then <c>C_Finalize</c> and <c>C_Initialize</c>, leave one more try, which locks the PIN; the lock
+    /// survives the next restart too, with the right PIN still <c>CKR_PIN_LOCKED</c>, until the SO's <c>C_InitPIN</c>
+    /// sets a new one. A count a restart reset would make brute force a matter of restarting the process.
+    /// </summary>
+    /// <param name="backend">The backend.</param>
+    /// <param name="tries">The wrong user PINs in a row that lock the user PIN, or null for a token that locks none.</param>
+    /// <param name="isolate">Makes the private instance, or null for a fixture that has none.</param>
+    /// <param name="initPinClearsTheLockFlag">As for <see cref="Assert_LockedUserPin_IsUnlockedByTheSosInitPin"/>.</param>
+    /// <param name="reportsCountFlags">
+    /// <see langword="false"/> on a module that reports no <c>CKF_USER_PIN_FINAL_TRY</c> (a gap the backend's quirk tests
+    /// track): the flag is then not asserted, and the lock alone shows the count was kept.
+    /// </param>
+    internal static void Assert_WrongPins_SurviveAModuleRestart(IPkcs11Backend backend, int? tries, Func<IsolatedModule>? isolate,
+        bool initPinClearsTheLockFlag = true, bool reportsCountFlags = true)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        if (tries is not int limit)
+        {
+            Assert.Skip("The token locks no PIN.");
+            return; // Assert.Skip always throws; xunit.v3.assert lacks [DoesNotReturn].
+        }
+        if (isolate is null)
+            Assert.Skip("The fixture has no private instance of its module to restart.");
+        Assert.True(limit >= 2, "A PIN locked by its first wrong try leaves nothing to count across a restart.");
+        byte[] newPin = "kl-user-1357"u8.ToArray();
+
+        using IsolatedModule module = isolate();
+
+        // First run: a fresh token, and all but one of its tries spent.
+        using (Pkcs11Library library = module.Start())
+        {
+            Pkcs11Slot slot = library.GetSlotList(tokenPresent: false)[0];
+            using (var soPin = new SecurePin(ScratchSoPin))
+                slot.InitTokenWithPin(soPin, NewLabel("restart"));
+            using (var soPin = new SecurePin(ScratchSoPin))
+            using (Pkcs11Login so = slot.Login(TokenUser.SecurityOfficer, soPin))
+            using (var pin = new SecurePin(ScratchUserPin))
+                so.InitUserPinWithPin(pin);
+
+            LowLevelPkcs11Library lowLevel = library.LowLevelLibrary!;
+            NativeCULong session = OpenRawSession(lowLevel, (NativeCULong)slot.SlotId.Value);
+            try
+            {
+                for (int attempt = 1; attempt < limit; attempt++)
+                {
+                    CKR rv = SendWrongUserPin(lowLevel, slot, session);
+                    Assert.True(rv == CKR.CKR_PIN_INCORRECT, $"Wrong user PIN {attempt} of {limit} returned {rv}.");
+                }
+            }
+            finally { lowLevel.C_CloseSession(session); }
+            TokenFlags flags = slot.GetTokenInfo().TokenFlags;
+            Assert.False(flags.UserPinLocked, $"{limit - 1} of {limit} wrong user PINs locked the user PIN.");
+            if (reportsCountFlags)
+                Assert.True(flags.UserPinFinalTry, $"CKF_USER_PIN_FINAL_TRY is not set after {limit - 1} of {limit} wrong user PINs.");
+        }
+
+        // Second run: the count kept, so one more wrong PIN locks it.
+        using (Pkcs11Library library = module.Start())
+        {
+            Pkcs11Slot slot = library.GetSlotList(tokenPresent: false)[0];
+            TokenFlags flags = slot.GetTokenInfo().TokenFlags;
+            Assert.True(flags.TokenInitialized && flags.UserPinInitialized, "The token did not survive the restart.");
+            Assert.False(flags.UserPinLocked, "The restart locked the user PIN.");
+            if (reportsCountFlags)
+                Assert.True(flags.UserPinFinalTry, "CKF_USER_PIN_FINAL_TRY did not survive the restart.");
+
+            LowLevelPkcs11Library lowLevel = library.LowLevelLibrary!;
+            NativeCULong session = OpenRawSession(lowLevel, (NativeCULong)slot.SlotId.Value);
+            try
+            {
+                LockTheUserPin(lowLevel, slot, session, limit, alreadySpent: limit - 1);
+                Assert.Equal(CKR.CKR_PIN_LOCKED, lowLevel.C_Login(session, CKU.CKU_USER, ScratchUserPin));
+            }
+            finally { lowLevel.C_CloseSession(session); }
+        }
+
+        // Third run: still locked, until the SO sets a new user PIN.
+        using (Pkcs11Library library = module.Start())
+        {
+            Pkcs11Slot slot = library.GetSlotList(tokenPresent: false)[0];
+            Assert.True(slot.GetTokenInfo().TokenFlags.UserPinLocked, "CKF_USER_PIN_LOCKED did not survive the restart.");
+            LowLevelPkcs11Library lowLevel = library.LowLevelLibrary!;
+            NativeCULong session = OpenRawSession(lowLevel, (NativeCULong)slot.SlotId.Value);
+            try { Assert.Equal(CKR.CKR_PIN_LOCKED, lowLevel.C_Login(session, CKU.CKU_USER, ScratchUserPin)); }
+            finally { lowLevel.C_CloseSession(session); }
+
+            using (var soPin = new SecurePin(ScratchSoPin))
+            using (Pkcs11Login so = slot.Login(TokenUser.SecurityOfficer, soPin))
+            using (var pin = new SecurePin(newPin))
+                so.InitUserPinWithPin(pin);
+            AssertUnlocked(slot, initPinClearsTheLockFlag, () =>
+            {
+                using Pkcs11Login login = LogInPastABackoff(slot, newPin);
+                Assert.True(login.IsActive);
+            });
+        }
+    }
+
+    // === C_InitPIN and the PIN length range ==========================================================================
+
+    /// <summary>
+    /// <c>C_InitPIN</c> refuses a user PIN outside the <c>ulMinPinLen</c>..<c>ulMaxPinLen</c> its token advertises with
+    /// <c>CKR_PIN_LEN_RANGE</c> (PKCS#11 v3.2 §5.1.6, for a function that sets a PIN), and leaves the user PIN as it was;
+    /// it takes one of exactly either length. The upper bound is tried only where it is at most 256 bytes. On the scratch
+    /// token.
+    /// </summary>
+    internal static void Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(IPkcs11Backend backend)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        Pkcs11Slot slot = ProvisionScratch(backend, NewLabel("pin-len"), ScratchUserPin);
+        TokenInfo token = slot.GetTokenInfo();
+        ulong min = token.MinPinLen;
+        ulong max = token.MaxPinLen;
+        Assert.True(min is >= 1 and <= 64, $"The token advertises ulMinPinLen {min}.");
+        bool maxTried = max is >= 1 and <= 256 && max >= min;
+
+        using var soPin = new SecurePin(ScratchSoPin);
+        using (Pkcs11Login so = slot.Login(TokenUser.SecurityOfficer, soPin))
+        {
+            var lengths = new List<int>();
+            if (min >= 2)
+                lengths.Add((int)min - 1);
+            if (maxTried)
+                lengths.Add((int)max + 1);
+            if (lengths.Count == 0)
+                Assert.Skip($"The token advertises ulMinPinLen {min} and ulMaxPinLen {max}: no length to try outside them.");
+            foreach (int length in lengths)
+            {
+                using var pin = new SecurePin(PinOfLength(length));
+                var refused = Assert.ThrowsAny<Pkcs11Exception>(() => so.InitUserPinWithPin(pin));
+                Assert.True(refused.ReturnValue == CKR.CKR_PIN_LEN_RANGE,
+                    $"C_InitPIN with a {length}-byte PIN, outside {min}..{max}, returned {refused.ReturnValue}.");
+            }
+        }
+
+        using (Pkcs11Login login = LogIn(slot, ScratchUserPin))
+            Assert.True(login.IsActive);
+
+        using (Pkcs11Login so = slot.Login(TokenUser.SecurityOfficer, soPin))
+        {
+            foreach (ulong length in maxTried ? new[] { min, max } : [min])
+            {
+                using var pin = new SecurePin(PinOfLength((int)length));
+                try { so.InitUserPinWithPin(pin); }
+                catch (Pkcs11Exception ex)
+                {
+                    Assert.Fail($"C_InitPIN with a {length}-byte PIN, inside {min}..{max}, returned {ex.ReturnValue}.");
+                }
+            }
+        }
+    }
 }
