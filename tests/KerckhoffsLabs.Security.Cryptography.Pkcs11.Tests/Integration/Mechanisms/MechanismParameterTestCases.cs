@@ -793,7 +793,7 @@ internal static class MechanismParameterTestCases
                 $"{type} reports [{info.MinKeySize}, {info.MaxKeySize}], not a range in bytes this row can step out of.");
         else
             Assert.SkipUnless(above ? info.MaxKeySize is > 512 and <= 4096 : info.MinKeySize > 512,
-                $"{type} reports [{info.MinKeySize}, {info.MaxKeySize}] bits; the row steps out only below 4096 and above 512.");
+                $"{type} reports [{info.MinKeySize}, {info.MaxKeySize}] bits; the RSA rows need a minimum above 512 and a maximum of at most 4096.");
         ulong size = above ? info.MaxKeySize + (aes ? 1UL : 8UL) : info.MinKeySize - (aes ? 1UL : 8UL);
         WithSession(backend, (lowLevel, sid, session) =>
         {
