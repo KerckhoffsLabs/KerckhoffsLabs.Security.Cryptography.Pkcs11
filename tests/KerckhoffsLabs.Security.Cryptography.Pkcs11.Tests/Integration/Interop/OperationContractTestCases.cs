@@ -1064,6 +1064,55 @@ internal static class OperationContractTestCases
         });
     }
 
+    // The HMAC of every hash family through the message functions: for each HMAC the backend lists with
+    // CKF_MESSAGE_SIGN, C_SignMessage under one C_MessageSignInit gives, for two messages, what single-part C_Sign
+    // gives under the same key, and C_VerifyMessage takes it. The single-part HMAC is pinned to RFC 2104 by
+    // MechanismCoverageTestCases.Assert_Hmac_IsRfc2104OverTheHash, BLAKE2b included. An HMAC the backend does not
+    // list, or lists without the flag, skips.
+    public static TheoryData<string> MessageHmacFamilies =>
+        [.. Mechanisms.MechanismCoverageTestCases.Families.Where(f => f.Hmac is not null).Select(f => f.Name)];
+
+    internal static void Assert_SignMessage_Hmac_EqualsSinglePartHmac(IPkcs11Backend backend, string familyName)
+    {
+        CKM hmac = Mechanisms.MechanismCoverageTestCases.Families.Single(f => f.Name == familyName).Hmac!.Value;
+        backend.RequireMechanism(hmac);
+        MechanismFlags flags = FlagsOf(backend, hmac);
+        Assert.SkipUnless(flags.MessageSign, $"{hmac} advertises no CKF_MESSAGE_SIGN.");
+        byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+        byte[][] messages = [Message, [.. Message.Reverse()]];
+
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            // The single-part reference names hashes outside the default policy (MD5, SHA-1).
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+            ObjectHandle key = TestKeys.CreateGenericSecretKey(session, rawKey);
+            try
+            {
+                var mechanism = new Mechanism(hmac);
+                byte[][] expected = [.. messages.Select(m => session.Sign(mechanism, key, m))];
+                AssertOk(Init(lowLevel.C_MessageSignInit, sid, mechanism, key), $"C_MessageSignInit({hmac})");
+                for (int i = 0; i < messages.Length; i++)
+                {
+                    byte[] mac = new byte[expected[i].Length];
+                    AssertOk(lowLevel.C_SignMessage(sid, IntPtr.Zero, (NativeCULong)0UL, messages[i], mac, lengthOnly: false, out NativeCULong length),
+                        $"C_SignMessage({hmac}) of message {i + 1}");
+                    Assert.Equal((ulong)expected[i].Length, (ulong)length);
+                    Assert.Equal(expected[i], mac);
+                }
+                AssertOk(lowLevel.C_MessageSignFinal(sid), "C_MessageSignFinal");
+
+                if (flags.MessageVerify)
+                {
+                    AssertOk(Init(lowLevel.C_MessageVerifyInit, sid, mechanism, key), $"C_MessageVerifyInit({hmac})");
+                    for (int i = 0; i < messages.Length; i++)
+                        AssertOk(lowLevel.C_VerifyMessage(sid, IntPtr.Zero, (NativeCULong)0UL, messages[i], expected[i]), $"C_VerifyMessage of message {i + 1}");
+                    AssertOk(lowLevel.C_MessageVerifyFinal(sid), "C_MessageVerifyFinal");
+                }
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
     // Verification with the signature given first (PKCS#11 v3.2 §5.15.7 to §5.15.10) through the session's
     // VerifySignature: an ECDSA P-256 signature the token made verifies over its data in one part
     // (C_VerifySignature) and streamed (C_VerifySignatureUpdate, C_VerifySignatureFinal), and over other data does
