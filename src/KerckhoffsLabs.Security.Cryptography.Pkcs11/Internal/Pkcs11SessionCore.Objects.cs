@@ -331,7 +331,31 @@ internal sealed partial class Pkcs11SessionCore
             allocatedAt[i] = UnmanagedMemory.Allocate((int)(template[i].valueLen));
             template[i].value = allocatedAt[i];
             allocatedBlocks.Add(allocatedAt[i]);
+
+            if (AttributeArrayBlock.IsAttributeArray(template[i].type))
+                MarkMembersUnknown(allocatedAt[i], template[i].valueLen);
         }
+    }
+
+    /// <summary>
+    /// Gives every member of an attribute array's (zero-filled) block the type <c>CK_UNAVAILABLE_INFORMATION</c>, with
+    /// <c>pValue</c> NULL and <c>ulValueLen</c> 0, for the call that asks the module for the members' types and lengths.
+    /// </summary>
+    /// <remarks>
+    /// PKCS#11 v3.2 §5.7.5: a member's type is ignored on input and set on output, so any value does for a module that
+    /// follows it. Kryoptic reads it: it answers this call only when every member's type is
+    /// <c>CK_UNAVAILABLE_INFORMATION</c>, and refuses a zero-filled block (all <c>CKA_CLASS</c>, so duplicates) with
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c>.
+    /// </remarks>
+    private static void MarkMembersUnknown(IntPtr block, NativeCULong length)
+    {
+        int stride = UnmanagedMemory.SizeOf<CK_ATTRIBUTE>();
+        if ((ulong)length % (ulong)stride != 0)
+            return; // not an array at all; AllocateNestedChildBuffers refuses it after the call
+        int count = (int)length / stride;
+        var unknown = new CK_ATTRIBUTE { type = NativeCULong.MaxValue, value = IntPtr.Zero, valueLen = (NativeCULong)0 };
+        for (int j = 0; j < count; j++)
+            UnmanagedMemory.Write(new IntPtr(block.ToInt64() + (long)j * stride), in unknown);
     }
 
     /// <summary>
