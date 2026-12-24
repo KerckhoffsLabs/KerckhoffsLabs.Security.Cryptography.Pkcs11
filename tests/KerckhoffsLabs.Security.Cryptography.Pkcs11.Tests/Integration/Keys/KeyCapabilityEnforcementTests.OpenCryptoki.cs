@@ -35,4 +35,13 @@ public sealed class KeyCapabilityEnforcementTests_OpenCryptoki(OpenCryptokiBacke
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     public void Decapsulate_WithDecapsulateFalse_IsKeyFunctionNotPermitted() => KeyCapabilityEnforcementTestCases.Assert_Kem_WithCapabilityFalse_IsKeyFunctionNotPermitted(_backend, encapsulate: false);
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(KeyCapabilityEnforcementTestCases.AllowedMechanismLists), MemberType = typeof(KeyCapabilityEnforcementTestCases))]
+    public void AllowedMechanisms_AreEnforced(string row)
+    {
+        if (row.EndsWith("empty", StringComparison.Ordinal) && !OpenCryptokiBackendFixture.OpenCryptokiEnforcesAnEmptyAllowedMechanisms)
+            Assert.Skip("opencryptoki ignores an empty CKA_ALLOWED_MECHANISMS (OpenCryptokiBackendFixture.OpenCryptokiEnforcesAnEmptyAllowedMechanisms).");
+        KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row);
+    }
 }

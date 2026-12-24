@@ -50,4 +50,22 @@ public sealed class BaseKeyProtectionTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS digests a one-byte key made from a protected key (NssBackendFixture.NssKeepsAProtectedKeysBytesFromADigest).");
         BaseKeyProtectionTestCases.Assert_OneByteKeyFromAProtectedKey_GivesNoByteAway(_backend, derivation);
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.PrivateSecondKeys), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void PrivateKeyAsTheSecondKey_IsRefused(string row)
+    {
+        if (row == "EC" && !NssBackendFixture.NssRefusesAPrivateSecondKey)
+            Assert.Skip("NSS concatenates an EC private key as the second key (NssBackendFixture.NssRefusesAPrivateSecondKey).");
+        BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused(_backend, row);
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeysThatMayNotDerive), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeyWithDeriveFalse_IsRefused(string row)
+    {
+        if (!NssBackendFixture.NssChecksTheParameterKeysDerive)
+            Assert.Skip("NSS derives with a parameter key whose CKA_DERIVE is FALSE (NssBackendFixture.NssChecksTheParameterKeysDerive).");
+        BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, row);
+    }
 }

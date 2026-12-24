@@ -67,8 +67,13 @@ internal static class ExceptionMapper
               or CKR.CKR_KEY_FUNCTION_NOT_PERMITTED
                 => new Pkcs11MechanismException(returnValue, method, message),
 
-            // CKR_OBJECT_*, CKR_ATTRIBUTE_* → object/attribute
+            // CKR_OBJECT_*, the key-handle codes, CKR_ATTRIBUTE_* → object/attribute. A key handle that names no key
+            // gets the code of the role it plays (PKCS#11 v3.2 §5.1.6): it is the same fault as CKR_OBJECT_HANDLE_INVALID,
+            // which modules answer in its place, so both are caught the same way.
             CKR.CKR_OBJECT_HANDLE_INVALID
+              or CKR.CKR_KEY_HANDLE_INVALID
+              or CKR.CKR_WRAPPING_KEY_HANDLE_INVALID
+              or CKR.CKR_UNWRAPPING_KEY_HANDLE_INVALID
               or CKR.CKR_ATTRIBUTE_READ_ONLY
               or CKR.CKR_ATTRIBUTE_SENSITIVE
               or CKR.CKR_ATTRIBUTE_TYPE_INVALID

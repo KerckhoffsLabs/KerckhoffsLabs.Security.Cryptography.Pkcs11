@@ -615,6 +615,61 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool NssSurvivesANullGcmPointer = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> takes an EC private key as the second key: the
+    /// derived key holds the private scalar after the base key's bytes. The mechanism concatenates "two existing secret
+    /// keys" (PKCS#11 v3.2 §6.43.4), so a readable result gives the private key away
+    /// (BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused). An RSA private key is refused. After
+    /// pkcs11-check's test_private_key_as_second_key_is_refused (0.3.1). Not yet reported upstream.
+    /// NssQuirkTests.PrivateSecondKey_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesAPrivateSecondKey = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey</c> takes a key whose <c>CKA_DERIVE</c> is FALSE as the second key of
+    /// <c>CKM_CONCATENATE_BASE_AND_KEY</c> or as the salt key of <c>CKM_HKDF_DERIVE</c>: only the base key's flag is checked.
+    /// CKA_DERIVE is "CK_TRUE if key supports key derivation" (PKCS#11 v3.2 §4.8, Table 26)
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused). Not yet reported upstream.
+    /// NssQuirkTests.ParameterKeyWithDeriveFalse_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssChecksTheParameterKeysDerive = false;
+
+    /// <summary>
+    /// False while a key's own <c>CKA_ALLOWED_MECHANISMS</c> is not enforced: a key whose list names another mechanism,
+    /// or is empty, still encrypts, signs, derives, wraps and unwraps with the one it leaves out, and the list reads back as
+    /// set. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key"
+    /// (KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced). A copy may also change the list
+    /// (ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange), which §4.1.3 forbids. Not yet reported
+    /// upstream. NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssEnforcesTheKeysAllowedMechanisms = false;
+
+    /// <summary>
+    /// False while <c>C_WrapKey</c> wraps a key whose <c>CKA_WRAP_WITH_TRUSTED</c> is TRUE under a KEK that is not
+    /// <c>CKA_TRUSTED</c>: such a key "can only be wrapped with a wrapping key that has CKA_TRUSTED set to CK_TRUE" (PKCS#11
+    /// v3.2 §4.8 Table 30), so the flag guards nothing
+    /// (ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey). pkcs11-check 8df40df3 found
+    /// the same. Not yet reported upstream. NssQuirkTests.WrapWithTrusted_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssHoldsAWrapWithTrustedKeyToATrustedKek = false;
+
+    /// <summary>
+    /// False while a destroyed key's handle as C_WrapKey's wrapping key or C_UnwrapKey's unwrapping key answers
+    /// <c>CKR_KEY_HANDLE_INVALID</c>. PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet reported upstream.
+    /// NssQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="NssNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => NssNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapping key" => CKR.CKR_KEY_HANDLE_INVALID,
+        "C_UnwrapKey unwrapping key" => CKR.CKR_KEY_HANDLE_INVALID,
+        _ => null,
+    };
+
     public NssBackendFixture()
     {
         string? libPath = Settings.NssLibraryPath ?? BuiltLibraryPath();

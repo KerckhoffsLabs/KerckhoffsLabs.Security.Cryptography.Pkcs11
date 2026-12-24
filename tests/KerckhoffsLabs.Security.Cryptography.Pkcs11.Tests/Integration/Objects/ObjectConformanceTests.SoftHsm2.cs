@@ -197,8 +197,17 @@ public sealed class ObjectConformanceTests_SoftHsm(SoftHsmBackendFixture backend
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void CheckValue_IdentifiesTheValue() => ObjectConformanceTestCases.Assert_CheckValue_IdentifiesTheValue(_backend, leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind);
 
-    // SoftHSM2 refuses CKA_TRUSTED from the user with CKR_ATTRIBUTE_READ_ONLY; SoftHSM 2.5 keeps the key it made.
+    // SoftHSM2 refuses CKA_TRUSTED from the user with CKR_ATTRIBUTE_READ_ONLY. SoftHSM 2.5 keeps the key that
+    // C_CreateObject and C_GenerateKey made, but its C_CopyObject and C_UnwrapKey leave nothing behind.
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
-    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call, leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind);
+    public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call,
+        leavesAnObjectBehind: SoftHsmBackendFixture.LeavesARefusedObjectBehind && call is "C_CreateObject" or "C_GenerateKey");
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey() => ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend);
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
 }

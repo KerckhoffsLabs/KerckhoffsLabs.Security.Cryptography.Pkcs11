@@ -104,4 +104,8 @@ public sealed class OperationStateTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS refuses an AES-GCM or key-wrap ciphertext of a wrong length with CKR_DATA_LEN_RANGE");
         OperationStateTestCases.Assert_ShortCiphertext_Decrypt_IsRefused(_backend, ciphertext);
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(OperationStateTestCases.RolesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
+    public void DestroyedKeyInARole_IsReportedByItsRole(string row) => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, row, NssBackendFixture.DestroyedKeyAnswer(row));
 }

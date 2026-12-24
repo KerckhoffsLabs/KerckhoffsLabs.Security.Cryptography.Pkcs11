@@ -95,4 +95,8 @@ public sealed class OperationStateTests_BouncyHsm(BouncyHsmBackendFixture backen
         // BouncyHsm keeps the decryption active after refusing a ciphertext.
         OperationStateTestCases.Assert_ShortCiphertext_Decrypt_IsRefused(_backend, ciphertext, keepsTheOperation: true);
     }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(OperationStateTestCases.RolesOfADestroyedKey), MemberType = typeof(OperationStateTestCases))]
+    public void DestroyedKeyInARole_IsReportedByItsRole(string row) => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, row, BouncyHsmBackendFixture.DestroyedKeyAnswer(row));
 }

@@ -596,6 +596,66 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** wolfSSL v5.9.6 bump
 
+### [BL-192] Report Kryoptic and NSS putting an EC private key into CKM_CONCATENATE_BASE_AND_KEY's result
+- **Area:** Security
+- **Severity:** High
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/KryopticBackendFixture.cs` (`KryopticRefusesAPrivateSecondKey`, `KryopticChecksTheSecondKeysDerive`), `NssBackendFixture.cs` (`NssRefusesAPrivateSecondKey`, `NssChecksTheParameterKeysDerive`)
+- **Problem:** `C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)` with an EC private key as the second key makes a secret key holding the private scalar after the base key's bytes, on Kryoptic and NSS. The mechanism takes "two existing secret keys" (PKCS#11 v3.2 §6.43.4); a readable result, or one cut a byte at a time, gives the private key away. Both also concatenate a second key whose `CKA_DERIVE` is FALSE, and NSS (with BouncyHsm and wolfPKCS11) salts HKDF with such a key. Found with `BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused` and `Assert_ParameterKeyWithDeriveFalse_IsRefused`. Not yet reported upstream.
+- **Proposed action:** Report both upstream (privately: it is a key-extraction path). After a bump with the fix, `KryopticQuirkTests.PrivateSecondKey_QuirkStillPresent` or `NssQuirkTests.PrivateSecondKey_QuirkStillPresent` fails; flip the flag and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-193] Report NSS, Craton HSM and opencryptoki ignoring a key's own CKA_ALLOWED_MECHANISMS
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssEnforcesTheKeysAllowedMechanisms`), `CratonHsmBackendFixture.cs` (`CratonHsmEnforcesTheKeysAllowedMechanisms`)
+- **Problem:** A key whose `CKA_ALLOWED_MECHANISMS` names another mechanism, or is empty, still does what the list leaves out: on NSS it encrypts, signs, derives, wraps and unwraps; on Craton HSM it encrypts, wraps and unwraps (the HMAC and derive rows skip there). Both read the list back as set, so a caller who restricts a key believes it is restricted. PKCS#11 v3.2 §4.8 Table 26. Found with `KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced`. opencryptoki ignores an empty list in the encrypt, sign, wrap and unwrap roles, though it enforces one that names another mechanism (CI opencryptoki leg; `OpenCryptokiBackendFixture.OpenCryptokiEnforcesAnEmptyAllowedMechanisms`). NSS also lets a C_CopyObject template change the list (§4.1.3 forbids it; `NssQuirkTests.AllowedMechanismsInACopy_QuirkStillPresent`).
+- **Proposed action:** Report both upstream. After a bump with the fix, `NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent` or `CratonHsmQuirkTests.KeysAllowedMechanisms_QuirkStillPresent` fails; flip the flag and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-194] Report NSS wrapping a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK, and wolfPKCS11 clearing the flag
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssHoldsAWrapWithTrustedKeyToATrustedKek`), `WolfPkcs11BackendFixture.cs` (`WolfPkcs11KeepsWrapWithTrustedSet`)
+- **Problem:** A key with `CKA_WRAP_WITH_TRUSTED = TRUE` "can only be wrapped with a wrapping key that has CKA_TRUSTED set to CK_TRUE" (PKCS#11 v3.2 §4.8 Table 30). NSS wraps it under any KEK the user made. wolfPKCS11 refuses that wrap but lets `C_SetAttributeValue` clear the flag, which Table 30 footnote 11 forbids. Craton HSM and Kryoptic refuse the wrap with codes other than `CKR_KEY_NOT_WRAPPABLE` (`CKR_KEY_FUNCTION_NOT_PERMITTED`, `CKR_WRAPPING_KEY_HANDLE_INVALID`), recorded on their wrappers. Found with `ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey`. The trusted-KEK leg (an SO-made `CKA_TRUSTED` KEK that does wrap the key) is not yet written.
+- **Proposed action:** Report both upstream. Then add the SO leg, using the SO login of `TokenAdministrationTestCases`.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-195] Report BouncyHsm letting C_SetAttributeValue change an RSA private key's CKA_PRIVATE_EXPONENT and CKA_PRIME_1
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/BouncyHsmBackendFixture.cs` (`BouncyHsmFixesPrivateKeyMaterial`)
+- **Problem:** `C_SetAttributeValue` of a new `CKA_PRIVATE_EXPONENT` or `CKA_PRIME_1` on an RSA private key answers `CKR_OK`, so a session can swap a key it knows in under the original's label and ID. PKCS#11 v3.2 §6.1.4 gives neither footnote 8, so the answer is `CKR_ATTRIBUTE_READ_ONLY` (§4.1.2). An EC private key's `CKA_VALUE` is refused. The public-key counterpart is `BouncyHsmFixesKeyMaterial`. Found with `ObjectConformanceTestCases.Assert_KeyComponent_IsReadOnly`.
+- **Proposed action:** Report it upstream with the public-key case. After a bump with the fix, `BouncyHsmQuirkTests.PrivateKeyMaterialChange_QuirkStillPresent` fails; flip the flag and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-196] Report modules that answer a destroyed key's handle with CKR_OBJECT_HANDLE_INVALID instead of its role's code
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/*BackendFixture.cs` (`*NamesADestroyedKeysRole`, `DestroyedKeyAnswer`)
+- **Problem:** PKCS#11 v3.2 §5.1.6 reports a key handle by its role: `CKR_WRAPPING_KEY_HANDLE_INVALID` for C_WrapKey's wrapping key, `CKR_UNWRAPPING_KEY_HANDLE_INVALID` for C_UnwrapKey's, and `CKR_KEY_HANDLE_INVALID` for the wrapped key and the derive base. The answers are: Kryoptic and BouncyHsm `CKR_OBJECT_HANDLE_INVALID` in every role, ML-KEM included; CratonHsm the same for wrap and unwrap; wolfPKCS11 for the wrapped key, the derive base and ML-KEM; SoftHSM for the derive base; opencryptoki for ML-KEM; NSS `CKR_KEY_HANDLE_INVALID` for the wrapping and unwrapping keys. None makes an object, and the library raises `Pkcs11ObjectException` for all of these codes (fixed in this group), so callers are not affected. Found with `OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole`.
+- **Proposed action:** Report it upstream if a vendor engagement comes up; low priority. Each backend's `DestroyedKeyRole_QuirkStillPresent` fails once its module is fixed.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
+### [BL-204] Report opencryptoki keeping the last of two CKA_SENSITIVE values against CKA_UNWRAP_TEMPLATE
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/OpenCryptokiBackendFixture.cs` (`OpenCryptokiKeepsTheUnwrapTemplateAgainstADuplicate`)
+- **Problem:** A C_UnwrapKey template that gives `CKA_SENSITIVE` twice, the KEK's `CKA_UNWRAP_TEMPLATE` value (TRUE) first and FALSE after it, makes a key that is not sensitive: the template is checked against the first value and the last is stored, so the KEK's template does not protect what it unwraps. PKCS#11 v3.2 §4.10 (CKA_UNWRAP_TEMPLATE). Found on the CI opencryptoki leg with `KekTemplateEnforcementTestCases.Assert_Unwrap_DuplicatesAgainstTheTemplate_KeepTheProtection`; the other order is refused. Our builder never sends a duplicate, so the library's own callers are not exposed.
+- **Proposed action:** Report it upstream. After a `vendor/opencryptoki` bump with the fix, `OpenCryptokiQuirkTests.UnwrapDuplicate_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (key-extraction paths)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low

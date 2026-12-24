@@ -698,4 +698,39 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"ECDH with {kdf} now derives X9.63's key over the 32-byte Z ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmFeedsZToTheKdfUnpadded to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void SaltKeyWithDeriveFalse_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, "HKDF_DERIVE, hSaltKey"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made a key", StringComparison.Ordinal),
+            $"BouncyHsm no longer salts HKDF with a key whose CKA_DERIVE is FALSE ({failure?.Message ?? "the case passes"}): make " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheSaltKeysDerive true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData("RSA CKA_PRIVATE_EXPONENT")]
+    [InlineData("RSA CKA_PRIME_1")]
+    public void PrivateKeyMaterialChange_QuirkStillPresent(string component)
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_KeyComponent_IsReadOnly(_backend, component));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"C_SetAttributeValue no longer changes an RSA private key's {component} ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmFixesPrivateKeyMaterial to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData("C_WrapKey wrapping key")]
+    [InlineData("C_WrapKey wrapped key")]
+    [InlineData("C_UnwrapKey unwrapping key")]
+    [InlineData("C_DeriveKey base key")]
+    [InlineData("C_EncapsulateKey public key")]
+    [InlineData("C_DecapsulateKey private key")]
+    public void DestroyedKeyRole_QuirkStillPresent(string role)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, role));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
+            $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmNamesADestroyedKeysRole to true and delete this test.");
+    }
 }

@@ -72,6 +72,9 @@ public sealed class ExceptionMapperTests
 
     public static TheoryData<CKR> ObjectCases() => new(
         CKR.CKR_OBJECT_HANDLE_INVALID,
+        CKR.CKR_KEY_HANDLE_INVALID,
+        CKR.CKR_WRAPPING_KEY_HANDLE_INVALID,
+        CKR.CKR_UNWRAPPING_KEY_HANDLE_INVALID,
         CKR.CKR_ATTRIBUTE_READ_ONLY,
         CKR.CKR_ATTRIBUTE_SENSITIVE,
         CKR.CKR_ATTRIBUTE_TYPE_INVALID,

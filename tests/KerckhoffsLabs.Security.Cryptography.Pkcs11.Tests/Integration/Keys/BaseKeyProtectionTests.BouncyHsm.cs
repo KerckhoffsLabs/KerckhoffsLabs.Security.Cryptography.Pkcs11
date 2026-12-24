@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
@@ -42,5 +43,19 @@ public sealed class BaseKeyProtectionTests_BouncyHsm(BouncyHsmBackendFixture bac
         if (!BouncyHsmBackendFixture.BouncyHsmKeepsAProtectedKeysBytesFromADigest)
             Assert.Skip("BouncyHsm digests a one-byte key made from a protected key (BouncyHsmBackendFixture.BouncyHsmKeepsAProtectedKeysBytesFromADigest).");
         BaseKeyProtectionTestCases.Assert_OneByteKeyFromAProtectedKey_GivesNoByteAway(_backend, derivation);
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.PrivateSecondKeys), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void PrivateKeyAsTheSecondKey_IsRefused(string row) => BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused(_backend, row);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeysThatMayNotDerive), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeyWithDeriveFalse_IsRefused(string row)
+    {
+        if (row.StartsWith("HKDF", StringComparison.Ordinal) && !BouncyHsmBackendFixture.BouncyHsmChecksTheSaltKeysDerive)
+            Assert.Skip("BouncyHsm salts HKDF with a key whose CKA_DERIVE is FALSE (BouncyHsmBackendFixture.BouncyHsmChecksTheSaltKeysDerive).");
+        // BouncyHsm refuses a second key whose CKA_DERIVE is FALSE with CKR_MECHANISM_PARAM_INVALID.
+        BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, row, CKR.CKR_MECHANISM_PARAM_INVALID);
     }
 }

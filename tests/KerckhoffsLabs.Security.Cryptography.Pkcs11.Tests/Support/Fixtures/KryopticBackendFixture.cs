@@ -313,6 +313,46 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool KryopticRaisesThePinCountLowFlagOnAWrongPin = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> takes an EC private key as the second key: the
+    /// derived key holds the private scalar after the base key's bytes. The mechanism concatenates "two existing secret
+    /// keys" (PKCS#11 v3.2 §6.43.4), so a readable result gives the private key away
+    /// (BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused). An RSA private key is refused. After
+    /// pkcs11-check's test_private_key_as_second_key_is_refused (0.3.1). Not yet reported upstream.
+    /// KryopticQuirkTests.PrivateSecondKey_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticRefusesAPrivateSecondKey = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> concatenates a second key whose <c>CKA_DERIVE</c> is
+    /// FALSE: only the base key's flag is checked. CKA_DERIVE is "CK_TRUE if key supports key derivation" (PKCS#11 v3.2 §4.8,
+    /// Table 26), and the second key is as much the source of the derived key as the base
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused). Not yet reported upstream.
+    /// KryopticQuirkTests.SecondKeyWithDeriveFalse_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticChecksTheSecondKeysDerive = false;
+
+    /// <summary>
+    /// False while a destroyed key's handle answers <c>CKR_OBJECT_HANDLE_INVALID</c> in every role of C_WrapKey,
+    /// C_UnwrapKey, C_DeriveKey, C_EncapsulateKey and C_DecapsulateKey. PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet reported upstream.
+    /// KryopticQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="KryopticNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => KryopticNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapping key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_WrapKey wrapped key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_UnwrapKey unwrapping key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DeriveKey base key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_EncapsulateKey public key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DecapsulateKey private key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
+
     /// <summary>Gate for the PIN retry flags case: see <see cref="KryopticRaisesThePinCountLowFlagOnAWrongPin"/>.</summary>
     public static bool PinCountFlagsAvailable => KryopticAvailable && KryopticRaisesThePinCountLowFlagOnAWrongPin;
 

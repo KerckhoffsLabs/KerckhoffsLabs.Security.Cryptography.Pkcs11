@@ -21,4 +21,7 @@ public sealed class HssTests_BouncyHsm(BouncyHsmBackendFixture backend)
 
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void PrivateKey_IsSensitiveAndUnextractable() => HssTestCases.Assert_Hss_PrivateKey_IsSensitiveAndUnextractable(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void PrivateKey_CannotBeCopied() => HssTestCases.Assert_Hss_PrivateKey_CannotBeCopied(_backend);
 }

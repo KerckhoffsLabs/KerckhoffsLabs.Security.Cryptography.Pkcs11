@@ -320,6 +320,43 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool WolfPkcs11SavesADigestStateIntoAnyBuffer = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> takes a salt key (CKF_HKDF_SALT_KEY) whose <c>CKA_DERIVE</c> is FALSE:
+    /// only the base key's flag is checked. The salt key keys HKDF's extract step (PKCS#11 v3.2 §6.62); §6.62.3 does not bind
+    /// its CKA_DERIVE in so many words, so this is our reading of Table 26
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused). Not yet reported upstream.
+    /// WolfPkcs11QuirkTests.SaltKeyWithDeriveFalse_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11ChecksTheSaltKeysDerive = false;
+
+    /// <summary>
+    /// False while <c>C_SetAttributeValue</c> clears a key's <c>CKA_WRAP_WITH_TRUSTED</c>: the flag can be set but not
+    /// cleared (PKCS#11 v3.2 §4.8 Table 30 footnote 11), so the user can take off the guard that keeps the key from an
+    /// untrusted KEK, which the module does honour while the flag is set (ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey, which then stops after the
+    /// wrap). Not yet reported upstream. WolfPkcs11QuirkTests.WrapWithTrustedCleared_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11KeepsWrapWithTrustedSet = false;
+
+    /// <summary>
+    /// False while a destroyed key's handle answers <c>CKR_OBJECT_HANDLE_INVALID</c> as the key C_WrapKey wraps,
+    /// C_DeriveKey's base key and the key of C_EncapsulateKey or C_DecapsulateKey; the wrapping and unwrapping keys get
+    /// their own codes. PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet reported upstream.
+    /// WolfPkcs11QuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11NamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="WolfPkcs11NamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => WolfPkcs11NamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapped key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DeriveKey base key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_EncapsulateKey public key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DecapsulateKey private key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
+
     /// <summary>Gate for the saved digest state case: see <see cref="WolfPkcs11SavesADigestStateIntoAnyBuffer"/>.</summary>
     public static bool UnalignedDigestStateAvailable => WolfPkcs11Available && WolfPkcs11SavesADigestStateIntoAnyBuffer;
 

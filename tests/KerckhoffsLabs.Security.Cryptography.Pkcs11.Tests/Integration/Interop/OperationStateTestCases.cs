@@ -5,7 +5,9 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // The cases reach CKM_AES_CBC, and CKM_RSA_PKCS for signatures with message recovery, through the raw
@@ -751,6 +753,179 @@ internal static class OperationStateTestCases
                 : [CKR.CKR_OBJECT_HANDLE_INVALID];
             AssertRvIn(expected is { } e ? [e] : spec, rv, use + " with a destroyed key");
             AssertDigestStillRuns(lowLevel, sid);
+        });
+    }
+
+    // === A destroyed key, by its role ==========================================
+
+    public static TheoryData<string> RolesOfADestroyedKey =>
+    [
+        "C_WrapKey wrapping key", "C_WrapKey wrapped key", "C_UnwrapKey unwrapping key", "C_DeriveKey base key",
+        "C_EncapsulateKey public key", "C_DecapsulateKey private key",
+    ];
+
+    // A handle whose key is gone is reported by the role it plays (§5.1.6, §5.18): CKR_WRAPPING_KEY_HANDLE_INVALID for
+    // C_WrapKey's wrapping key, CKR_UNWRAPPING_KEY_HANDLE_INVALID for C_UnwrapKey's unwrapping key, and
+    // CKR_KEY_HANDLE_INVALID for the key C_WrapKey wraps and C_DeriveKey's base key. C_EncapsulateKey and
+    // C_DecapsulateKey (§5.18.8, §5.18.9) are read the same way as wrap and unwrap: the public key gives
+    // CKR_KEY_HANDLE_INVALID or CKR_WRAPPING_KEY_HANDLE_INVALID, the private key CKR_UNWRAPPING_KEY_HANDLE_INVALID or
+    // CKR_KEY_HANDLE_INVALID. The raw call shows the module's code, no object is made, and the session still digests.
+    // The same call through the session core then surfaces that code as a Pkcs11ObjectException, so the caller can
+    // tell which key was bad from the exception. answers records a backend that reports the role with another code.
+    // After pkcs11-check's QC8a roles (https://github.com/mingulov/pkcs11-check, test_ckr_wrap.py, test_ckr_kem.py,
+    // 0.3.1).
+    internal static void Assert_DestroyedKeyInARole_IsReportedByItsRole(IPkcs11Backend backend, string role, CKR? answers = null)
+    {
+        CKM wrap = backend.Supports(CKM.CKM_AES_KEY_WRAP) ? CKM.CKM_AES_KEY_WRAP : CKM.CKM_AES_KEY_WRAP_PAD;
+        CKM derive = backend.Supports(CKM.CKM_HKDF_DERIVE) ? CKM.CKM_HKDF_DERIVE
+            : backend.Supports(CKM.CKM_SHA256_KEY_DERIVATION) ? CKM.CKM_SHA256_KEY_DERIVATION
+            : CKM.CKM_CONCATENATE_BASE_AND_DATA;
+        bool kem = role.Contains("capsulate", StringComparison.Ordinal);
+        if (kem)
+        {
+            backend.RequireMechanisms(CKM.CKM_ML_KEM_KEY_PAIR_GEN, CKM.CKM_ML_KEM);
+            backend.RequireMlKemParameterSet(1184); // ML-KEM-768
+        }
+        else
+        {
+            backend.RequireMechanism(role.StartsWith("C_DeriveKey", StringComparison.Ordinal) ? derive : wrap);
+        }
+        CKR[] spec = role switch
+        {
+            "C_WrapKey wrapping key" => [CKR.CKR_WRAPPING_KEY_HANDLE_INVALID],
+            "C_UnwrapKey unwrapping key" => [CKR.CKR_UNWRAPPING_KEY_HANDLE_INVALID],
+            "C_EncapsulateKey public key" => [CKR.CKR_KEY_HANDLE_INVALID, CKR.CKR_WRAPPING_KEY_HANDLE_INVALID],
+            "C_DecapsulateKey private key" => [CKR.CKR_UNWRAPPING_KEY_HANDLE_INVALID, CKR.CKR_KEY_HANDLE_INVALID],
+            _ => [CKR.CKR_KEY_HANDLE_INVALID],
+        };
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            string label = $"kl-destroyed-role-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var attrSecret = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrAes = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+            using var attrGeneric = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var attrLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, 32UL);
+            using var attrMlKem768 = new ObjectAttribute(CKA.CKA_PARAMETER_SET, (ulong)CkpMlKem.CKP_ML_KEM_768);
+            using var attrEncapsulate = new ObjectAttribute(CKA.CKA_ENCAPSULATE, true);
+            using var attrDecapsulate = new ObjectAttribute(CKA.CKA_DECAPSULATE, true);
+            using var buffers = new NativeBuffers();
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // CKM_CONCATENATE_BASE_AND_DATA
+            var kept = new List<ObjectHandle>();
+            try
+            {
+                Mechanism mechanism;
+                ObjectHandle destroyed;
+                Func<CKR> raw;
+                Action viaTheLibrary;
+                List<ObjectAttribute> secretTemplate = [attrSecret, attrAes, attrToken, attrLabel];
+                CK_ATTRIBUTE[] template = [.. secretTemplate.Select(a => a.CkAttribute)];
+                if (kem)
+                {
+                    mechanism = new Mechanism(CKM.CKM_ML_KEM);
+                    session.GenerateKeyPair(new Mechanism(CKM.CKM_ML_KEM_KEY_PAIR_GEN), [attrToken, attrMlKem768, attrEncapsulate], [attrToken, attrDecapsulate],
+                        out ObjectHandle publicKey, out ObjectHandle privateKey);
+                    bool encapsulate = role.StartsWith("C_Encapsulate", StringComparison.Ordinal);
+                    (destroyed, ObjectHandle other) = encapsulate ? (publicKey, privateKey) : (privateKey, publicKey);
+                    kept.Add(other);
+                    byte[] ciphertext = RandomNumberGenerator.GetBytes(1088);
+                    CK_ATTRIBUTE[] genericTemplate = [.. new[] { attrSecret, attrGeneric, attrToken, attrLabel }.Select(a => a.CkAttribute)];
+                    raw = () =>
+                    {
+                        using var scope = new MechanismParameterScope();
+                        CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                        CKR rv = encapsulate
+                            ? lowLevel.C_EncapsulateKey(sid, in mech, (NativeCULong)destroyed.ObjectId, genericTemplate, new byte[1088], lengthOnly: false, out _, out NativeCULong made)
+                            : lowLevel.C_DecapsulateKey(sid, in mech, (NativeCULong)destroyed.ObjectId, genericTemplate, ciphertext, out made);
+                        if (rv == CKR.CKR_OK)
+                            lowLevel.C_DestroyObject(sid, made);
+                        return rv;
+                    };
+                    viaTheLibrary = encapsulate
+                        ? () => session.EncapsulateKey(mechanism, destroyed, [attrSecret, attrGeneric, attrToken, attrLabel])
+                        : () => session.DecapsulateKey(mechanism, destroyed, ciphertext, [attrSecret, attrGeneric, attrToken, attrLabel]);
+                }
+                else if (role.StartsWith("C_DeriveKey", StringComparison.Ordinal))
+                {
+                    mechanism = derive switch
+                    {
+                        CKM.CKM_HKDF_DERIVE => new Mechanism(derive, CkmHkdfParams.WithoutSalt(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, "kl"u8)),
+                        CKM.CKM_CONCATENATE_BASE_AND_DATA => RawParameter.From(derive,
+                            new CK_KEY_DERIVATION_STRING_DATA { Data = buffers.Of(new byte[16]), Len = (NativeCULong)16UL }),
+                        _ => new Mechanism(derive),
+                    };
+                    destroyed = TestKeys.CreateGenericSecretKey(session, RandomNumberGenerator.GetBytes(32));
+                    List<ObjectAttribute> derived = derive == CKM.CKM_CONCATENATE_BASE_AND_DATA
+                        ? [attrSecret, attrGeneric, attrToken, attrLabel]
+                        : [attrSecret, attrAes, attrToken, attrLen, attrLabel];
+                    CK_ATTRIBUTE[] derivedTemplate = [.. derived.Select(a => a.CkAttribute)];
+                    raw = () =>
+                    {
+                        using var scope = new MechanismParameterScope();
+                        CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                        CKR rv = lowLevel.C_DeriveKey(sid, in mech, (NativeCULong)destroyed.ObjectId, derivedTemplate, out NativeCULong made);
+                        if (rv == CKR.CKR_OK)
+                            lowLevel.C_DestroyObject(sid, made);
+                        return rv;
+                    };
+                    viaTheLibrary = () => session.DeriveKey(mechanism, destroyed, derived);
+                }
+                else
+                {
+                    mechanism = new Mechanism(wrap);
+                    ObjectHandle kek = TestKeys.ImportAesWrappingKey(session, RandomNumberGenerator.GetBytes(32));
+                    ObjectHandle target = TestKeys.ImportExtractableAesKey(session, RandomNumberGenerator.GetBytes(32));
+                    byte[] wrapped = session.WrapKey(mechanism, kek, target);
+                    (destroyed, ObjectHandle other) = role == "C_WrapKey wrapped key" ? (target, kek) : (kek, target);
+                    kept.Add(other);
+                    if (role.StartsWith("C_UnwrapKey", StringComparison.Ordinal))
+                    {
+                        raw = () =>
+                        {
+                            using var scope = new MechanismParameterScope();
+                            CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                            CKR rv = lowLevel.C_UnwrapKey(sid, in mech, (NativeCULong)destroyed.ObjectId, wrapped, template, out NativeCULong made);
+                            if (rv == CKR.CKR_OK)
+                                lowLevel.C_DestroyObject(sid, made);
+                            return rv;
+                        };
+                        viaTheLibrary = () => session.UnwrapKey(mechanism, destroyed, wrapped, secretTemplate);
+                    }
+                    else
+                    {
+                        (NativeCULong wrapping, NativeCULong key) = role == "C_WrapKey wrapped key"
+                            ? ((NativeCULong)kek.ObjectId, (NativeCULong)destroyed.ObjectId)
+                            : ((NativeCULong)destroyed.ObjectId, (NativeCULong)target.ObjectId);
+                        raw = () =>
+                        {
+                            using var scope = new MechanismParameterScope();
+                            CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                            return lowLevel.C_WrapKey(sid, in mech, wrapping, key, new byte[64], lengthOnly: false, out _);
+                        };
+                        viaTheLibrary = role == "C_WrapKey wrapped key"
+                            ? () => session.WrapKey(mechanism, kek, destroyed)
+                            : () => session.WrapKey(mechanism, destroyed, target);
+                    }
+                }
+                AssertRv(CKR.CKR_OK, lowLevel.C_DestroyObject(sid, (NativeCULong)destroyed.ObjectId), "C_DestroyObject");
+
+                CKR answer = raw();
+                AssertRvIn(answers is { } a ? [a] : spec, answer, $"{role} destroyed");
+                Assert.Empty(session.FindAllObjects([attrLabel]));
+                AssertDigestStillRuns(lowLevel, sid);
+
+                Exception? thrown = Record.Exception(viaTheLibrary);
+                Assert.True(thrown is Pkcs11ObjectException { } ex && ex.ReturnValue == answer,
+                    $"{role} destroyed, through the session core: expected a Pkcs11ObjectException with {answer}, got " +
+                    $"{(thrown is Pkcs11Exception p ? $"{p.GetType().Name} with {p.ReturnValue}" : thrown?.GetType().Name ?? "no exception")}.");
+                Assert.Empty(session.FindAllObjects([attrLabel]));
+            }
+            finally
+            {
+                foreach (ObjectHandle handle in kept)
+                    session.DestroyObject(handle);
+            }
         });
     }
 

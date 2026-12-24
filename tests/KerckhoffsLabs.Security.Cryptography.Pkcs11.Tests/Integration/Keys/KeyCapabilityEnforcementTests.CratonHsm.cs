@@ -35,4 +35,13 @@ public sealed class KeyCapabilityEnforcementTests_CratonHsm(CratonHsmBackendFixt
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void Decapsulate_WithDecapsulateFalse_IsKeyFunctionNotPermitted() => KeyCapabilityEnforcementTestCases.Assert_Kem_WithCapabilityFalse_IsKeyFunctionNotPermitted(_backend, encapsulate: false);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(KeyCapabilityEnforcementTestCases.AllowedMechanismLists), MemberType = typeof(KeyCapabilityEnforcementTestCases))]
+    public void AllowedMechanisms_AreEnforced(string row)
+    {
+        if (!row.EndsWith("names it", StringComparison.Ordinal) && !CratonHsmBackendFixture.CratonHsmEnforcesTheKeysAllowedMechanisms)
+            Assert.Skip("Craton HSM ignores a key's own CKA_ALLOWED_MECHANISMS (CratonHsmBackendFixture.CratonHsmEnforcesTheKeysAllowedMechanisms).");
+        KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row);
+    }
 }

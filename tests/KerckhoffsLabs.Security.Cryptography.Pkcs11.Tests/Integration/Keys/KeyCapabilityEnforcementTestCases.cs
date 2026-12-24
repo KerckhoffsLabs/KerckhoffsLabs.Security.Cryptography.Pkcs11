@@ -4,7 +4,9 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // CKM_AES_CBC_PAD is unauthenticated and gated by default; it is used here only as a convenient,
@@ -304,5 +306,200 @@ internal static class KeyCapabilityEnforcementTestCases
             finally { session.DestroyObject(privateKey); session.DestroyObject(publicKey); }
         }
         finally { TestKeys.LogoutIfRequired(backend, session); }
+    }
+
+    // === The key's own CKA_ALLOWED_MECHANISMS =================================
+
+    private static readonly string[] AllowedMechanismRoles = ["encrypt", "sign", "derive base", "wrapping key", "unwrapping key"];
+
+    /// <summary>
+    /// The key's role and its CKA_ALLOWED_MECHANISMS: "<c>role; names it</c>", "<c>role; names another</c>" or
+    /// "<c>role; empty</c>", the role one of encrypt, sign, derive base, wrapping key and unwrapping key.
+    /// </summary>
+    public static TheoryData<string> AllowedMechanismLists =>
+        [.. from role in AllowedMechanismRoles from list in (string[])["names it", "names another", "empty"] select $"{role}; {list}"];
+
+    // CKA_ALLOWED_MECHANISMS is "a list of mechanisms allowed to be used with this key" (PKCS#11 v3.2 §4.8, Table 26),
+    // and an empty list allows none: the key in each role (AES-CBC-PAD encryption, HMAC-SHA256, the base of HKDF or of
+    // CKM_CONCATENATE_BASE_AND_DATA, the wrapping and the unwrapping key of AES key wrap) does what its list names,
+    // and is refused a mechanism its list leaves out with CKR_KEY_FUNCTION_NOT_PERMITTED (§5.1.6) or
+    // CKR_MECHANISM_INVALID, which C_DeriveKey's and C_UnwrapKey's return lists name for it; a refused derive or
+    // unwrap makes no key (found by label). Each refused row first runs a key that names the mechanism, and skips if
+    // that is refused; a module that refuses the list, or does not give it back as set, skips. The other keys
+    // (the wrapped key, the key whose wrapping is unwrapped) carry no list. After pkcs11-check's QC4a object policy
+    // (https://github.com/mingulov/pkcs11-check, _object_policy.py, 0.3.1).
+    internal static void Assert_AllowedMechanisms_AreEnforced(IPkcs11Backend backend, string row)
+    {
+        string[] parts = row.Split("; ");
+        string role = parts[0], list = parts[1];
+        CKM mechanism = role switch
+        {
+            "encrypt" => CKM.CKM_AES_CBC_PAD,
+            "sign" => CKM.CKM_SHA256_HMAC,
+            "derive base" => backend.Supports(CKM.CKM_HKDF_DERIVE) ? CKM.CKM_HKDF_DERIVE : CKM.CKM_CONCATENATE_BASE_AND_DATA,
+            _ => backend.Supports(CKM.CKM_AES_KEY_WRAP) ? CKM.CKM_AES_KEY_WRAP : CKM.CKM_AES_KEY_WRAP_PAD,
+        };
+        backend.RequireMechanism(mechanism);
+        // Another mechanism of the key's type, so that the list itself is valid.
+        CKM other = role switch
+        {
+            "sign" => CKM.CKM_SHA512_HMAC,
+            "derive base" => CKM.CKM_SHA256_HMAC,
+            "encrypt" => CKM.CKM_AES_GCM,
+            _ => CKM.CKM_AES_CBC_PAD,
+        };
+        CKM[] allowed = list switch
+        {
+            "names it" => [mechanism],
+            "names another" => [other],
+            _ => [],
+        };
+
+        using var session = TestKeys.OpenLoggedInSession(backend);
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // CKM_CONCATENATE_BASE_AND_DATA, and a readable target
+        string label = $"kl-allowed-mechanisms-{Guid.NewGuid():N}";
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        var made = new List<ObjectHandle>();
+        using var buffers = new NativeBuffers();
+        byte[] value = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        byte[] wrapped = [];
+        try
+        {
+            // The key whose wrapping the unwrapping key unwraps, wrapped by a key of the same value with no list.
+            if (role == "unwrapping key")
+            {
+                ObjectHandle plainKek = CreateListedKey(session, made, role, value, null);
+                ObjectHandle target = TestKeys.ImportExtractableAesKey(session, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                made.Add(target);
+                wrapped = session.WrapKey(new Mechanism(mechanism), plainKek, target);
+            }
+
+            if (list != "names it")
+            {
+                try
+                {
+                    Use(CreateListedKey(session, made, role, value, [mechanism]));
+                }
+                catch (Pkcs11Exception ex)
+                {
+                    Assert.Skip($"{role}: the module refuses the key whose CKA_ALLOWED_MECHANISMS names {mechanism} ({ex.ReturnValue}), so a refusal shows nothing.");
+                    return;
+                }
+                foreach (ObjectHandle handle in session.FindAllObjects([attrLabel]))
+                {
+                    session.DestroyObject(handle);
+                    made.RemoveAll(h => h.ObjectId == handle.ObjectId);
+                }
+            }
+
+            ObjectHandle key;
+            try
+            {
+                key = CreateListedKey(session, made, role, value, allowed);
+            }
+            catch (Pkcs11Exception ex)
+            {
+                Assert.Skip($"The module refuses a key with {(allowed.Length == 0 ? "an empty" : "a")} CKA_ALLOWED_MECHANISMS ({ex.ReturnValue}).");
+                return;
+            }
+            using (var read = session.GetAttributeValue(key, [CKA.CKA_ALLOWED_MECHANISMS]))
+            {
+                if (read[0].CannotBeRead || !read[0].GetValueAsCkmArray().SequenceEqual(allowed))
+                    Assert.Skip("The module does not give the key's CKA_ALLOWED_MECHANISMS back as set.");
+            }
+
+            if (list == "names it")
+            {
+                Use(key);
+                return;
+            }
+            Exception? refusal = Record.Exception(() => Use(key));
+            List<ObjectHandle> left = session.FindAllObjects([attrLabel]);
+            made.AddRange(left);
+            Assert.True(refusal is Pkcs11Exception { ReturnValue: CKR.CKR_KEY_FUNCTION_NOT_PERMITTED or CKR.CKR_MECHANISM_INVALID },
+                $"{mechanism} with the {role} key whose CKA_ALLOWED_MECHANISMS is {(allowed.Length == 0 ? "empty" : $"[{string.Join(", ", allowed)}]")} " +
+                $"{(refusal is Pkcs11Exception p ? $"returned {p.ReturnValue}" : refusal is null ? "was done" : $"threw {refusal.GetType().Name}")}.");
+            Assert.True(left.Count == 0, $"The refused {role} use left {left.Count} object(s) behind.");
+        }
+        finally
+        {
+            foreach (ObjectHandle handle in made.DistinctBy(h => h.ObjectId))
+                session.DestroyObject(handle);
+            TestKeys.LogoutIfRequired(backend, session);
+        }
+
+        // The key in its role, with the mechanism; a key it makes carries the case's label.
+        void Use(ObjectHandle key)
+        {
+            using var attrSecret = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            switch (role)
+            {
+                case "encrypt":
+                    session.Encrypt(new Mechanism(mechanism, System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)), key, "probe"u8);
+                    break;
+                case "sign":
+                    session.Sign(new Mechanism(mechanism), key, "probe"u8);
+                    break;
+                case "derive base":
+                    {
+                        using var attrGeneric = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+                        using var attrLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, 32UL);
+                        List<ObjectAttribute> template = mechanism == CKM.CKM_HKDF_DERIVE
+                            ? [attrSecret, attrGeneric, attrToken, attrLen, attrLabel]
+                            : [attrSecret, attrGeneric, attrToken, attrLabel];
+                        Mechanism derive = mechanism == CKM.CKM_HKDF_DERIVE
+                            ? new Mechanism(mechanism, CkmHkdfParams.WithoutSalt(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, "kl"u8))
+                            : RawParameter.From(mechanism, new CK_KEY_DERIVATION_STRING_DATA { Data = buffers.Of(new byte[16]), Len = (NativeCULong)16UL });
+                        made.Add(session.DeriveKey(derive, key, template));
+                        break;
+                    }
+                case "wrapping key":
+                    {
+                        ObjectHandle target = TestKeys.ImportExtractableAesKey(session, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                        made.Add(target);
+                        session.WrapKey(new Mechanism(mechanism), key, target);
+                        break;
+                    }
+                default:
+                    {
+                        using var attrAes = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+                        using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+                        made.Add(session.UnwrapKey(new Mechanism(mechanism), key, wrapped, [attrSecret, attrAes, attrToken, attrEncrypt, attrLabel]));
+                        break;
+                    }
+            }
+        }
+    }
+
+    // A session secret key for the role (AES for encryption and key wrap, a generic secret for HMAC and derivation)
+    // with the usage the role needs, and CKA_ALLOWED_MECHANISMS when allowed is not null.
+    private static ObjectHandle CreateListedKey(Pkcs11SessionCore session, List<ObjectHandle> made, string role, byte[] value, CKM[]? allowed)
+    {
+        bool aes = role is "encrypt" or "wrapping key" or "unwrapping key";
+        CKA usage = role switch
+        {
+            "encrypt" => CKA.CKA_ENCRYPT,
+            "sign" => CKA.CKA_SIGN,
+            "derive base" => CKA.CKA_DERIVE,
+            "wrapping key" => CKA.CKA_WRAP,
+            _ => CKA.CKA_UNWRAP,
+        };
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrType = new ObjectAttribute(CKA.CKA_KEY_TYPE, aes ? CKK.CKK_AES : CKK.CKK_GENERIC_SECRET);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrUsage = new ObjectAttribute(usage, true);
+        // The unwrapping key's plain twin wraps the target.
+        using var attrWrap = new ObjectAttribute(CKA.CKA_WRAP, true);
+        using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+        using var attrAllowed = allowed is null ? null : new ObjectAttribute(CKA.CKA_ALLOWED_MECHANISMS, allowed);
+        List<ObjectAttribute> template = [attrClass, attrType, attrToken, attrUsage, attrValue];
+        if (allowed is null && role == "unwrapping key")
+            template.Add(attrWrap);
+        if (attrAllowed is not null)
+            template.Add(attrAllowed);
+        ObjectHandle handle = session.CreateObject(template);
+        made.Add(handle);
+        return handle;
     }
 }

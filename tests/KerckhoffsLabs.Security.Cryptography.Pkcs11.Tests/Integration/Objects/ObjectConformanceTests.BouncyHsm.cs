@@ -111,7 +111,7 @@ public sealed class ObjectConformanceTests_BouncyHsm(BouncyHsmBackendFixture bac
     public void KeyComponent_IsReadOnly(string component)
     {
         if (!BouncyHsmBackendFixture.KeyComponentIsFixed(component))
-            Assert.Skip("BouncyHsm lets C_SetAttributeValue change a public key's CKA_PUBLIC_EXPONENT or CKA_EC_POINT.");
+            Assert.Skip("BouncyHsm lets C_SetAttributeValue change a public key's CKA_PUBLIC_EXPONENT or CKA_EC_POINT, or an RSA private key's CKA_PRIVATE_EXPONENT or CKA_PRIME_1.");
         ObjectConformanceTestCases.Assert_KeyComponent_IsReadOnly(_backend, component);
     }
 
@@ -176,4 +176,11 @@ public sealed class ObjectConformanceTests_BouncyHsm(BouncyHsmBackendFixture bac
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.TrustedKeyRefusalAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm makes a CKA_TRUSTED key for the user")]
     [MemberData(nameof(ObjectConformanceTestCases.TrustedByTheUser), MemberType = typeof(ObjectConformanceTestCases))]
     public void TrustedKeyByTheUser_IsRefused(string call) => ObjectConformanceTestCases.Assert_TrustedKeyByTheUser_IsRefused(_backend, call);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey() => ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
 }

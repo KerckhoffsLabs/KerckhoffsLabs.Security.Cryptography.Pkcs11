@@ -3,6 +3,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
@@ -261,5 +262,69 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_DEVICE_ERROR", StringComparison.Ordinal),
             $"NSS no longer answers an over-long raw RSA C_Sign with CKR_DEVICE_ERROR ({failure?.Message ?? "the case passes"}): make " +
             "NssBackendFixture.NssRefusesOverlongRawRsaSignData true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void PrivateSecondKey_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_PrivateKeyAsTheSecondKey_IsRefused(_backend, "EC"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("holds the private key's bytes", StringComparison.Ordinal),
+            $"NSS no longer puts an EC private key into CKM_CONCATENATE_BASE_AND_KEY's result ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssRefusesAPrivateSecondKey true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(BaseKeyProtectionTestCases.ParameterKeysThatMayNotDerive), MemberType = typeof(BaseKeyProtectionTestCases))]
+    public void ParameterKeyWithDeriveFalse_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made a key", StringComparison.Ordinal),
+            $"NSS no longer derives with a parameter key whose CKA_DERIVE is FALSE ({row}: {failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssChecksTheParameterKeysDerive true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("encrypt; empty")]
+    [InlineData("sign; names another")]
+    [InlineData("derive base; names another")]
+    [InlineData("wrapping key; empty")]
+    [InlineData("unwrapping key; names another")]
+    public void KeysAllowedMechanisms_QuirkStillPresent(string row)
+    {
+        Exception? failure = Record.Exception(() => KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced(_backend, row));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was done", StringComparison.Ordinal),
+            $"NSS now holds a key to its CKA_ALLOWED_MECHANISMS ({row}: {failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssEnforcesTheKeysAllowedMechanisms true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void WrapWithTrusted_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_WrapWithTrustedKey_IsNotWrappedUnderAnUntrustedKey(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("gave the wrapped key", StringComparison.Ordinal),
+            $"NSS no longer wraps a CKA_WRAP_WITH_TRUSTED key under an untrusted KEK ({failure?.Message ?? "the case passes"}): make " +
+            "NssBackendFixture.NssHoldsAWrapWithTrustedKeyToATrustedKek true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("C_WrapKey wrapping key")]
+    [InlineData("C_UnwrapKey unwrapping key")]
+    public void DestroyedKeyRole_QuirkStillPresent(string role)
+    {
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_DestroyedKeyInARole_IsReportedByItsRole(_backend, role));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was expected to return", StringComparison.Ordinal),
+            $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssNamesADestroyedKeysRole to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("CKA_ALLOWED_MECHANISMS, wider")]
+    [InlineData("CKA_ALLOWED_MECHANISMS, narrower")]
+    public void AllowedMechanismsInACopy_QuirkStillPresent(string change)
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange(_backend, change));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("A copy changed CKA_ALLOWED_MECHANISMS", StringComparison.Ordinal),
+            $"NSS no longer lets a copy change CKA_ALLOWED_MECHANISMS ({change}: {failure?.Message ?? "the case passes"}): lift that " +
+            "row's gate in ObjectConformanceTests_Nss.CopyObject_CannotMakeThatChange and delete this test.");
     }
 }

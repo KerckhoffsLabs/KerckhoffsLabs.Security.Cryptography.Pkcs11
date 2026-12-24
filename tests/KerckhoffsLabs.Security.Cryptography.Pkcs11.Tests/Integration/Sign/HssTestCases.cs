@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
@@ -107,13 +108,41 @@ internal static class HssTestCases
         });
     }
 
+    // An HSS private key holds the state of its one-time keys, and a copy would hold the same state: the two could sign
+    // with the same leaf, which lets anyone forge LMS signatures (RFC 8554 §5.2). PKCS#11 v3.2 §6.65 makes CKA_COPYABLE
+    // FALSE for it, so the key reads CKA_COPYABLE = FALSE and C_CopyObject is refused (any Pkcs11Exception; §5.7.2 names
+    // CKR_ACTION_PROHIBITED) and makes nothing. After pkcs11-check's test_hss_private_key_cannot_be_copied
+    // (https://github.com/mingulov/pkcs11-check, test_stateful_sigs.py, 0.3.1).
+    internal static void Assert_Hss_PrivateKey_CannotBeCopied(IPkcs11Backend backend)
+    {
+        WithHssKey(backend, 1, (session, key) =>
+        {
+            using (var attrs = key.GetAttributeValue(KeyHandlePart.Private, CKA.CKA_COPYABLE))
+                Assert.False(attrs[0].GetValueAsBool(), "An HSS private key is CKA_COPYABLE.");
+
+            string label = $"hss-copy-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            ObjectHandle? copy = null;
+            Exception? refusal = Record.Exception(() => copy = session.Core.CopyObject(key.PrivateHandle, [attrLabel]));
+            List<ObjectHandle> left = session.Core.FindAllObjects([attrLabel]);
+            foreach (ObjectHandle handle in left)
+                session.Core.DestroyObject(handle);
+            Assert.True(copy is null && refusal is Pkcs11Exception,
+                $"C_CopyObject of an HSS private key {(copy is null ? $"threw {refusal?.GetType().Name}" : "made a copy that shares its one-time keys")}.");
+            Assert.Empty(left);
+        });
+    }
+
     private static ulong KeysRemaining(Pkcs11Key key)
     {
         using var attrs = key.GetAttributeValue(KeyHandlePart.Private, CKA.CKA_HSS_KEYS_REMAINING);
         return attrs[0].GetValueAsUlong();
     }
 
-    private static void WithHssKey(IPkcs11Backend backend, int levels, Action<Pkcs11Key> body)
+    private static void WithHssKey(IPkcs11Backend backend, int levels, Action<Pkcs11Key> body) =>
+        WithHssKey(backend, levels, (_, key) => body(key));
+
+    private static void WithHssKey(IPkcs11Backend backend, int levels, Action<Pkcs11Session, Pkcs11Key> body)
     {
         if (!backend.Supports(CKM.CKM_HSS_KEY_PAIR_GEN))
             Assert.Skip("Backend does not advertise CKM_HSS_KEY_PAIR_GEN.");
@@ -150,7 +179,7 @@ internal static class HssTestCases
         using var key = session.GenerateKeyPair(new Mechanism(CKM.CKM_HSS_KEY_PAIR_GEN), pubTpl, privTpl);
         try
         {
-            body(key);
+            body(session, key);
         }
         finally
         {

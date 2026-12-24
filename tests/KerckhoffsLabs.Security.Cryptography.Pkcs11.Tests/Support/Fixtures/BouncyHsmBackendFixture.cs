@@ -187,9 +187,22 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool BouncyHsmFixesKeyMaterial = false;
 
-    /// <summary>Whether a key component row runs: see <see cref="BouncyHsmFixesKeyMaterial"/>.</summary>
-    public static bool KeyComponentIsFixed(string component) =>
-        BouncyHsmFixesKeyMaterial || component is not ("RSA CKA_PUBLIC_EXPONENT" or "EC CKA_EC_POINT");
+    /// <summary>
+    /// False while <c>C_SetAttributeValue</c> changes the private material of an RSA private key: a new
+    /// <c>CKA_PRIVATE_EXPONENT</c> or <c>CKA_PRIME_1</c> answers <c>CKR_OK</c>, so a session can swap a key it knows in
+    /// under the original's label and ID. PKCS#11 v3.2 §6.1.4 (no footnote 8), §4.1.2: <c>CKR_ATTRIBUTE_READ_ONLY</c>.
+    /// An EC private key's <c>CKA_VALUE</c> is refused. Not yet reported upstream.
+    /// BouncyHsmQuirkTests.PrivateKeyMaterialChange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmFixesPrivateKeyMaterial = false;
+
+    /// <summary>Whether a key component row runs: see <see cref="BouncyHsmFixesKeyMaterial"/> and <see cref="BouncyHsmFixesPrivateKeyMaterial"/>.</summary>
+    public static bool KeyComponentIsFixed(string component) => component switch
+    {
+        "RSA CKA_PUBLIC_EXPONENT" or "EC CKA_EC_POINT" => BouncyHsmFixesKeyMaterial,
+        "RSA CKA_PRIVATE_EXPONENT" or "RSA CKA_PRIME_1" => BouncyHsmFixesPrivateKeyMaterial,
+        _ => true,
+    };
 
     /// <summary>
     /// False while <c>C_SetAttributeValue</c> changes <c>CKA_MODIFIABLE</c> of an existing object with <c>CKR_OK</c>.
@@ -485,6 +498,36 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// it is fixed.
     /// </summary>
     public const bool BouncyHsmFeedsZToTheKdfUnpadded = false;
+
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> takes a salt key (CKF_HKDF_SALT_KEY) whose <c>CKA_DERIVE</c> is FALSE:
+    /// only the base key's flag is checked. The salt key keys HKDF's extract step (PKCS#11 v3.2 §6.62); §6.62.3 does not bind
+    /// its CKA_DERIVE in so many words, so this is our reading of Table 26
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeyWithDeriveFalse_IsRefused). Not yet reported upstream.
+    /// BouncyHsmQuirkTests.SaltKeyWithDeriveFalse_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmChecksTheSaltKeysDerive = false;
+
+    /// <summary>
+    /// False while a destroyed key's handle answers <c>CKR_OBJECT_HANDLE_INVALID</c> in every role of C_WrapKey,
+    /// C_UnwrapKey, C_DeriveKey, C_EncapsulateKey and C_DecapsulateKey. PKCS#11 v3.2 §5.1.6 and §5.18 give <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> for C_WrapKey's wrapping key,
+    /// <c>CKR_UNWRAPPING_KEY_HANDLE_INVALID</c> for C_UnwrapKey's and <c>CKR_KEY_HANDLE_INVALID</c> for the key wrapped and
+    /// the derive base key; nothing is made either way, and the library raises <c>Pkcs11ObjectException</c> for all of them. Not yet reported upstream.
+    /// BouncyHsmQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmNamesADestroyedKeysRole = false;
+
+    /// <summary>The code a destroyed key's handle in <paramref name="role"/> answers while <see cref="BouncyHsmNamesADestroyedKeysRole"/> is false, or null for the spec's.</summary>
+    public static CKR? DestroyedKeyAnswer(string role) => BouncyHsmNamesADestroyedKeysRole ? null : role switch
+    {
+        "C_WrapKey wrapping key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_WrapKey wrapped key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_UnwrapKey unwrapping key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DeriveKey base key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_EncapsulateKey public key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        "C_DecapsulateKey private key" => CKR.CKR_OBJECT_HANDLE_INVALID,
+        _ => null,
+    };
 
     public BouncyHsmBackendFixture()
     {
