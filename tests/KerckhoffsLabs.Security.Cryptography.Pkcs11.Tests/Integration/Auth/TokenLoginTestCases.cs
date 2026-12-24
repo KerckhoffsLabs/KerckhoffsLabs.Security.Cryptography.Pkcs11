@@ -427,17 +427,20 @@ internal static class TokenLoginTestCases
 
     // A key pair whose private half has CKA_ALWAYS_AUTHENTICATE = TRUE: P-256 for signing, or RSA-2048 for
     // decryption. tokenMarksTheKey leaves the attribute out of the template, for a token that sets it itself (BouncyHsm's
-    // qualified area); a key the token did not mark then skips the case.
-    private static Pkcs11Key NewAlwaysAuthenticateKey(Pkcs11Session session, bool decrypt, bool tokenKeys, bool tokenMarksTheKey)
+    // qualified area); a key the token did not mark then skips the case. alsoSigns gives a decryption key pair the
+    // signature usages too, for a token whose RSA keys always have both (a TPM key: tpm2-pkcs11 refuses
+    // CKA_VERIFY = FALSE with CKR_GENERAL_ERROR, "User specified and TPM specified attr mismatch").
+    private static Pkcs11Key NewAlwaysAuthenticateKey(Pkcs11Session session, bool decrypt, bool tokenKeys, bool tokenMarksTheKey,
+        bool alsoSigns = false)
     {
         string label = $"kl-login-aa-{Guid.NewGuid():N}";
         byte[] id = TestKeys.IdFor(label);
         PublicKeyTemplateBuilder publicBuilder = decrypt
-            ? ObjectTemplate.ForPublicKey(CKK.CKK_RSA).ModulusBits(2048).PublicExponent([0x01, 0x00, 0x01]).Encrypt()
+            ? ObjectTemplate.ForPublicKey(CKK.CKK_RSA).ModulusBits(2048).PublicExponent([0x01, 0x00, 0x01]).Encrypt().Verify(alsoSigns)
             : ObjectTemplate.ForPublicKey(CKK.CKK_EC).EcParams(Pkcs11ECCurve.NamedCurves.NistP256.GetEcParams()).Verify();
         using var publicTemplate = publicBuilder.Label(label).Id(id).OnToken(tokenKeys).Build();
         PrivateKeyTemplateBuilder privateBuilder = decrypt
-            ? ObjectTemplate.ForPrivateKey(CKK.CKK_RSA).Decrypt()
+            ? ObjectTemplate.ForPrivateKey(CKK.CKK_RSA).Decrypt().Sign(alsoSigns)
             : ObjectTemplate.ForPrivateKey(CKK.CKK_EC).Sign();
         if (!tokenMarksTheKey)
             privateBuilder = privateBuilder.Attribute(CKA.CKA_ALWAYS_AUTHENTICATE, true);
@@ -561,10 +564,11 @@ internal static class TokenLoginTestCases
     /// decryption asks for the PIN once, including one into a destination too short for the plaintext, where the
     /// library meets <c>CKR_BUFFER_TOO_SMALL</c> and finishes the operation in a buffer of its own with no new context
     /// login; and every context login sent was accepted. Through the raw dispatch, as for signing: a length query and
-    /// <c>CKR_BUFFER_TOO_SMALL</c> keep the login for the decryption, which uses it up.
+    /// <c>CKR_BUFFER_TOO_SMALL</c> keep the login for the decryption, which uses it up. <c>alsoSigns</c> gives the key
+    /// pair the signature usages too, on a token whose RSA keys always have both.
     /// </summary>
     internal static void Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(IPkcs11Backend backend, bool tokenKeys = false,
-        bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null)
+        bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null, bool alsoSigns = false)
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login.");
@@ -573,7 +577,7 @@ internal static class TokenLoginTestCases
 
         using Pkcs11Login login = LogIn(backend);
         using Pkcs11Session session = login.OpenSession();
-        using Pkcs11Key key = NewAlwaysAuthenticateKey(session, decrypt: true, tokenKeys, tokenMarksTheKey);
+        using Pkcs11Key key = NewAlwaysAuthenticateKey(session, decrypt: true, tokenKeys, tokenMarksTheKey, alsoSigns);
         try
         {
             Mechanism oaep = Pkcs11MechanismMap.RsaOaep(HashAlgorithmName.SHA256);
