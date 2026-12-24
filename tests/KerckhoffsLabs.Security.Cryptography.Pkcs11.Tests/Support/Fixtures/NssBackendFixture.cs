@@ -843,6 +843,15 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
     /// <see cref="NssEndsAnOperationOnANullMechanism"/>.</summary>
     public static bool NullMechanismInitAvailable => NssAvailable && NssEndsAnOperationOnANullMechanism;
+
+    // === C_GetObjectSize of a handle that names nothing (BL-226) ===
+
+    /// <summary>
+    /// False while softoken's <c>NSC_GetObjectSize</c> is a stub that answers CKR_OK and a size of 0 for any handle,
+    /// one that names no object included, where PKCS#11 v3.2 §5.7.4 has CKR_OBJECT_HANDLE_INVALID. Pinned by
+    /// <c>NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool NssChecksTheHandleInGetObjectSize = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

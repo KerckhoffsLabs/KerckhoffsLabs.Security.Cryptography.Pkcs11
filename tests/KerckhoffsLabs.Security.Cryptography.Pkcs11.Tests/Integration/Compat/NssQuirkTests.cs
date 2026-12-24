@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
@@ -470,5 +471,20 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
             $"NSS softoken now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
             "NssBackendFixture.NssEndsAnOperationOnANullMechanism to true and delete this test.");
+    }
+
+    // === C_GetObjectSize of a handle that names nothing (BL-226) ===
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void ObjectSizeOfNoObject_QuirkStillPresent()
+    {
+        using var session = TestKeys.OpenLoggedInSession(_backend);
+        try
+        {
+            CKR rv = _backend.Library.LowLevelLibrary!.C_GetObjectSize((NativeCULong)session.SessionId, (NativeCULong)0UL, out NativeCULong _);
+            Assert.True(rv == CKR.CKR_OK,
+                $"C_GetObjectSize of CK_INVALID_HANDLE now answers {rv}: set NssBackendFixture.NssChecksTheHandleInGetObjectSize to true and delete this test.");
+        }
+        finally { TestKeys.LogoutIfRequired(_backend, session); }
     }
 }

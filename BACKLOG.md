@@ -1334,6 +1334,26 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (lifecycle and read-back)
 
+### [BL-226] Report NSS answering C_GetObjectSize with CKR_OK for a handle that names no object
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/NssBackendFixture.cs` (`NssChecksTheHandleInGetObjectSize`); `vendor/nss/lib/softoken/pkcs11.c` (`NSC_GetObjectSize`)
+- **Problem:** softoken's `NSC_GetObjectSize` is a stub that sets the size to 0 and answers `CKR_OK` for any handle, `CK_INVALID_HANDLE` and the top of the range included; PKCS#11 v3.2 §5.7.4 has `CKR_OBJECT_HANDLE_INVALID`. Every other object function, and every other backend, answers that code. The library does not call `C_GetObjectSize`, so callers are not affected. Found with `OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid`.
+- **Proposed action:** Report it upstream; low priority. After a `vendor/nss` bump with the fix, `NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
+### [BL-227] Report tpm2-pkcs11 answering CKR_KEY_HANDLE_INVALID for an object handle that names nothing
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/Tpm2Pkcs11BackendFixture.cs` (`Tpm2Pkcs11NamesAnObjectHandleInvalid`)
+- **Problem:** `C_GetAttributeValue`, `C_SetAttributeValue` and `C_DestroyObject` of `CK_INVALID_HANDLE`, 0xFFFFFFFF or the largest `CK_ULONG` answer `CKR_KEY_HANDLE_INVALID`; PKCS#11 v3.2 §5.1.6 keeps that code for a key argument and has `CKR_OBJECT_HANDLE_INVALID` for an object. Seen on the swtpm/esysdb and tcgtpm/fapi legs of tpm2-pkcs11 0207c34. The library raises `Pkcs11ObjectException` for both codes, so callers are not affected. Found with `OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid`, whose tpm2-pkcs11 wrapper records the answer and fails once it changes.
+- **Proposed action:** Report it upstream; low priority. After a `vendor/tpm2-pkcs11` bump with the fix, set the flag to true.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
 ## PKCS#11 v3.2 Coverage Matrix
 
 **Corrected 2026-08-11:** the three public-façade rows below marked ❌ were previously recorded as ✅. A grep over `Internal/`, `Algorithms/`, `Objects/` and the root types finds no caller for `C_SignUpdate`, `C_SignFinal` or `C_SignRecover`, while `C_EncryptUpdate`/`C_DigestUpdate`/`C_VerifyUpdate` all have callers — and `Pkcs11Key`/`Pkcs11Session` expose no `Stream` overload at all. See BL-087 and BL-099.
