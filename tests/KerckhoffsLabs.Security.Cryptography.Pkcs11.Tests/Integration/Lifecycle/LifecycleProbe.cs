@@ -45,9 +45,12 @@ internal static class LifecycleProbe
     /// <param name="moduleParameters">The module's C_Initialize parameters (NSS's configuration string).</param>
     /// <param name="makesKeys">False for a token that cannot make a session AES key or EC key pair, whose workers
     /// then use only sessions and the RNG.</param>
-    internal static void Assert_Completes(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters = null, bool makesKeys = true)
+    /// <param name="environment">Variables the child gets on top of this process's environment: the module's
+    /// configuration where another fixture can set the same process-wide variable.</param>
+    internal static void Assert_Completes(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters = null, bool makesKeys = true,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
-        (int exitCode, string result, string output) = Run(backend, scenario, moduleParameters, makesKeys);
+        (int exitCode, string result, string output) = Run(backend, scenario, moduleParameters, makesKeys, environment);
         Assert.True(exitCode == 0 && result == Completed,
             $"The {scenario} probe process ended with exit code {exitCode} and result '{result}':\n{Tail(output)}");
     }
@@ -56,7 +59,7 @@ internal static class LifecycleProbe
     /// <returns>The child's exit code (128 + the signal's number when a signal ended it), what it wrote to its result
     /// file (empty when nothing), and its output.</returns>
     internal static (int ExitCode, string Result, string Output) Run(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters,
-        bool makesKeys = true)
+        bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null)
     {
         string resultPath = Path.Join(Path.GetTempPath(), $"lifecycle-probe-{Guid.NewGuid():N}.txt");
         var start = new ProcessStartInfo(DotnetHost())
@@ -67,9 +70,17 @@ internal static class LifecycleProbe
             UseShellExecute = false,
         };
         start.ArgumentList.Add(typeof(LifecycleProbeChild).Assembly.Location);
+        // The coverage leg builds the Microsoft.Testing.Platform entry point, whose options differ from the in-process
+        // console runner's.
+#if MTP_RUNNER
+        start.ArgumentList.Add("--filter-method");
+        start.ArgumentList.Add($"{typeof(LifecycleProbeChild).FullName}.{nameof(LifecycleProbeChild.Run)}");
+        start.ArgumentList.Add("--no-ansi");
+#else
         start.ArgumentList.Add("-method");
         start.ArgumentList.Add($"{typeof(LifecycleProbeChild).FullName}.{nameof(LifecycleProbeChild.Run)}");
         start.ArgumentList.Add("-noColor");
+#endif
         // The child inherits the fixture's environment (the module's configuration), plus what it is to probe.
         start.Environment[LifecycleProbeChild.LibraryVariable] = backend.LibraryPath;
         start.Environment[LifecycleProbeChild.TokenVariable] = backend.TokenLabel;
@@ -80,6 +91,8 @@ internal static class LifecycleProbe
         start.Environment[LifecycleProbeChild.ResultVariable] = resultPath;
         if (moduleParameters is not null)
             start.Environment[LifecycleProbeChild.ParametersVariable] = moduleParameters;
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+            start.Environment[name] = value;
 
         try
         {

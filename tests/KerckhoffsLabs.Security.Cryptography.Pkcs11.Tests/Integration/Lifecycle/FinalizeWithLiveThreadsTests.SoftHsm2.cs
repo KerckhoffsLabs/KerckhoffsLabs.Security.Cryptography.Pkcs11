@@ -9,5 +9,9 @@ public sealed class FinalizeWithLiveThreadsTests_SoftHsm(SoftHsmBackendFixture b
     private readonly SoftHsmBackendFixture _backend = backend;
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
-    public void FinalizeWithLiveThreads_Survives() => LifecycleProbe.Assert_Completes(_backend, ProbeScenario.FinalizeWithLiveThreads);
+    public void FinalizeWithLiveThreads_Survives()
+    {
+        // The gate fixture points the process-wide SOFTHSM2_CONF at its own token store, so name this fixture's.
+        LifecycleProbe.Assert_Completes(_backend, ProbeScenario.FinalizeWithLiveThreads, environment: _backend.ChildEnvironment);
+    }
 }

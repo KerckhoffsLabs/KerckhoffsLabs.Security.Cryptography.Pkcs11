@@ -121,6 +121,12 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // Parent directory that SoftHSM2 creates UUID token subdirs inside.
     private readonly string _tokenStoreDir;
     private readonly string _configPath;
+
+    /// <summary>
+    /// What a child process needs to load this fixture's tokens: <c>SOFTHSM2_CONF</c> names this fixture's
+    /// configuration, which the process-wide value may not, as <see cref="SoftHsmGateBackendFixture"/> sets it too.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string> ChildEnvironment => new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _configPath };
     private readonly string _utilPath;
 
     public static bool SoftHsmAvailable =>
