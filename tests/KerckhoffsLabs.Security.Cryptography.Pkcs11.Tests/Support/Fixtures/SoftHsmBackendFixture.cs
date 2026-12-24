@@ -240,6 +240,17 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public const bool SoftHsmRefusesAMalformedEcdhPeerAsInvalid = false;
 
     /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_GENERAL_ERROR</c> for a peer value of 0, 1, p
+    /// − 1, p or p + 1 on the RFC 3526 2048-bit group; an empty one is refused as it should be. Each is refused and
+    /// makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_PUBLIC_KEY_INVALID</c> for the
+    /// other party's public key. SoftHsmQuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid = false;
+
+    /// <summary>The code an out-of-range DH peer answers while <see cref="SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
+    public static CKR? DhPeerAnswer(string peer) => SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid || peer == "empty" ? null : CKR.CKR_GENERAL_ERROR;
+
+    /// <summary>
     /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> on P-256 for a generic secret with <c>CKA_VALUE_LEN</c> 33, one
     /// byte more than the secret, answers <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §6.3.17 (the mechanism only
     /// truncates), §4.1 and §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or

@@ -403,4 +403,15 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
             $"C_DeriveKey(CKM_HKDF_DERIVE) with prfHashMechanism CKM_SHA256_HMAC no longer makes a key (got {rv}): set " +
             "NssBackendFixture.NssRefusesAnHmacAsTheHkdfPrf to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void DhPeerOutOfRange_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_DH_PKCS_DERIVE);
+        var (rv, _) = Derive.DhDeriveTestCases.DeriveDhWithPeer(_backend, "p − 1");
+
+        Assert.True(rv == CKR.CKR_HOST_MEMORY,
+            $"C_DeriveKey(CKM_DH_PKCS_DERIVE) with the peer value p − 1 no longer answers CKR_HOST_MEMORY (got {rv}): set " +
+            "NssBackendFixture.NssRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
+    }
 }

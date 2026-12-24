@@ -322,6 +322,17 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     public const bool KryopticRefusesAnHmacAsTheHkdfPrf = false;
 
     /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_KEY_INDIGESTIBLE</c> for a peer value of 0, 1,
+    /// p − 1, p or p + 1 on the RFC 3526 2048-bit group; an empty one is refused as it should be. Each is refused and
+    /// makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_PUBLIC_KEY_INVALID</c> for the
+    /// other party's public key. KryopticQuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticRefusesAnOutOfRangeDhPeerAsInvalid = false;
+
+    /// <summary>The code an out-of-range DH peer answers while <see cref="KryopticRefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
+    public static CKR? DhPeerAnswer(string peer) => KryopticRefusesAnOutOfRangeDhPeerAsInvalid || peer == "empty" ? null : CKR.CKR_KEY_INDIGESTIBLE;
+
+    /// <summary>
     /// False while <c>CKF_*_PIN_COUNT_LOW</c> is set only when two or three tries are left, and cleared with one left
     /// (<c>user_flags</c>, <c>src/storage/format.rs</c>, of the 10 tries <c>MAX_LOGIN_ATTEMPTS</c> gives a PIN): the first
     /// seven wrong user PINs, and a wrong SO PIN, raise no flag, and the ninth gives <c>CKF_USER_PIN_FINAL_TRY</c>

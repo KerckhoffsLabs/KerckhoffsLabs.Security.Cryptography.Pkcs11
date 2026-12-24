@@ -736,6 +736,16 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
 
+### [BL-218] Report the codes SoftHSM2, Kryoptic, NSS and wolfPKCS11 give an out-of-range DH peer
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/{SoftHsm,Kryoptic,Nss,WolfPkcs11}BackendFixture.cs` (`*RefusesAnOutOfRangeDhPeerAsInvalid`, `DhPeerAnswer`)
+- **Problem:** `C_DeriveKey(CKM_DH_PKCS_DERIVE)` with a peer value of 0, 1, p − 1, p or p + 1 is refused on every backend that has the mechanism, and makes no key, so none derives a small-subgroup secret. The codes are not the spec's (PKCS#11 v3.2 §5.1.6: `CKR_MECHANISM_PARAM_INVALID`, or `CKR_PUBLIC_KEY_INVALID`): SoftHSM2 `CKR_GENERAL_ERROR`, Kryoptic `CKR_KEY_INDIGESTIBLE`, wolfPKCS11 `CKR_FUNCTION_FAILED`, and NSS `CKR_HOST_MEMORY` (sftk_DeriveKey maps any freebl DH_Derive failure so), an empty peer included. A caller cannot tell a bad peer from a failing or exhausted token; FreeHSM answers as the spec says. Found with `DhDeriveTestCases.Assert_DhPkcs_PeerOutOfRange_IsRefused`.
+- **Proposed action:** Report it upstream; NSS's mapping is the most misleading. Each backend's `DhPeerOutOfRange_QuirkStillPresent` fails once its module is fixed; then set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low

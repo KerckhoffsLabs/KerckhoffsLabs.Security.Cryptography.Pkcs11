@@ -270,6 +270,17 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     public const bool WolfPkcs11RefusesAMalformedEcdhPeerAsInvalid = false;
 
     /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_FUNCTION_FAILED</c> for a peer value of 0, 1,
+    /// p − 1, p or p + 1 on the RFC 3526 2048-bit group; an empty one is refused as it should be. Each is refused and
+    /// makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_PUBLIC_KEY_INVALID</c> for the
+    /// other party's public key. WolfPkcs11QuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool WolfPkcs11RefusesAnOutOfRangeDhPeerAsInvalid = false;
+
+    /// <summary>The code an out-of-range DH peer answers while <see cref="WolfPkcs11RefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
+    public static CKR? DhPeerAnswer(string peer) => WolfPkcs11RefusesAnOutOfRangeDhPeerAsInvalid || peer == "empty" ? null : CKR.CKR_FUNCTION_FAILED;
+
+    /// <summary>
     /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with SHA-256 and <c>CKA_VALUE_LEN</c> 8161 (255 x 32 + 1, past
     /// RFC 5869's limit) answers <c>CKR_FUNCTION_FAILED</c> (wolfCrypt's refusal, mapped so); 2^32 + 1 and a salt key
     /// that is no secret key are refused as they should be. PKCS#11 v3.2 §6.62.3 (RFC 5869), §4.1 and §5.1.6:

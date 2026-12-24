@@ -376,6 +376,18 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// than follows). PKCS#11 v3.2 §6.3.16, §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.</summary>
     public const bool NssRefusesAMalformedEcdhPeerAsInvalid = false;
 
+    /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_HOST_MEMORY</c> (freebl's DH_Derive refusing
+    /// it, mapped so in sftk_DeriveKey) for a peer value of 0, 1, p − 1, p or p + 1 on the RFC 3526 2048-bit group; an
+    /// empty one too. Each is refused and makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or
+    /// <c>CKR_PUBLIC_KEY_INVALID</c> for the other party's public key. NssQuirkTests.DhPeerOutOfRange_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesAnOutOfRangeDhPeerAsInvalid = false;
+
+    /// <summary>The code an out-of-range DH peer answers while <see cref="NssRefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
+    public static CKR? DhPeerAnswer(string peer) => NssRefusesAnOutOfRangeDhPeerAsInvalid ? null : CKR.CKR_HOST_MEMORY;
+
     /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> on P-256 for a generic secret with <c>CKA_VALUE_LEN</c>
     /// 33, one byte more than the secret, answers <c>CKR_OK</c>. PKCS#11 v3.2 §6.3.17 (the mechanism only truncates),
     /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
