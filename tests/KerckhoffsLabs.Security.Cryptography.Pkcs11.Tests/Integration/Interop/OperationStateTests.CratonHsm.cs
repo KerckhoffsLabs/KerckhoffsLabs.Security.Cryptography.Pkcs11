@@ -82,4 +82,8 @@ public sealed class OperationStateTests_CratonHsm(CratonHsmBackendFixture backen
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(OperationStateTestCases.KeysOfAnotherFamily), MemberType = typeof(OperationStateTestCases))]
     public void KeyOfAnotherFamily_IsKeyTypeInconsistent(string misuse) => OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(OperationStateTestCases.NullMechanismInits), MemberType = typeof(OperationStateTestCases))]
+    public void NullMechanismInit_EndsTheOperation(string operation) => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, operation);
 }

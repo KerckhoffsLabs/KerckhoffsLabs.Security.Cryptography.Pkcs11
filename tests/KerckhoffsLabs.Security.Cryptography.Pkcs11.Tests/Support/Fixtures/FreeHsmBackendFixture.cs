@@ -250,6 +250,19 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// application that keeps its threads is exposed.
     /// </summary>
     public const bool FreeHsmUnloadLeavesOtherThreadsSafe = false;
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    /// <summary>
+    /// False while FreeHSM, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
+    /// v3.0 and later define as ending the active operation of that kind, with CKR_ARGUMENTS_BAD, and leaves the operation
+    /// active. Pinned by <c>FreeHsmQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool FreeHsmEndsAnOperationOnANullMechanism = false;
+
+    /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
+    /// <see cref="FreeHsmEndsAnOperationOnANullMechanism"/>.</summary>
+    public static bool NullMechanismInitAvailable => FreeHsmAvailable && FreeHsmEndsAnOperationOnANullMechanism;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>

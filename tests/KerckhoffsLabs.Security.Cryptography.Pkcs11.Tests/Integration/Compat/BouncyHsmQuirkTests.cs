@@ -804,4 +804,17 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"An ML-DSA-65 private key whose seed contradicts its CKA_VALUE is no longer made ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmChecksTheSeedOfAnImportedMlDsaKey to true and delete this test.");
     }
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void NullMechanismInit_QuirkStillPresent()
+    {
+        if (!_backend.Library.LowLevelLibrary!.IsBoundThroughV3Interface)
+            Assert.Skip("The module is bound through its v2.40 function list.");
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, "Digest"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
+            $"BouncyHsm now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmEndsAnOperationOnANullMechanism to true and delete this test.");
+    }
 }

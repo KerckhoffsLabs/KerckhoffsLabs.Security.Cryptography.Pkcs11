@@ -117,4 +117,8 @@ public sealed class OperationStateTests_Nss(NssBackendFixture backend)
             Assert.Skip("NSS can crash on a MAC Init with an RSA key, and answers CKR_KEY_SIZE_RANGE when it does not");
         OperationStateTestCases.Assert_KeyOfAnotherFamily_IsKeyTypeInconsistent(_backend, misuse);
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NullMechanismInitAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS softoken does not end an operation on a C_*Init with a NULL mechanism (BL-225)")]
+    [MemberData(nameof(OperationStateTestCases.NullMechanismInits), MemberType = typeof(OperationStateTestCases))]
+    public void NullMechanismInit_EndsTheOperation(string operation) => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, operation);
 }

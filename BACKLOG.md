@@ -1323,6 +1323,17 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (lifecycle and read-back)
 
+### [BL-225] Report SoftHSM2, NSS, BouncyHsm and FreeHSM keeping an operation a C_*Init with a NULL mechanism should end
+- **Area:** Interop
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/{SoftHsm,Nss,BouncyHsm,FreeHsm}BackendFixture.cs` (`*EndsAnOperationOnANullMechanism`); `src/KerckhoffsLabs.Security.Cryptography.Pkcs11/Native/LowLevelPkcs11Library.NullMechanismInit.cs`
+- **Problem:** PKCS#11 v3.0 and later define `C_EncryptInit`, `C_DecryptInit`, `C_DigestInit`, `C_SignInit` and `C_VerifyInit` called with `pMechanism = NULL_PTR` as ending the session's active operation of that kind (v3.2 §5.8, §5.10, §5.12, §5.13, §5.15). Each of these four modules is bound through a v3.x interface and keeps the operation: SoftHSM2, BouncyHsm and FreeHSM answer `CKR_ARGUMENTS_BAD`; NSS answers `CKR_OPERATION_ACTIVE` for a digest and `CKR_MECHANISM_PARAM_INVALID` for the others, and its `NSC_DigestInit` dereferences the NULL when no digest is active. Kryoptic, wolfPKCS11 and opencryptoki end the operation; Craton HSM is bound through v2.40, where the call is not defined. Found with `OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation`.
+- **Wrapper fallback, evaluated and not taken:** `Pkcs11SessionCore` warns that a module without `C_SessionCancel` keeps an operation it cannot end. Ending it with a NULL-mechanism Init instead would be wrong today: four of the seven v3.x modules here refuse the call, so it would rarely help, and NSS shows that a module that does not implement it may read through the NULL and crash the process, which no answer code can warn of beforehand. Every v3.x module here that honours the NULL mechanism also has `C_SessionCancel`, which the library already uses. Revisit only for a module that honours the NULL mechanism and lacks `C_SessionCancel`, and then behind a per-module opt-in.
+- **Proposed action:** Report it upstream (NSS's NULL dereference first). After a bump with the fix, the backend's `NullMechanismInit_QuirkStillPresent` fails; set its flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (lifecycle and read-back)
+
 ## PKCS#11 v3.2 Coverage Matrix
 
 **Corrected 2026-08-11:** the three public-façade rows below marked ❌ were previously recorded as ✅. A grep over `Internal/`, `Algorithms/`, `Objects/` and the root types finds no caller for `C_SignUpdate`, `C_SignFinal` or `C_SignRecover`, while `C_EncryptUpdate`/`C_DigestUpdate`/`C_VerifyUpdate` all have callers — and `Pkcs11Key`/`Pkcs11Session` expose no `Stream` overload at all. See BL-087 and BL-099.

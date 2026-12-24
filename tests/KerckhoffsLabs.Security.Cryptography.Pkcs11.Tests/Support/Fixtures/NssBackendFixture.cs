@@ -830,6 +830,19 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the nested template read-back cases: see <see cref="NssReadsBackANestedTemplate"/>.</summary>
     public static bool NestedTemplateReadBackAvailable => NssAvailable && NssReadsBackANestedTemplate;
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    /// <summary>
+    /// False while NSS softoken, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
+    /// v3.0 and later define as ending the active operation of that kind, with CKR_OPERATION_ACTIVE for a digest and CKR_MECHANISM_PARAM_INVALID for the others, and leaves the operation
+    /// active. NSS dereferences the NULL when no digest is active, so the case runs only with one active. Pinned by <c>NssQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// </summary>
+    public const bool NssEndsAnOperationOnANullMechanism = false;
+
+    /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
+    /// <see cref="NssEndsAnOperationOnANullMechanism"/>.</summary>
+    public static bool NullMechanismInitAvailable => NssAvailable && NssEndsAnOperationOnANullMechanism;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

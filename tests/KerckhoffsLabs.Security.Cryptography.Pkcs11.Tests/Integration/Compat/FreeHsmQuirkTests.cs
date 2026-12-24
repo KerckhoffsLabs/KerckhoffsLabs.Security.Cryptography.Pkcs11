@@ -1,5 +1,6 @@
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Lifecycle;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
@@ -71,5 +72,18 @@ public sealed class FreeHsmQuirkTests(FreeHsmBackendFixture backend)
             $"Worker threads exiting after libfreehsm.so is unloaded no longer crash the process (exit code {exitCode}, result " +
             $"'{result}'): set FreeHsmBackendFixture.FreeHsmUnloadLeavesOtherThreadsSafe to true, drop KeepLoaded and delete " +
             $"this test.\n{LifecycleProbe.Tail(output)}");
+    }
+
+    // === C_*Init with a NULL mechanism (BL-225) ===
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void NullMechanismInit_QuirkStillPresent()
+    {
+        if (!_backend.Library.LowLevelLibrary!.IsBoundThroughV3Interface)
+            Assert.Skip("The module is bound through its v2.40 function list.");
+        Exception? failure = Record.Exception(() => OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation(_backend, "Digest"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
+            $"FreeHSM now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmEndsAnOperationOnANullMechanism to true and delete this test.");
     }
 }
