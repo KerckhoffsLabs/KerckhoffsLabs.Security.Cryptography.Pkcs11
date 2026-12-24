@@ -165,6 +165,8 @@ public sealed class Rfc2898DeriveBytesPkcs11 : IDisposable
     /// matching the BCL.
     /// </summary>
     /// <exception cref="ArgumentNullException">Thrown when set to <see langword="null"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S2365:Properties should not make collection or array copies",
+        Justification = "Mirrors Rfc2898DeriveBytes.Salt, a property that returns a copy; the copy keeps a caller from changing the salt under the derivation.")]
     public byte[] Salt
     {
         get => [.. _salt];

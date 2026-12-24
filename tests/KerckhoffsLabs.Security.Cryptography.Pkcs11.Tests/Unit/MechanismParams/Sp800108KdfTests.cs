@@ -122,7 +122,7 @@ public sealed class Sp800108KdfTests
     public void CounterModeHmac_Preset_HasNoAdditionalDerivedKeys()
     {
         var p = CkmSp800108KdfParams.CounterModeHmac(CKM.CKM_SHA256_HMAC, [1], [2]);
-        Assert.Empty(p.RawAdditionalDerivedKeyHandles);
+        Assert.Empty(p.GetRawAdditionalDerivedKeyHandles());
         using var scope = new MechanismParameterScope();
         Pkcs11ParameterBlock block = p.BuildMarshalable(scope);
         var s = block.Read<CK_SP800_108_KDF_PARAMS>();
@@ -160,13 +160,13 @@ public sealed class Sp800108KdfTests
             // Slots start zero-filled, so absorbing before the token has written reports
             // CK_INVALID_HANDLE rather than garbage.
             p.AbsorbOutput(block);
-            Assert.Equal([0, 0], p.RawAdditionalDerivedKeyHandles);
+            Assert.Equal([0, 0], p.GetRawAdditionalDerivedKeyHandles());
 
             // Simulate the token writing the derived handles into the phKey slots.
             WriteHandle(dk0.Key, 0x111);
             WriteHandle(dk1.Key, 0x222);
             p.AbsorbOutput(block);
-            Assert.Equal([0x111, 0x222], p.RawAdditionalDerivedKeyHandles);
+            Assert.Equal([0x111, 0x222], p.GetRawAdditionalDerivedKeyHandles());
         }
         finally
         {
@@ -215,7 +215,7 @@ public sealed class Sp800108KdfTests
             }
 
             // Read after the scope is gone: the handles must have been copied out, not re-read.
-            Assert.Equal([0xDEAD, 0xBEEF], p.RawAdditionalDerivedKeyHandles);
+            Assert.Equal([0xDEAD, 0xBEEF], p.GetRawAdditionalDerivedKeyHandles());
         }
         finally
         {
@@ -243,7 +243,7 @@ public sealed class Sp800108KdfTests
         WriteHandle(UnmanagedMemory.Read<CK_DERIVED_KEY>(s.AdditionalDerivedKeysPtr).Key, 0x333);
         p.AbsorbOutput(block);
 
-        Assert.Equal([0x333], p.RawAdditionalDerivedKeyHandles);
+        Assert.Equal([0x333], p.GetRawAdditionalDerivedKeyHandles());
     }
 
     [Fact]

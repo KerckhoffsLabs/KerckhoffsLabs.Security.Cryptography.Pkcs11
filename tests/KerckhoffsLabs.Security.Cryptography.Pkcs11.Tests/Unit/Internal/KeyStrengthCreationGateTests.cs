@@ -536,7 +536,7 @@ public sealed class KeyStrengthCreationGateTests : IDisposable
         Assert.Equal(1, fake.DeriveCalls);
         Assert.Equal([Created, SiblingA, SiblingB], fake.Destroyed);
         // The destroyed siblings' handles are gone from the parameters: Pkcs11Key.Derive cannot wrap them.
-        Assert.Empty(kdf.RawAdditionalDerivedKeyHandles);
+        Assert.Empty(kdf.GetRawAdditionalDerivedKeyHandles());
     }
 
     [Fact]
@@ -550,7 +550,7 @@ public sealed class KeyStrengthCreationGateTests : IDisposable
 
         Assert.Equal(Created, key.ObjectId);
         Assert.Empty(fake.Destroyed);
-        Assert.Equal([SiblingA, SiblingB], kdf.RawAdditionalDerivedKeyHandles);
+        Assert.Equal([SiblingA, SiblingB], kdf.GetRawAdditionalDerivedKeyHandles());
         // The base key, the main key and both siblings: one call each.
         Assert.Equal(4, fake.GetAttributeValueCalls);
     }
@@ -597,7 +597,7 @@ public sealed class KeyStrengthCreationGateTests : IDisposable
 
         Assert.Equal(0, fake.GetAttributeValueCalls);
         Assert.Empty(fake.Destroyed);
-        Assert.Equal([SiblingA, SiblingB], kdf.RawAdditionalDerivedKeyHandles);
+        Assert.Equal([SiblingA, SiblingB], kdf.GetRawAdditionalDerivedKeyHandles());
     }
 
     [Fact]
