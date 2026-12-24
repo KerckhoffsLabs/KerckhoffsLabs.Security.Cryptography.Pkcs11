@@ -262,8 +262,9 @@ public sealed class LifecycleProbeChild
                 {
                     UseTheToken(slot, login);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is CryptographicException or InvalidOperationException or ObjectDisposedException or Xunit.Sdk.XunitException)
                 {
+                    // Handed back to the main thread: an exception left on a worker would end the child unreported.
                     Interlocked.CompareExchange(ref failure, ex, null);
                 }
                 done.Signal();
