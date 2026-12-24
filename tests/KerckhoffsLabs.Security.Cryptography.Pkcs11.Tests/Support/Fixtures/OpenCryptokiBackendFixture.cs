@@ -442,9 +442,11 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob answers <c>CKR_OK</c> with a
     /// <c>CKK_DES</c> template, and with an AES template naming <c>CKA_VALUE_LEN</c> 32, which makes a key reading
-    /// CKA_VALUE_LEN 32. A DES key takes 8 bytes: PKCS#11 v3.2 §5.18.4, §4.1, <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a
+    /// CKA_VALUE_LEN 32. That key's value is 32 bytes: <c>aes_unwrap</c> (usr/lib/common/key.c) copies
+    /// CKA_VALUE_LEN bytes out of the 16 it unwrapped, so the last 16 come from the heap, which the AddressSanitizer
+    /// leg reports. A DES key takes 8 bytes: PKCS#11 v3.2 §5.18.4, §4.1, <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a
     /// template code, making nothing (BL-219). OpenCryptokiQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails
-    /// once it is fixed.
+    /// once it is fixed; it runs only the DES row, because the AES row over-reads.
     /// </summary>
     public const bool OpenCryptokiChecksAnUnwrappedKeysShape = false;
 }

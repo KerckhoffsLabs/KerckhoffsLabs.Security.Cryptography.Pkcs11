@@ -157,7 +157,8 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
 
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [InlineData("CKK_DES")]
-    [InlineData("CKK_AES with CKA_VALUE_LEN 32")]
+    // Not the "CKK_AES with CKA_VALUE_LEN 32" row: aes_unwrap copies CKA_VALUE_LEN bytes out of the 16 it unwrapped,
+    // a heap over-read the AddressSanitizer leg reports (usr/lib/common/key.c, aes_unwrap).
     public void UnwrapAsAnotherShape_QuirkStillPresent(string row)
     {
         Exception? failure = Record.Exception(() => Mechanisms.AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, row));
