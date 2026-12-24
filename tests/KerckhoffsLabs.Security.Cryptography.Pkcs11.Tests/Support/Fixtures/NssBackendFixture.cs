@@ -788,7 +788,7 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a template naming
     /// <c>CKA_VALUE_LEN</c> 32 answers <c>CKR_OK</c> and makes a 16-byte AES key. PKCS#11 v3.2 §5.18.4, §4.1:
-    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing.
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing (BL-219).
     /// NssQuirkTests.UnwrapAsAnotherLength_QuirkStillPresent fails once it is fixed.</summary>
     public const bool NssChecksAnUnwrappedKeysLength = false;
 

@@ -746,6 +746,36 @@ _None. No memory-safety, key-leakage, or silent-data-corruption defect was confi
 - **Breaks public API?** No
 - **Raised by:** pkcs11-check gap review (FFDH and algorithm gaps)
 
+### [BL-219] Report SoftHSM2, FreeHSM, Craton HSM, NSS and wolfPKCS11 unwrapping a key as another type or length
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/SoftHsmBackendFixture.cs` (`SoftHsmChecksAnUnwrappedKeysShape`), `FreeHsmBackendFixture.cs` (`FreeHsmChecksAnUnwrappedKeysShape`), `CratonHsmBackendFixture.cs` (`CratonHsmChecksAnUnwrappedKeysShape`), `NssBackendFixture.cs` (`NssChecksAnUnwrappedKeysLength`), `WolfPkcs11BackendFixture.cs` (`WolfPkcs11ChecksAnUnwrappedKeysLength`)
+- **Problem:** `C_UnwrapKey(CKM_AES_KEY_WRAP)` of a 16-byte AES key's blob makes a key the template's type cannot hold: SoftHSM2 and Craton HSM make a `CKK_DES3` and a `CKK_DES` key of those 16 bytes, FreeHSM a `CKK_DES` key of CKA_VALUE_LEN 16, and NSS, wolfPKCS11 and Craton HSM a 16-byte AES key for a template naming CKA_VALUE_LEN 32. The same bytes end up under another primitive (Tookan §3.2). Kryoptic, BouncyHsm and the other rows refuse. Found by `AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused`.
+- **Proposed action:** Report each upstream. After a bump with the fix, the backend's `UnwrapAsAnotherShape_QuirkStillPresent` or `UnwrapAsAnotherLength_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (mechanism contracts)
+
+### [BL-220] Report Craton HSM starting AES-CBC, AES-GCM, RSA-OAEP and RSA-PSS with no mechanism parameter
+- **Area:** Security
+- **Severity:** Medium
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/CratonHsmBackendFixture.cs` (`CratonHsmRefusesAMissingMechanismParameter`)
+- **Problem:** `C_EncryptInit` with `CKM_AES_CBC`, `CKM_AES_GCM` or `CKM_RSA_PKCS_OAEP`, and `C_SignInit` with `CKM_RSA_PKCS_PSS` or `CKM_SHA256_RSA_PKCS_PSS`, given a NULL `pParameter` and an `ulParameterLen` of 0, answer `CKR_OK`: the module picks an IV, a nonce or the OAEP/PSS hashes itself. Each mechanism takes a parameter (PKCS#11 v3.2 §6.1.8, §6.1.10, §6.13), so `CKR_MECHANISM_PARAM_INVALID` or `CKR_ARGUMENTS_BAD`. The library's parameter types always send one, so its own callers are not exposed. Found by `MechanismParameterTestCases.Assert_ParameterRequiredMechanism_WithNoParameter_IsRefused`.
+- **Proposed action:** Report it upstream. After a Craton bump with the fix, `CratonHsmQuirkTests.MissingMechanismParameter_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (mechanism contracts)
+
+### [BL-221] Report FreeHSM ignoring a CKA_VALUE_LEN near CK_ULONG_MAX in CKM_CONCATENATE_BASE_AND_DATA
+- **Area:** PKCS#11 Conformance
+- **Severity:** Low
+- **Effort:** S
+- **Location:** `tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/Support/Fixtures/FreeHsmBackendFixture.cs` (`FreeHsmBoundsAConcatenatedKeyLength`)
+- **Problem:** `C_DeriveKey(CKM_CONCATENATE_BASE_AND_DATA)` of a 32-byte generic secret and 16 bytes of data, with CKA_VALUE_LEN CK_ULONG_MAX or CK_ULONG_MAX / 8 + 1, answers `CKR_OK` and makes a key of CKA_VALUE_LEN 48: the length asked for is dropped, not refused (PKCS#11 v3.2 §4.1, §5.1.6: `CKR_ATTRIBUTE_VALUE_INVALID`, `CKR_TEMPLATE_INCONSISTENT` or `CKR_KEY_SIZE_RANGE`). Found by `MechanismParameterTestCases.Assert_HugeValueLen_IsRefused`.
+- **Proposed action:** Report it upstream. After a FreeHSM bump with the fix, `FreeHsmQuirkTests.HugeConcatenatedKeyLength_QuirkStillPresent` fails; set the flag to true and delete the test.
+- **Breaks public API?** No
+- **Raised by:** pkcs11-check gap review (mechanism contracts)
+
 ### [BL-191] Lift the wolfPKCS11 weak HashML-DSA pre-hash gate once the refusal is CKR_MECHANISM_PARAM_INVALID
 - **Area:** QA
 - **Severity:** Low

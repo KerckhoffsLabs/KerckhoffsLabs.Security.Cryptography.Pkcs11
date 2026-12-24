@@ -515,7 +515,7 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <c>C_SignInit</c> with <c>CKM_RSA_PKCS_PSS</c> or <c>CKM_SHA256_RSA_PKCS_PSS</c>, given no parameter (a NULL
     /// <c>pParameter</c>, an <c>ulParameterLen</c> of 0), answer <c>CKR_OK</c>. Each mechanism takes a parameter
     /// block (PKCS#11 v3.2 §6.1.8, §6.1.10, §6.13 and the AES-CBC IV): <c>CKR_MECHANISM_PARAM_INVALID</c> or
-    /// <c>CKR_ARGUMENTS_BAD</c> (§5.1.6). Not yet reported upstream.
+    /// <c>CKR_ARGUMENTS_BAD</c> (§5.1.6). Not yet reported upstream (BL-220).
     /// CratonHsmQuirkTests.MissingMechanismParameter_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool CratonHsmRefusesAMissingMechanismParameter = false;
@@ -524,7 +524,7 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob answers <c>CKR_OK</c> with a
     /// <c>CKK_DES3</c> or <c>CKK_DES</c> template, and with an AES template naming <c>CKA_VALUE_LEN</c> 32, making a key
     /// of those 16 bytes each time. PKCS#11 v3.2 §5.18.4, §4.1: <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code,
-    /// making nothing. Not yet reported upstream. CratonHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails
+    /// making nothing. Not yet reported upstream (BL-219). CratonHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails
     /// once it is fixed.
     /// </summary>
     public const bool CratonHsmChecksAnUnwrappedKeysShape = false;

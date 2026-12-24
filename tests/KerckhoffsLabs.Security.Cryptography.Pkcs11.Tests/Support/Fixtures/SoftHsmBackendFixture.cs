@@ -552,7 +552,7 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a <c>CKK_DES3</c> or
     /// <c>CKK_DES</c> template answers <c>CKR_OK</c> and makes a DES key of those 16 bytes. A DES3 key takes 24
     /// bytes and a DES key 8: <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code (PKCS#11 v3.2 §5.18.4, §4.1),
-    /// making nothing. The same bytes end up under another primitive (Tookan §3.2).
+    /// making nothing. The same bytes end up under another primitive (Tookan §3.2; BL-219).
     /// SoftHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmChecksAnUnwrappedKeysShape = false;
