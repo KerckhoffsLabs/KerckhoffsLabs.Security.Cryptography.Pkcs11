@@ -744,4 +744,37 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             "C_UnwrapKey(CKM_RSA_PKCS) no longer answers a bad block CKR_WRAPPED_KEY_LEN_RANGE and a well-formed block around a 15-byte value " +
             $"CKR_GENERAL_ERROR ({seen}): set BouncyHsmBackendFixture.BouncyHsmUnwrapsEveryRsaPkcs1FaultAlike to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void EdwardsPointOffTheCurve_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, "Ed25519: off the curve"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An Ed25519 public key whose point is off the curve is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void PqcKeyOfTheWrongLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcKey_MalformedValue_IsRefused(_backend, "ML-KEM-768", "a private key 1 byte short"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-KEM-768 private key one byte short is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheLengthOfAPqcKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void MlDsaBadSeed_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, "ML-DSA-65", "a seed that contradicts CKA_VALUE", seedNeedsValue: true));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-DSA-65 private key whose seed contradicts its CKA_VALUE is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmChecksTheSeedOfAnImportedMlDsaKey to true and delete this test.");
+    }
 }

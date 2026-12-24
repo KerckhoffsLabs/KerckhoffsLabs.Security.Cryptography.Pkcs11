@@ -177,4 +177,37 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"A destroyed key's handle as the {role} now gets the spec's code ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmNamesADestroyedKeysRole to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void MalformedEcPoint_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, "P-256: off the curve"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"A P-256 public key whose point is off the curve is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmValidatesAnImportedEcPoint to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void PqcKeyOfTheWrongLength_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcKey_MalformedValue_IsRefused(_backend, "ML-DSA-65", "a public key 1 byte short"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-DSA-65 public key one byte short is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmChecksTheLengthOfAPqcKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void MlDsaBadSeed_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, "ML-DSA-65", "a seed 1 byte long"));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("C_CreateObject made the key", StringComparison.Ordinal),
+            $"An ML-DSA-65 private key from a 33-byte seed is no longer made ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmChecksTheSeedOfAnImportedMlDsaKey to true and delete this test.");
+    }
 }

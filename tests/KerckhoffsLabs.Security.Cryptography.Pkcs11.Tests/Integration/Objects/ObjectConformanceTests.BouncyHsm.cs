@@ -183,4 +183,13 @@ public sealed class ObjectConformanceTests_BouncyHsm(BouncyHsmBackendFixture bac
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
+
+    // BouncyHsm refuses a P-256 or P-521 point it cannot decode with CKR_GENERAL_ERROR, not CKR_ATTRIBUTE_VALUE_INVALID.
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedEcPublicKey_IsRefused(string row) =>
+        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row, alsoAccepted: [CKR.CKR_GENERAL_ERROR],
+            acceptedBecause: !BouncyHsmBackendFixture.BouncyHsmChecksAnImportedEdwardsPointIsOnTheCurve && row is "Ed25519: off the curve" or "Ed25519: the identity point"
+                ? "BouncyHsm stores an Ed25519 public key whose point is not on the curve, or is the identity."
+                : null);
 }

@@ -158,4 +158,14 @@ public sealed class ObjectConformanceTests_OpenCryptoki(OpenCryptokiBackendFixtu
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
+
+    // opencryptoki refuses a point OpenSSL cannot build a key from (off the curve, or one byte short) with
+    // CKR_FUNCTION_FAILED, as it does an Edwards or Montgomery private key of the wrong length.
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
+    public void MalformedEcPublicKey_IsRefused(string row) =>
+        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row, alsoAccepted: [CKR.CKR_FUNCTION_FAILED],
+            acceptedBecause: !OpenCryptokiBackendFixture.OpenCryptokiChecksAnImportedEdwardsPointIsOnTheCurve && row is "Ed25519: off the curve" or "Ed25519: the identity point"
+                ? "opencryptoki stores an Ed25519 public key whose point is not on the curve, or is the identity."
+                : null);
 }
