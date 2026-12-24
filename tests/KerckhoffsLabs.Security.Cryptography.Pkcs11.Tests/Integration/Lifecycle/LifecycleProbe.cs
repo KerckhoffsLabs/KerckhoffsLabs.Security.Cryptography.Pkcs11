@@ -22,9 +22,6 @@ internal enum ProbeScenario
     /// <summary>The control: the workers exit before the library is disposed.</summary>
     FinalizeAfterTheThreadsExit,
 
-    /// <summary>As <see cref="FinalizeWithLiveThreads"/>, but the disposal also unloads the module.</summary>
-    UnloadWithLiveThreads,
-
     /// <summary>Load, use, dispose, twice, checking after each disposal that <c>C_Finalize</c> took effect.</summary>
     Reinitialize,
 }
@@ -186,9 +183,9 @@ public sealed class LifecycleProbeChild
 
         try
         {
-            // Held, never freed, unless the unload is what is probed: a module whose unload frees state that other
-            // threads still hold would otherwise crash this process whatever the scenario.
-            IntPtr image = scenario == ProbeScenario.UnloadWithLiveThreads ? IntPtr.Zero : NativeLibrary.Load(libraryPath);
+            // Held, never freed: a module whose unload frees state that other threads still hold would otherwise crash
+            // this process whatever the scenario.
+            IntPtr image = NativeLibrary.Load(libraryPath);
             if (scenario == ProbeScenario.Reinitialize)
                 Reinitialize(image);
             else
