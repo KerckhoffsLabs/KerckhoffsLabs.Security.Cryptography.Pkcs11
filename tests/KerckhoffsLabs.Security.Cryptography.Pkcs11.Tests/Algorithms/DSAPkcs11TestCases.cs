@@ -473,4 +473,27 @@ internal static class DSAPkcs11TestCases
     internal static void Assert_ImportParameters_NotSupported(IPkcs11Backend backend) =>
         WithDsa(backend, dsa =>
             Assert.Throws<NotSupportedException>(() => dsa.ImportParameters(new DSAParameters { P = P, Q = Q, G = G })));
+
+    // One nonce reused across two signatures gives the private key away. Signs NonceSamples distinct digests and one
+    // digest NonceSamples times, and takes r, the first half of each r‖s signature: the r of distinct digests are all
+    // distinct, and the repeated digest's either are too (a random nonce) or all its signatures are the same
+    // (a deterministic nonce, RFC 6979), whose r is then distinct from the others'. After pkcs11-check's
+    // nonce-quality probe (2a47895b).
+    private const int NonceSamples = 32;
+
+    private static void AssertNoNonceRepeats(Func<byte[], byte[]> signHash, Func<int, byte[]> digest)
+    {
+        static string R(byte[] signature) => Convert.ToHexString(signature, 0, signature.Length / 2);
+        string[] distinct = [.. Enumerable.Range(1, NonceSamples).Select(i => R(signHash(digest(i))))];
+        byte[] same = digest(0);
+        byte[][] repeated = [.. Enumerable.Range(0, NonceSamples).Select(_ => signHash(same))];
+        bool deterministic = repeated.All(s => s.AsSpan().SequenceEqual(repeated[0]));
+        string[] repeatedR = deterministic ? [R(repeated[0])] : [.. repeated.Select(R)];
+        string[] all = [.. distinct, .. repeatedR];
+        string[] reused = [.. all.GroupBy(r => r, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key)];
+        Assert.True(reused.Length == 0, $"{reused.Length} r value(s) repeat across {all.Length} signatures ({(deterministic ? "deterministic" : "random")} nonces): {string.Join(", ", reused)}.");
+    }
+
+    internal static void Assert_CreateSignature_NeverRepeatsItsNonce(IPkcs11Backend backend) =>
+        WithDsa(backend, dsa => AssertNoNonceRepeats(dsa.CreateSignature, i => SHA256.HashData(BitConverter.GetBytes(i))));
 }
