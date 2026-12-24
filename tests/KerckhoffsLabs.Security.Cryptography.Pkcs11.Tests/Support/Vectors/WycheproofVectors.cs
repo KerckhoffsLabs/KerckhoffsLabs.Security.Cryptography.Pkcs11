@@ -59,6 +59,15 @@ internal static class WycheproofVectors
         public bool Acceptable => Result == "acceptable";
     }
 
+    // An ML-KEM.Decaps (FIPS 203 §7.3) with an expanded decapsulation key: a valid case decapsulates c to K; an
+    // invalid one has a key or ciphertext of the wrong length, or a key that fails the FIPS 203 §7.3 hash check, and
+    // must be refused.
+    internal sealed record MlKemDecapsulation(
+        string ParameterSet, int TcId, string Comment, string Result, string[] Flags, byte[] Dk, byte[] C, byte[] K)
+    {
+        public bool Valid => Result == "valid";
+    }
+
     internal static IReadOnlyList<RsaPssVerification> RsaPssVerifications { get; } =
         [.. RsaPss("rsa_pss_2048_sha256_mgf1_0_test.subset"),
          .. RsaPss("rsa_pss_2048_sha256_mgf1_32_test.subset"),
@@ -71,6 +80,11 @@ internal static class WycheproofVectors
     internal static IReadOnlyList<EdDsaVerification> EdDsaVerifications { get; } =
         [.. EdDsa("Ed25519", "ed25519_test.subset"),
          .. EdDsa("Ed448", "ed448_test.subset")];
+
+    internal static IReadOnlyList<MlKemDecapsulation> MlKemDecapsulations { get; } =
+        [.. MlKem("mlkem_512_semi_expanded_decaps_test"),
+         .. MlKem("mlkem_768_semi_expanded_decaps_test"),
+         .. MlKem("mlkem_1024_semi_expanded_decaps_test")];
 
     internal static IReadOnlyList<MlDsaVerification> MlDsaVerifications { get; } =
         [.. MlDsa("ML-DSA-44", "mldsa_44_verify_test.subset"),
@@ -103,6 +117,11 @@ internal static class WycheproofVectors
         Cases(file, (g, t) => new EdDsaVerification(
             curve, Int(t, "tcId"), Str(t, "comment"), Str(t, "result"), Flags(t), Hex(g.GetProperty("publicKey"), "pk"), Hex(t, "msg"),
             Hex(t, "sig")));
+
+    private static List<MlKemDecapsulation> MlKem(string file) =>
+        Cases(file, (g, t) => new MlKemDecapsulation(
+            Str(g, "parameterSet"), Int(t, "tcId"), Str(t, "comment"), Str(t, "result"), Flags(t), Hex(t, "dk"), Hex(t, "c"),
+            t.TryGetProperty("K", out JsonElement k) ? Convert.FromHexString(k.GetString() ?? "") : []));
 
     private static string[] Flags(JsonElement t) => [.. t.GetProperty("flags").EnumerateArray().Select(f => f.GetString() ?? "")];
 

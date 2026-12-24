@@ -2,7 +2,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Adapters;
 
-/// <summary>ML-KEM, ML-DSA and SLH-DSA known answers from NIST ACVP, and ML-DSA verification from Wycheproof, over FreeHsm — thin wrapper over <see cref="AcvpKnownAnswerTestCases"/>.</summary>
+/// <summary>ML-KEM, ML-DSA and SLH-DSA known answers from NIST ACVP, ML-DSA verification and ML-KEM decapsulation from Wycheproof and CCTV, over FreeHsm — thin wrapper over <see cref="AcvpKnownAnswerTestCases"/>.</summary>
 [Collection("FreeHsm")]
 public sealed class AcvpKnownAnswerTests_FreeHsm(FreeHsmBackendFixture backend)
 {
@@ -13,6 +13,20 @@ public sealed class AcvpKnownAnswerTests_FreeHsm(FreeHsmBackendFixture backend)
     [Theory(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
     [MemberData(nameof(AcvpKnownAnswerTestCases.MlKemDecapsulationCases), MemberType = typeof(AcvpKnownAnswerTestCases))]
     public void MlKem_Decapsulation_Acvp(string parameterSet, int tcId) => AcvpKnownAnswerTestCases.Assert_MlKem_Decapsulation_Acvp(_backend, parameterSet, tcId);
+
+    [Theory(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
+    [MemberData(nameof(WycheproofMlKemTestCases.ParameterSets), MemberType = typeof(WycheproofMlKemTestCases))]
+    // FreeHSM refuses a ciphertext of the wrong length with CKR_ENCRYPTED_DATA_LEN_RANGE, where PKCS#11 v3.2 gives
+    // C_DecapsulateKey CKR_WRAPPED_KEY_LEN_RANGE. It is still a refusal; only the return code is wrong.
+    public void MlKem_Decapsulation_Wycheproof(string parameterSet) =>
+        WycheproofMlKemTestCases.Assert_MlKem_Decapsulation_Wycheproof(_backend, parameterSet, v =>
+            v.Flags.Contains("IncorrectCiphertextLength")
+                ? "FreeHSM answers C_DecapsulateKey with a ciphertext of the wrong length with CKR_ENCRYPTED_DATA_LEN_RANGE."
+                : null);
+
+    [Theory(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
+    [MemberData(nameof(WycheproofMlKemTestCases.CctvCases), MemberType = typeof(WycheproofMlKemTestCases))]
+    public void MlKem_Decapsulation_Cctv(string kind, string parameterSet) => WycheproofMlKemTestCases.Assert_MlKem_Decapsulation_Cctv(_backend, kind, parameterSet);
 
     [Theory(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
     [MemberData(nameof(AcvpKnownAnswerTestCases.MlDsaPureVerificationCases), MemberType = typeof(AcvpKnownAnswerTestCases))]
