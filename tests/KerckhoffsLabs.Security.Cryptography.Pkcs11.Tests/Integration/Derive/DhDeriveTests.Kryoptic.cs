@@ -22,4 +22,7 @@ public sealed class DhDeriveTests_Kryoptic(KryopticBackendFixture backend)
 
     [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     public void X942Dh_TwoKeyPairs_AgreeTheSameSecret() => DhDeriveTestCases.Assert_X942Dh_TwoKeyPairs_AgreeTheSameSecret(_backend);
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.FfdhLeadingZeroSecretAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Kryoptic refuses a CKM_DH_PKCS_DERIVE secret that leads with a zero byte with CKR_ATTRIBUTE_VALUE_INVALID")]
+    public void DhPkcs_SecretWithALeadingZero_KeepsIt() => DhDeriveTestCases.Assert_DhPkcs_SecretWithALeadingZero_KeepsIt(_backend);
 }

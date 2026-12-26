@@ -333,6 +333,19 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     public static CKR? DhPeerAnswer(string peer) => KryopticRefusesAnOutOfRangeDhPeerAsInvalid || peer == "empty" ? null : CKR.CKR_KEY_INDIGESTIBLE;
 
     /// <summary>
+    /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> with <c>CKA_VALUE_LEN</c> = |p| answers
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c> when Z = y^x mod p leads with a zero byte, and makes no key:
+    /// <c>src/ossl/ffdh.rs</c> takes the unpadded output of <c>EVP_PKEY_derive</c>, |p| − 1 bytes, and creates the key
+    /// with that value and the template's |p|. A key pair generated at random hits it once in 256 agreements. PKCS#11
+    /// v3.2 §6.7: the secret is Z as |p| bytes. KryopticQuirkTests.FfdhSecretWithALeadingZero_QuirkStillPresent fails
+    /// once it is fixed.
+    /// </summary>
+    public const bool KryopticKeepsTheLeadingZeroOfAnFfdhSecret = false;
+
+    /// <summary>Gate for the FFDH leading-zero secret case: see <see cref="KryopticKeepsTheLeadingZeroOfAnFfdhSecret"/>.</summary>
+    public static bool FfdhLeadingZeroSecretAvailable => KryopticAvailable && KryopticKeepsTheLeadingZeroOfAnFfdhSecret;
+
+    /// <summary>
     /// False while <c>CKF_*_PIN_COUNT_LOW</c> is set only when two or three tries are left, and cleared with one left
     /// (<c>user_flags</c>, <c>src/storage/format.rs</c>, of the 10 tries <c>MAX_LOGIN_ATTEMPTS</c> gives a PIN): the first
     /// seven wrong user PINs, and a wrong SO PIN, raise no flag, and the ninth gives <c>CKF_USER_PIN_FINAL_TRY</c>

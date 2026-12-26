@@ -92,6 +92,17 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
             "KryopticBackendFixture.KryopticRefusesAnOutOfRangeDhPeerAsInvalid to true and delete this test.");
     }
 
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void FfdhSecretWithALeadingZero_QuirkStillPresent()
+    {
+        _backend.RequireMechanism(CKM.CKM_DH_PKCS_DERIVE);
+        var (rv, _) = Derive.DhDeriveTestCases.DeriveDhWithALeadingZeroSecret(_backend);
+
+        Assert.True(rv == CKR.CKR_ATTRIBUTE_VALUE_INVALID,
+            $"C_DeriveKey(CKM_DH_PKCS_DERIVE) of a secret that leads with a zero byte no longer answers CKR_ATTRIBUTE_VALUE_INVALID (got {rv}): set " +
+            "KryopticBackendFixture.KryopticKeepsTheLeadingZeroOfAnFfdhSecret to true and delete this test.");
+    }
+
     // === Nested template read-back ===
 
     [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
