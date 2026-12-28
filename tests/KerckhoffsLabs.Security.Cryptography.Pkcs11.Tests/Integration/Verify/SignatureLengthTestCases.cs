@@ -130,9 +130,11 @@ internal static class SignatureLengthTestCases
 
     // The token's own C_Verify of a fixed-length MAC refuses one of another length: half of it, one byte short and
     // one byte over each give CKR_SIGNATURE_LEN_RANGE or CKR_SIGNATURE_INVALID, end the operation (the next
-    // C_VerifyInit is not CKR_OPERATION_ACTIVE), and the full MAC then verifies. Through the raw dispatch, past the
-    // library's own length check (Hmac_WrongLengthMac_ReturnsFalse never reaches the token with such a MAC): a
-    // module that compares only the bytes it is given accepts a one-byte forgery from any caller that skips it.
+    // C_VerifyInit is not CKR_OPERATION_ACTIVE), and the full MAC then verifies. The short ones are a shorter length
+    // over the MAC's own buffer, so a module that reads past the length it is given is caught on every run. Through
+    // the raw dispatch, past the library's own length check (Hmac_WrongLengthMac_ReturnsFalse never reaches the token
+    // with such a MAC): a module that compares only the bytes it is given accepts a one-byte forgery from any caller
+    // that skips it.
     internal static void Assert_Mac_OfAnotherLength_IsRefusedByTheToken(IPkcs11Backend backend, string mac)
     {
         bool hmac = mac == "HMAC-SHA256";
@@ -166,8 +168,13 @@ internal static class SignatureLengthTestCases
                     CK_MECHANISM mech = mechanism.Marshal(scope, out _);
                     return lowLevel.C_VerifyInit(sid, in mech, (NativeCULong)key.ObjectId);
                 }
-                foreach (byte[] wrong in (byte[][])[tag[..(tag.Length / 2)], tag[..^1], [.. tag, 0x00]])
+                // The short MACs are prefixes of the MAC's own buffer, so a module that reads the MAC's whole length
+                // from a shorter one finds the rest of the MAC past its end and accepts on every run, not only when
+                // the bytes there happen to match.
+                byte[] overlong = [.. tag, 0x00];
+                foreach (int length in (int[])[tag.Length / 2, tag.Length - 1, overlong.Length])
                 {
+                    ReadOnlySpan<byte> wrong = length < tag.Length ? tag.AsSpan(0, length) : overlong;
                     Assert.Equal(CKR.CKR_OK, VerifyInit());
                     CKR rv = lowLevel.C_Verify(sid, Data, wrong);
                     Assert.True(rv is CKR.CKR_SIGNATURE_LEN_RANGE or CKR.CKR_SIGNATURE_INVALID,

@@ -21,8 +21,8 @@ public sealed class SignatureLengthTests_OpenCryptoki(OpenCryptokiBackendFixture
     [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
     public void Mac_OfAnotherLength_IsRefusedByTheToken(string mac)
     {
-        if (mac == "HMAC-SHA256" && !OpenCryptokiBackendFixture.OpenCryptokiRefusesAnOverlongHmacOnVerify)
-            Assert.Skip("opencryptoki verifies the HMAC with a byte appended (OpenCryptokiBackendFixture.OpenCryptokiRefusesAnOverlongHmacOnVerify).");
+        if (mac == "HMAC-SHA256" && !OpenCryptokiBackendFixture.OpenCryptokiChecksAnHmacLengthOnVerify)
+            Assert.Skip("opencryptoki compares an HMAC's 32 bytes whatever its length (OpenCryptokiBackendFixture.OpenCryptokiChecksAnHmacLengthOnVerify).");
         SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, mac);
     }
 }

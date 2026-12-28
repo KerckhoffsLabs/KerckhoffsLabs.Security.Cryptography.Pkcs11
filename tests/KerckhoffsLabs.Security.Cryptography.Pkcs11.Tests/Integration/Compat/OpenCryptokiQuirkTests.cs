@@ -70,12 +70,13 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
     }
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
-    public void OverlongHmacVerify_QuirkStillPresent()
+    public void HmacOfAnotherLengthVerify_QuirkStillPresent()
     {
+        // The case's first row, half the MAC over the MAC's own buffer, is read to its 32 bytes and verifies.
         Exception? failure = Record.Exception(() => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, "HMAC-SHA256"));
-        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 33-byte MAC (the MAC is 32 bytes) returned CKR_OK", StringComparison.Ordinal),
-            $"opencryptoki no longer verifies an HMAC with a byte appended ({failure?.Message ?? "the case passes"}): make " +
-            "OpenCryptokiBackendFixture.OpenCryptokiRefusesAnOverlongHmacOnVerify true and delete this test.");
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("of a 16-byte MAC (the MAC is 32 bytes) returned CKR_OK", StringComparison.Ordinal),
+            $"opencryptoki no longer verifies an HMAC of another length by reading the MAC's 32 bytes ({failure?.Message ?? "the case passes"}): make " +
+            "OpenCryptokiBackendFixture.OpenCryptokiChecksAnHmacLengthOnVerify true and delete this test.");
     }
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
