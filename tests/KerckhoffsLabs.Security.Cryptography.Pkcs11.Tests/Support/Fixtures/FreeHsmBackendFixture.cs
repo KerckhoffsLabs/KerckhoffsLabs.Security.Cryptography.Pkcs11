@@ -124,6 +124,13 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool FreeHsmChecksTheSeedOfAnImportedPqcKey = false;
 
+    /// <summary>
+    /// False: FreeHSM refuses <c>C_SetAttributeValue</c> of a generic secret's <c>CKA_SIGN</c> given as 4 bytes with
+    /// <c>CKR_ATTRIBUTE_TYPE_INVALID</c>, which says the key has no such attribute, where §4.1.1 has
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. The value is kept.
+    /// </summary>
+    public const bool FreeHsmRefusesAWrongWidthValueAsInvalid = false;
+
     public FreeHsmBackendFixture()
     {
         string? libPath = Settings.FreeHsmLibraryPath ?? BuiltLibraryPath();

@@ -100,7 +100,8 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
     [MemberData(nameof(ObjectConformanceTestCases.MalformedAttributes), MemberType = typeof(ObjectConformanceTestCases))]
     public void MalformedAttribute_IsRefusedHarmlessly(string malformed)
     {
-        if (malformed.StartsWith("C_CreateObject", StringComparison.Ordinal) && !NssBackendFixture.NssRefusesMalformedAttributeValues)
+        if ((malformed.StartsWith("C_CreateObject", StringComparison.Ordinal) || malformed == "C_SetAttributeValue with a 4-byte CKA_SIGN")
+            && !NssBackendFixture.NssRefusesMalformedAttributeValues)
             Assert.Skip("NSS creates objects from malformed attribute values");
         ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, malformed);
     }
@@ -210,4 +211,8 @@ public sealed class ObjectConformanceTests_Nss(NssBackendFixture backend)
             _backend.RequireSoftoken(3, 53, "NSS 3.52 and older free an uninitialised pbe_param when C_GenerateKey refuses a key length, and can crash");
         ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
     }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.EcPointCurves), MemberType = typeof(ObjectConformanceTestCases))]
+    public void EcPoint_IsADerOctetString(string curve) => ObjectConformanceTestCases.Assert_EcPoint_IsADerOctetString(_backend, curve);
 }

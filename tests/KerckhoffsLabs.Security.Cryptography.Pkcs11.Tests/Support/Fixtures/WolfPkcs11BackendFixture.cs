@@ -398,6 +398,14 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool WolfPkcs11RefusesACmacOfAnotherLengthByLength = false;
 
+    /// <summary>
+    /// False: wolfPKCS11 refuses <c>C_SetAttributeValue</c> of a value narrower or wider than the attribute's type (a
+    /// 1-byte <c>CKA_CLASS</c>, a 4-byte <c>CKA_SIGN</c>) with <c>CKR_BUFFER_TOO_SMALL</c>, a code for output buffers,
+    /// where §4.1.1 has <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (or, for <c>CKA_CLASS</c>, <c>CKR_ATTRIBUTE_READ_ONLY</c>).
+    /// The value is kept.
+    /// </summary>
+    public const bool WolfPkcs11RefusesAWrongWidthValueAsInvalid = false;
+
     public WolfPkcs11BackendFixture()
     {
         string? libPath = Settings.WolfPkcs11LibraryPath ?? BuiltLibraryPath();

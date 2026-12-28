@@ -166,4 +166,13 @@ public sealed class AlgorithmConformanceTests_BouncyHsm(BouncyHsmBackendFixture 
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [MemberData(nameof(AlgorithmConformanceTestCases.AesKeyWrapTargetsOfAnotherShape), MemberType = typeof(AlgorithmConformanceTestCases))]
     public void AesKeyWrap_UnwrapAsAnotherShape_IsRefused(string target) => AlgorithmConformanceTestCases.Assert_AesKeyWrap_UnwrapAsAnotherShape_IsRefused(_backend, target);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(AlgorithmConformanceTestCases.X963Kdfs), MemberType = typeof(AlgorithmConformanceTestCases))]
+    public void Ecdh_X963Kdf_OnAGeneratedKey_MatchesTheBcl(CKD kdf)
+    {
+        if (kdf is CKD.CKD_SHA384_KDF or CKD.CKD_SHA512_KDF or CKD.CKD_SHA3_384_KDF or CKD.CKD_SHA3_512_KDF && !BouncyHsmBackendFixture.BouncyHsmFeedsZToTheKdfUnpadded)
+            Assert.Skip("BouncyHsm pads Z with zeros to the length of a KDF hash longer than it");
+        AlgorithmConformanceTestCases.Assert_Ecdh_X963Kdf_OnAGeneratedKey_MatchesTheBcl(_backend, kdf);
+    }
 }

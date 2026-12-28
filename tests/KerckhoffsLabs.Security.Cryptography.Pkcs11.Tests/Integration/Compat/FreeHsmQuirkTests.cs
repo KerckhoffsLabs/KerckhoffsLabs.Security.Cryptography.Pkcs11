@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 using Xunit.Sdk;
@@ -75,5 +76,18 @@ public sealed class FreeHsmQuirkTests(FreeHsmBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("C_DigestInit with a NULL mechanism", StringComparison.Ordinal),
             $"FreeHSM now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
             "FreeHsmBackendFixture.FreeHsmEndsAnOperationOnANullMechanism to true and delete this test.");
+    }
+
+    // === C_SetAttributeValue with a value of the wrong width ===
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void WrongWidthValue_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() =>
+            ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, "C_SetAttributeValue with a 4-byte CKA_SIGN"));
+        Assert.True(failure is XunitException and not SkipException
+                && failure.Message.Contains("returned CKR_ATTRIBUTE_TYPE_INVALID", StringComparison.Ordinal),
+            $"C_SetAttributeValue of a 4-byte CKA_SIGN no longer answers CKR_ATTRIBUTE_TYPE_INVALID ({failure?.Message ?? "the case passes"}): set " +
+            "FreeHsmBackendFixture.FreeHsmRefusesAWrongWidthValueAsInvalid to true and delete this test.");
     }
 }

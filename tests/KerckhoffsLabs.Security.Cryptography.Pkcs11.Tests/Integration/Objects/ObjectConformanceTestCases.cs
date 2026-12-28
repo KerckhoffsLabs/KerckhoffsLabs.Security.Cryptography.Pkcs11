@@ -1954,6 +1954,8 @@ internal static class ObjectConformanceTestCases
         "C_CreateObject with a 4-byte CKA_TOKEN", "C_CreateObject with CKA_TOKEN NULL and ulValueLen 1",
         "C_CreateObject with CKA_VALUE NULL and ulValueLen 16", "C_FindObjectsInit with CKA_LABEL NULL and ulValueLen 4",
         "C_FindObjectsInit with a 4-byte CKA_TOKEN",
+        "C_SetAttributeValue with a 4-byte CKA_TOKEN", "C_SetAttributeValue with a 1-byte CKA_CLASS",
+        "C_SetAttributeValue with a 4-byte CKA_SIGN",
     ];
 
     // An attribute whose value does not fit its type, or that names a length but no value, is refused without
@@ -1961,10 +1963,17 @@ internal static class ObjectConformanceTestCases
     // of a data object with a CK_BBOOL of 4 bytes answers CKR_ATTRIBUTE_VALUE_INVALID (§4.1.1 point 2), and
     // with a NULL pValue and a non-zero ulValueLen CKR_ATTRIBUTE_VALUE_INVALID or CKR_ARGUMENTS_BAD; nothing is
     // created. C_FindObjectsInit with either refuses it with one of those codes, or starts a search that
-    // matches nothing: no object has such a value (§5.7.7). The session works afterwards. A module that crashes
+    // matches nothing: no object has such a value (§5.7.7). C_SetAttributeValue of a CK_BBOOL of 4 bytes, or of a
+    // CK_OBJECT_CLASS of 1, is refused with CKR_ATTRIBUTE_VALUE_INVALID, or, for CKA_TOKEN and CKA_CLASS, which no
+    // C_SetAttributeValue changes, with CKR_ATTRIBUTE_READ_ONLY (§4.1.1, §5.7.6), and the attribute keeps its value:
+    // CKA_SIGN of a generic secret made with CKA_SIGN = TRUE is set to a 4-byte zero, which a module that reads the
+    // first byte, or the first byte past a CK_BBOOL, would take; a module that keeps CKA_SIGN read-only may answer
+    // CKR_ATTRIBUTE_READ_ONLY for it too. The session works afterwards. A module that crashes
     // here takes the test host with it, so its wrapper skips the row.
-    // leavesAnObjectBehind records a backend that refuses the template but keeps the object it started.
-    internal static void Assert_MalformedAttribute_IsRefusedHarmlessly(IPkcs11Backend backend, string malformed, bool leavesAnObjectBehind = false)
+    // leavesAnObjectBehind records a backend that refuses the template but keeps the object it started;
+    // setAttributeAnswer, the code a backend refuses a C_SetAttributeValue row with when it is not the spec's.
+    internal static void Assert_MalformedAttribute_IsRefusedHarmlessly(IPkcs11Backend backend, string malformed, bool leavesAnObjectBehind = false,
+        CKR? setAttributeAnswer = null)
     {
         WithSession(backend, session =>
         {
@@ -1998,7 +2007,41 @@ internal static class ObjectConformanceTestCases
                     _ => [Value(CKA.CKA_CLASS, classBytes), Value(CKA.CKA_TOKEN, [0x00, 0x00, 0x00, 0x00])],
                 };
 
-                if (malformed.StartsWith("C_CreateObject", StringComparison.Ordinal))
+                if (malformed.StartsWith("C_SetAttributeValue", StringComparison.Ordinal))
+                {
+                    bool onTheKey = malformed.EndsWith("CKA_SIGN", StringComparison.Ordinal);
+                    ObjectHandle target = onTheKey ? TestKeys.CreateGenericSecretKey(session, RandomNumberGenerator.GetBytes(32)) : data;
+                    try
+                    {
+                        (CKA attribute, byte[] value) = malformed switch
+                        {
+                            "C_SetAttributeValue with a 4-byte CKA_TOKEN" => (CKA.CKA_TOKEN, new byte[4]),
+                            "C_SetAttributeValue with a 1-byte CKA_CLASS" => (CKA.CKA_CLASS, new byte[1]),
+                            _ => (CKA.CKA_SIGN, new byte[4]),
+                        };
+                        using var before = session.GetAttributeValue(target, [attribute]);
+                        byte[] was = before[0].GetValueAsByteArray();
+                        CKR rv = lowLevel.C_SetAttributeValue(sid, (NativeCULong)target.ObjectId, [Value(attribute, value)]);
+                        // A module that keeps CKA_SIGN as it was made (§4.4 lets it) answers CKR_ATTRIBUTE_READ_ONLY to a
+                        // well-formed value as well, and may give that answer first.
+                        bool signIsReadOnly = onTheKey && rv == CKR.CKR_ATTRIBUTE_READ_ONLY
+                            && lowLevel.C_SetAttributeValue(sid, (NativeCULong)target.ObjectId, [Value(CKA.CKA_SIGN, [0x01])]) == CKR.CKR_ATTRIBUTE_READ_ONLY;
+                        CKR[] accepted = setAttributeAnswer is CKR recorded ? [recorded]
+                            : onTheKey && !signIsReadOnly ? [CKR.CKR_ATTRIBUTE_VALUE_INVALID]
+                            : [CKR.CKR_ATTRIBUTE_VALUE_INVALID, CKR.CKR_ATTRIBUTE_READ_ONLY];
+                        Assert.True(accepted.Contains(rv), $"{malformed}: returned {rv}, expected {string.Join(" or ", accepted)}.");
+                        using var after = session.GetAttributeValue(target, [attribute]);
+                        Assert.Equal(was, after[0].GetValueAsByteArray());
+                        if (onTheKey)
+                            Assert.True(after[0].GetValueAsBool(), $"{malformed}: CKA_SIGN was cleared.");
+                    }
+                    finally
+                    {
+                        if (onTheKey)
+                            session.DestroyObject(target);
+                    }
+                }
+                else if (malformed.StartsWith("C_CreateObject", StringComparison.Ordinal))
                 {
                     CKR rv = lowLevel.C_CreateObject(sid, template, out NativeCULong created);
                     if (rv == CKR.CKR_OK)
@@ -2140,6 +2183,61 @@ internal static class ObjectConformanceTestCases
             {
                 foreach (IntPtr p in allocations)
                     Marshal.FreeHGlobal(p);
+            }
+        });
+    }
+
+    // === EC points ==============================================================
+
+    public static TheoryData<string> EcPointCurves => ["P-256", "P-384", "P-521"];
+
+    // CKA_EC_POINT of an EC public key is "DER-encoding of ANSI X9.62 ECPoint value Q" (§6.3.3): an OCTET STRING,
+    // 04 then its length, holding the uncompressed point 04 ‖ X ‖ Y of 1 + 2·⌈field/8⌉ bytes. P-521's is 133 bytes,
+    // past the 127 a short-form length holds, so its length takes the long form, 81 85: a module that writes the
+    // length as one byte, or hands back the bare point, is caught here (tpm2-pkcs11 did both for P-521 before
+    // ef7074e). The point of a generated key pair, read back, is exactly that, and its coordinates are a point of
+    // the curve the BCL accepts.
+    internal static void Assert_EcPoint_IsADerOctetString(IPkcs11Backend backend, string curve)
+    {
+        backend.RequireMechanism(CKM.CKM_EC_KEY_PAIR_GEN);
+        PropertyTestSupport.RequireBclCurve(curve);
+        (int fieldBytes, ECCurve named) = curve switch
+        {
+            "P-256" => (32, ECCurve.NamedCurves.nistP256),
+            "P-384" => (48, ECCurve.NamedCurves.nistP384),
+            _ => (66, ECCurve.NamedCurves.nistP521),
+        };
+        WithSession(backend, session =>
+        {
+            ObjectHandle pub, priv;
+            try
+            {
+                (pub, priv) = TestKeys.GenerateEcKeyPair(session, TestKeys.EcParams(curve));
+            }
+            catch (Pkcs11Exception ex) when (ex.ReturnValue is CKR.CKR_CURVE_NOT_SUPPORTED or CKR.CKR_DOMAIN_PARAMS_INVALID)
+            {
+                Assert.Skip($"The backend has no {curve} key pair generation: {ex.ReturnValue}.");
+                return;
+            }
+            try
+            {
+                using var read = session.GetAttributeValue(pub, [CKA.CKA_EC_POINT]);
+                byte[] point = read[0].GetValueAsByteArray();
+                int inner = 1 + (2 * fieldBytes);
+                byte[] header = inner < 0x80 ? [0x04, (byte)inner] : [0x04, 0x81, (byte)inner];
+                Assert.True(point.Length == header.Length + inner && point.AsSpan(0, header.Length).SequenceEqual(header),
+                    $"{curve} CKA_EC_POINT is not a DER OCTET STRING of the {inner}-byte point: {Convert.ToHexString(point.AsSpan(0, Math.Min(point.Length, 4)))}…, {point.Length} bytes.");
+                Assert.Equal(0x04, point[header.Length]);
+                byte[] x = point.AsSpan(header.Length + 1, fieldBytes).ToArray();
+                byte[] y = point.AsSpan(header.Length + 1 + fieldBytes, fieldBytes).ToArray();
+                Assert.Equal(TestKeys.DerEcPoint(x, y), point);
+                using ECDsa bcl = ECDsa.Create(new ECParameters { Curve = named, Q = new ECPoint { X = x, Y = y } });
+                Assert.Equal(fieldBytes * 8 - (curve == "P-521" ? 7 : 0), bcl.KeySize);
+            }
+            finally
+            {
+                session.DestroyObject(priv);
+                session.DestroyObject(pub);
             }
         });
     }

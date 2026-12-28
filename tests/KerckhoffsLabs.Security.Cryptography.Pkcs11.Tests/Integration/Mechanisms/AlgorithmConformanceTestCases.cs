@@ -128,6 +128,19 @@ internal static class AlgorithmConformanceTestCases
         finally { session.DestroyObject(derived); }
     }
 
+    private static byte[] ValueOfDerived(Pkcs11SessionCore session, Mechanism mechanism, ObjectHandle baseKey, ulong length)
+    {
+        using var cls = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, length);
+        using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var extractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        ObjectHandle derived = session.DeriveKey(mechanism, baseKey, [cls, type, token, valueLen, sensitive, extractable]);
+        try { return ReadAttribute(session, derived, CKA.CKA_VALUE); }
+        finally { session.DestroyObject(derived); }
+    }
+
     private static byte[] ReadAttribute(Pkcs11SessionCore session, ObjectHandle handle, CKA attribute)
     {
         using var read = session.GetAttributeValue(handle, [attribute]);
@@ -1273,6 +1286,28 @@ internal static class AlgorithmConformanceTestCases
     internal static void Assert_Ecdh_X963Kdf_IsTheKdfOutputAsLongAsAsked(IPkcs11Backend backend, CKD kdf)
     {
         backend.RequireMechanisms(CKM.CKM_ECDH1_DERIVE, CKM.CKM_SHA256_HMAC);
+        HashAlgorithmName hash = X963KdfHash(kdf);
+        const int Length = 80;
+        byte[] shared = "kl-ecdh-shared-info"u8.ToArray();
+        byte[] expected = X963Kdf(hash, EcdhZ, shared, Length);
+        WithSession(backend, session =>
+        {
+            ObjectHandle priv = TestKeys.ImportEcP256PrivateKey(session, EcdhScalar);
+            try
+            {
+                var ecdh = new Mechanism(CKM.CKM_ECDH1_DERIVE, new CkmEcdh1DeriveParams(kdf, EcdhPeer, shared));
+                if (kdf == CKD.CKD_SHA1_KDF)
+                    Assert.Throws<CryptoPolicyViolationException>(() => HmacOfDerived(session, ecdh, priv, Length));
+                using IDisposable? insecure = kdf == CKD.CKD_SHA1_KDF ? session.UsePolicy(CryptoPolicy.AllowInsecure) : null;
+                Assert.Equal(HMACSHA256.HashData(expected, Message), OrSkip(() => HmacOfDerived(session, ecdh, priv, Length), kdf.ToString()));
+            }
+            finally { session.DestroyObject(priv); }
+        });
+    }
+
+    // The .NET hash of an X9.63 KDF; skips when this platform's .NET lacks it.
+    private static HashAlgorithmName X963KdfHash(CKD kdf)
+    {
         (HashAlgorithmName hash, bool available) = kdf switch
         {
             CKD.CKD_SHA1_KDF => (HashAlgorithmName.SHA1, true),
@@ -1286,36 +1321,82 @@ internal static class AlgorithmConformanceTestCases
         };
         if (!available)
             Assert.Skip($"This platform's .NET has no {hash.Name} to check {kdf} against.");
-        const int Length = 80;
-        byte[] shared = "kl-ecdh-shared-info"u8.ToArray();
-        byte[] expected = new byte[Length];
-        using (IncrementalHash h = IncrementalHash.CreateHash(hash))
+        return hash;
+    }
+
+    // ANSI X9.63's KDF: Hash(Z || counter || sharedData) for counter 1, 2, ..., concatenated and cut to length.
+    private static byte[] X963Kdf(HashAlgorithmName hash, ReadOnlySpan<byte> z, byte[] shared, int length)
+    {
+        byte[] output = new byte[length];
+        using IncrementalHash h = IncrementalHash.CreateHash(hash);
+        byte[] counter = new byte[4];
+        for (int written = 0, i = 1; written < length; i++)
         {
-            byte[] counter = new byte[4];
-            for (int written = 0, i = 1; written < Length; i++)
-            {
-                BinaryPrimitives.WriteInt32BigEndian(counter, i);
-                h.AppendData(EcdhZ);
-                h.AppendData(counter);
-                h.AppendData(shared);
-                byte[] block = h.GetHashAndReset();
-                int take = Math.Min(block.Length, Length - written);
-                block.AsSpan(0, take).CopyTo(expected.AsSpan(written));
-                written += take;
-            }
+            BinaryPrimitives.WriteInt32BigEndian(counter, i);
+            h.AppendData(z);
+            h.AppendData(counter);
+            h.AppendData(shared);
+            byte[] block = h.GetHashAndReset();
+            int take = Math.Min(block.Length, length - written);
+            block.AsSpan(0, take).CopyTo(output.AsSpan(written));
+            written += take;
         }
+        return output;
+    }
+
+    // The same X9.63 KDFs from a key pair the token generates, for a token that imports no EC private key
+    // (tpm2-pkcs11): the BCL's ECDH with the token's public point gives Z, and the token's ECDH with the BCL's
+    // point, through the KDF, gives the KDF over that Z. 80 bytes, as above. CKD_SHA1_KDF asks under an
+    // AllowInsecure lease (tpm2-pkcs11 takes it since 0520ce7). byItsValue derives a readable generic secret, under
+    // the same lease, and compares its CKA_VALUE, for a backend whose derived key does not sign (tpm2-pkcs11's, see Tpm2Pkcs11BackendFixture.Tpm2Pkcs11SignsWithADerivedKey); otherwise the
+    // derived key is sensitive and its HMAC of a message is compared.
+    internal static void Assert_Ecdh_X963Kdf_OnAGeneratedKey_MatchesTheBcl(IPkcs11Backend backend, CKD kdf, bool byItsValue = false)
+    {
+        backend.RequireMechanisms(CKM.CKM_EC_KEY_PAIR_GEN, CKM.CKM_ECDH1_DERIVE, CKM.CKM_SHA256_HMAC);
+        HashAlgorithmName hash = X963KdfHash(kdf);
+        const int Length = 80;
+        byte[] shared = "kl-ecdh-generated-shared-info"u8.ToArray();
         WithSession(backend, session =>
         {
-            ObjectHandle priv = TestKeys.ImportEcP256PrivateKey(session, EcdhScalar);
+            using var pubClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PUBLIC_KEY);
+            using var privClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
+            using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_EC);
+            using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var ecParams = new ObjectAttribute(CKA.CKA_EC_PARAMS, TestKeys.EcP256Oid);
+            using var derive = new ObjectAttribute(CKA.CKA_DERIVE, true);
+            using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+            session.GenerateKeyPair(new Mechanism(CKM.CKM_EC_KEY_PAIR_GEN),
+                [pubClass, keyType, token, ecParams, derive], [privClass, keyType, token, sensitive, derive],
+                out ObjectHandle pub, out ObjectHandle priv);
             try
             {
-                var ecdh = new Mechanism(CKM.CKM_ECDH1_DERIVE, new CkmEcdh1DeriveParams(kdf, EcdhPeer, shared));
-                if (kdf == CKD.CKD_SHA1_KDF)
-                    Assert.Throws<CryptoPolicyViolationException>(() => HmacOfDerived(session, ecdh, priv, Length));
-                using IDisposable? insecure = kdf == CKD.CKD_SHA1_KDF ? session.UsePolicy(CryptoPolicy.AllowInsecure) : null;
-                Assert.Equal(HMACSHA256.HashData(expected, Message), OrSkip(() => HmacOfDerived(session, ecdh, priv, Length), kdf.ToString()));
+                byte[] point = ReadAttribute(session, pub, CKA.CKA_EC_POINT);
+                ReadOnlySpan<byte> raw = point.AsSpan(point.Length - 65);
+                Assert.Equal(0x04, raw[0]);
+                using ECDiffieHellman peer = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                using ECDiffieHellman tokens = ECDiffieHellman.Create(new ECParameters
+                {
+                    Curve = ECCurve.NamedCurves.nistP256,
+                    Q = new ECPoint { X = raw.Slice(1, 32).ToArray(), Y = raw.Slice(33, 32).ToArray() },
+                });
+                byte[] z = peer.DeriveRawSecretAgreement(tokens.PublicKey);
+                ECParameters peerPublic = peer.ExportParameters(includePrivateParameters: false);
+                byte[] expected = X963Kdf(hash, z, shared, Length);
+
+                var ecdh = new Mechanism(CKM.CKM_ECDH1_DERIVE,
+                    new CkmEcdh1DeriveParams(kdf, TestKeys.DerEcPoint(peerPublic.Q.X!, peerPublic.Q.Y!), shared));
+                // A readable derived key is refused by the default policy too.
+                using IDisposable? insecure = kdf == CKD.CKD_SHA1_KDF || byItsValue ? session.UsePolicy(CryptoPolicy.AllowInsecure) : null;
+                if (byItsValue)
+                    Assert.Equal(expected, OrSkip(() => ValueOfDerived(session, ecdh, priv, Length), kdf.ToString()));
+                else
+                    Assert.Equal(HMACSHA256.HashData(expected, Message), OrSkip(() => HmacOfDerived(session, ecdh, priv, Length), kdf.ToString()));
             }
-            finally { session.DestroyObject(priv); }
+            finally
+            {
+                session.DestroyObject(priv);
+                session.DestroyObject(pub);
+            }
         });
     }
 
