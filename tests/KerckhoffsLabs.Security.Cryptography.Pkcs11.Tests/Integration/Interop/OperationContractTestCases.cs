@@ -1192,9 +1192,10 @@ internal static class OperationContractTestCases
     // (§5.1.6), CK_INVALID_HANDLE (0) and the values at the top of the range included, which a module that
     // indexes a table by the handle or truncates it to 32 bits might mistake for an object.
     // checksObjectSize false records a module whose C_GetObjectSize answers CKR_OK for any handle, and answer
-    // a module's own code for such a handle.
+    // a module's own code for such a handle; copyAndSizeAnswer the code of a module whose C_GetObjectSize and
+    // C_CopyObject answer otherwise than its other object functions.
     internal static void Assert_HandleThatNamesNothing_IsObjectHandleInvalid(IPkcs11Backend backend, string row, bool checksObjectSize = true,
-        CKR answer = CKR.CKR_OBJECT_HANDLE_INVALID)
+        CKR answer = CKR.CKR_OBJECT_HANDLE_INVALID, CKR? copyAndSizeAnswer = null)
     {
         NativeCULong handle = row switch
         {
@@ -1216,7 +1217,7 @@ internal static class OperationContractTestCases
                 ("C_CopyObject", lowLevel.C_CopyObject(sid, handle, emptyLabel, out NativeCULong _)),
                 ("C_DestroyObject", lowLevel.C_DestroyObject(sid, handle)),
             ];
-            string[] wrong = [.. answers.Where(a => a.Answer != answer
+            string[] wrong = [.. answers.Where(a => a.Answer != (a.Call is "C_GetObjectSize" or "C_CopyObject" ? copyAndSizeAnswer ?? answer : answer)
                     // A module may leave C_GetObjectSize (§5.7.4) or C_CopyObject out.
                     && !(a.Call is "C_GetObjectSize" or "C_CopyObject" && a.Answer == CKR.CKR_FUNCTION_NOT_SUPPORTED)
                     && !(a.Call == "C_GetObjectSize" && !checksObjectSize))

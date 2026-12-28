@@ -12,7 +12,7 @@ public sealed class EncryptRsaOaepLabelTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture
     public void OaepWithLabel_RoundTrips() =>
         EncryptRsaOaepLabelTestCases.Assert_OaepWithLabel_RoundTrips(_backend);
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SessionKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-software/tpm2-pkcs11#921: key pairs can only be token objects")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void OaepWithWrongLabel_FailsToDecrypt() =>
         EncryptRsaOaepLabelTestCases.Assert_OaepWithWrongLabel_FailsToDecrypt(_backend);
 }

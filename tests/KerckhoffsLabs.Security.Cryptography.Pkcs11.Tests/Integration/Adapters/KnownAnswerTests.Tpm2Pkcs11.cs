@@ -20,14 +20,14 @@ public sealed class KnownAnswerTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backend
     // RequireMechanism when the token doesn't list it.
     public static bool Tpm2Pkcs11AvailableWithChaCha20Poly1305 => Tpm2Pkcs11Available;
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.ImportedSecretKeysAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 cannot use a secret key from C_CreateObject (no CKA_ALLOWED_MECHANISMS)")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void AesGcm_Kat()
     {
         Assert.SkipUnless(_backend.Supports(CKM.CKM_AES_GCM), "Backend does not advertise CKM_AES_GCM.");
         KnownAnswerTestCases.Assert_AesGcm_Kat(_backend);
     }
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.ImportedSecretKeysAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 cannot use a secret key from C_CreateObject (no CKA_ALLOWED_MECHANISMS)")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void AesGcm_Multipart_Kat()
     {
         Assert.SkipUnless(_backend.Supports(CKM.CKM_AES_GCM), "Backend does not advertise CKM_AES_GCM.");

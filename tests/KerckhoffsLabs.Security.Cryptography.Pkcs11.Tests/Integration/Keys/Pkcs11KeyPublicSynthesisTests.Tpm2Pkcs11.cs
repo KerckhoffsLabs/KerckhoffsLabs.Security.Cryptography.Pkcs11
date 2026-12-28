@@ -16,7 +16,7 @@ public sealed class Pkcs11KeyPublicSynthesisTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFi
     private Pkcs11Session OpenSession() =>
         _backend.OpenSession();
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SignOnlyKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 maps CKA_VERIFY onto the TPM decrypt attribute, so a sign-only key pair is refused")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void Rsa_PrivateOnly_HasSynthesizedPublicView()
     {
         using var session = OpenSession();
@@ -63,7 +63,7 @@ public sealed class Pkcs11KeyPublicSynthesisTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFi
     // A private-only RSA key (no CKO_PUBLIC_KEY companion) must still verify via the synthesized
     // public params in managed code, for both PKCS#1 v1.5 (already supported) and RSA-PSS (the
     // mechanism map previously rejected the PSS combined mechanism).
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SignOnlyKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 maps CKA_VERIFY onto the TPM decrypt attribute, so a sign-only key pair is refused")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void Rsa_PrivateOnly_ManagedVerify_Pkcs1AndPss_RoundTrip()
     {
         // The PSS half: a TPM that doesn't say FIPS 140-2 mode salts RSAPSS to the maximum, so tpm2-pkcs11

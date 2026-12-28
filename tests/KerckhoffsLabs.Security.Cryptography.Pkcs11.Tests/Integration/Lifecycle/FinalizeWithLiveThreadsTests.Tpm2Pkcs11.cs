@@ -9,10 +9,5 @@ public sealed class FinalizeWithLiveThreadsTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFix
     private readonly Tpm2Pkcs11BackendFixture _backend = backend;
 
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
-    public void FinalizeWithLiveThreads_Survives()
-    {
-        // tpm2-pkcs11 makes no secret key (#564) and no session key pair (#921).
-        LifecycleProbe.Assert_Completes(_backend, ProbeScenario.FinalizeWithLiveThreads,
-            makesKeys: Tpm2Pkcs11BackendFixture.Tpm2Pkcs11GeneratesSecretKeys && Tpm2Pkcs11BackendFixture.Tpm2Pkcs11MakesSessionKeyPairs);
-    }
+    public void FinalizeWithLiveThreads_Survives() => LifecycleProbe.Assert_Completes(_backend, ProbeScenario.FinalizeWithLiveThreads);
 }
