@@ -285,12 +285,14 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
         _ => null,
     };
 
-    /// <summary>False while <c>C_Verify(CKM_SHA256_HMAC)</c> of the right MAC with one byte appended answers <c>CKR_OK</c>:
-    /// the module compares the MAC's 32 bytes and ignores the rest. A shorter MAC is refused. Not a forgery (the caller
-    /// needs the whole MAC), but a MAC of the wrong length is accepted, where PKCS#11 v3.2 §5.15.2 gives
-    /// <c>CKR_SIGNATURE_LEN_RANGE</c>. Seen with the raw-dispatch case in the ock-ready image.
-    /// OpenCryptokiQuirkTests.OverlongHmacVerify_QuirkStillPresent fails once it is fixed.</summary>
-    public const bool OpenCryptokiRefusesAnOverlongHmacOnVerify = false;
+    /// <summary>False while <c>C_Verify(CKM_SHA256_HMAC)</c> compares the MAC's 32 bytes whatever
+    /// <c>ulSignatureLen</c> is: <c>openssl_specific_hmac</c> (<c>usr/lib/common/mech_openssl.c</c>) never checks the
+    /// caller's length. The right MAC with a byte appended answers <c>CKR_OK</c>. A shorter one is read past its end:
+    /// given as a prefix of the MAC's own buffer it answers <c>CKR_OK</c> every time, and as a buffer of its own it
+    /// does when the bytes past it happen to match (once in 256 for a 31-byte MAC in a zero-padded array). PKCS#11
+    /// v3.2 §5.15.2: <c>CKR_SIGNATURE_LEN_RANGE</c>. Seen with the raw-dispatch case in the ock-ready image.
+    /// OpenCryptokiQuirkTests.HmacOfAnotherLengthVerify_QuirkStillPresent fails once it is fixed.</summary>
+    public const bool OpenCryptokiChecksAnHmacLengthOnVerify = false;
 
     /// <summary>
     /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
