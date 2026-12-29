@@ -85,3 +85,7 @@
 	url = https://github.com/kgoldman/ibmswtpm2.git
 	shallow = true
 	ignore = untracked
+[submodule "vendor/tpm2-tss"]
+	path = vendor/tpm2-tss
+	url = https://github.com/tpm2-software/tpm2-tss.git
+	shallow = true

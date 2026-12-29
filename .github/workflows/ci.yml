@@ -716,13 +716,13 @@ jobs:
           persist-credentials: false
 
       - name: Check out the image's submodules
-        run: git submodule update --init --depth 1 vendor/json-glib vendor/libtpms vendor/swtpm vendor/tpm2-abrmd vendor/tpm2-pkcs11 vendor/wolfssl vendor/wolftpm vendor/tcg-tpm vendor/ibmswtpm2
+        run: git submodule update --init --depth 1 vendor/json-glib vendor/libtpms vendor/swtpm vendor/tpm2-abrmd vendor/tpm2-pkcs11 vendor/tpm2-tss vendor/wolfssl vendor/wolftpm vendor/tcg-tpm vendor/ibmswtpm2
 
       - name: Image cache key
         id: image
         run: |
           set -euo pipefail
-          revs="$(for m in json-glib libtpms swtpm tpm2-abrmd tpm2-pkcs11 wolfssl wolftpm tcg-tpm ibmswtpm2; do git -C "vendor/$m" rev-parse HEAD; done | sha256sum | cut -c1-16)"
+          revs="$(for m in json-glib libtpms swtpm tpm2-abrmd tpm2-pkcs11 tpm2-tss wolfssl wolftpm tcg-tpm ibmswtpm2; do git -C "vendor/$m" rev-parse HEAD; done | sha256sum | cut -c1-16)"
           echo "key=tpm2-pkcs11-image-${revs}-${{ hashFiles('build/tpm2-pkcs11/**', 'build/build-tpm2-pkcs11-image.sh') }}-v1" >> "$GITHUB_OUTPUT"
 
       - name: Cache tpm2-pkcs11 image
