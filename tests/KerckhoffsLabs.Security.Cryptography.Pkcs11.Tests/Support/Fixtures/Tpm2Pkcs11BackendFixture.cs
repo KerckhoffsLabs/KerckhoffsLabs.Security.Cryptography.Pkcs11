@@ -252,8 +252,9 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False: tpm2-pkcs11 crashes (SIGSEGV) in <c>C_VerifyFinal</c> of a <c>CKM_SHA256_HMAC</c> verification with no
-    /// <c>C_VerifyUpdate</c>, the MAC of the empty message. The process dies, so there is no tripwire: the case is
-    /// gated off.
+    /// <c>C_VerifyUpdate</c>, the MAC of the empty message. The process dies, so the case is gated off, and the
+    /// tripwire, Tpm2Pkcs11QuirkTests.HmacOfNothingVerify_QuirkStillPresent, runs it in a child process and asserts
+    /// that the child dies in that call.
     /// </summary>
     public const bool Tpm2Pkcs11VerifiesTheHmacOfNothing = false;
 

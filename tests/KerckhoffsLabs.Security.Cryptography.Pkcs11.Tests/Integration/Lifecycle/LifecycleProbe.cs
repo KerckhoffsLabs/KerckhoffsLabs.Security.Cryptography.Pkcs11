@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
@@ -36,6 +37,14 @@ internal enum ProbeScenario
     /// buffer, into its guard page, as a module that over-reads its caller's buffer does. Kills the process.
     /// </summary>
     NativeReadPastAGuardPage,
+
+    /// <summary>
+    /// A <c>CKM_SHA256_HMAC</c> verification with no <c>C_VerifyUpdate</c>: <c>C_VerifyInit</c> under an imported generic
+    /// secret key, then <c>C_VerifyFinal</c> of the empty message's MAC, through the raw dispatch. tpm2-pkcs11 dies in the
+    /// <c>C_VerifyFinal</c> (Tpm2Pkcs11BackendFixture.Tpm2Pkcs11VerifiesTheHmacOfNothing); a conformant module answers
+    /// CKR_OK.
+    /// </summary>
+    HmacVerifyFinalOfNothing,
 }
 
 /// <summary>How a <see cref="LifecycleProbe"/> child process ended.</summary>
@@ -291,6 +300,9 @@ public sealed class LifecycleProbeChild
                 case ProbeScenario.NativeReadWithinAGuardedBuffer or ProbeScenario.NativeReadPastAGuardPage:
                     ReadAGuardedBuffer(pastTheEnd: scenario == ProbeScenario.NativeReadPastAGuardPage);
                     break;
+                case ProbeScenario.HmacVerifyFinalOfNothing:
+                    VerifyTheHmacOfNothing();
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "No such probe scenario.");
             }
@@ -324,6 +336,42 @@ public sealed class LifecycleProbeChild
         fixed (byte* copy = contents)
             Assert.Equal(0, GuardedMemory.NativeCompare(guarded.Address, (IntPtr)copy, length));
         Report($"read {length} bytes");
+    }
+
+    // C_VerifyInit(CKM_SHA256_HMAC), then C_VerifyFinal of HMAC(key, empty) with no C_VerifyUpdate between them, which
+    // must answer CKR_OK. The key is a random one, imported for the probe and destroyed after it.
+    private void VerifyTheHmacOfNothing()
+    {
+        using Pkcs11Library library = Load();
+        (Pkcs11Slot slot, Pkcs11Login? login) = OpenToken(library);
+        using (login)
+        {
+            using Pkcs11Session session = login?.OpenSession(SessionAccess.ReadWrite) ?? slot.OpenSession(SessionAccess.ReadWrite);
+            byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+            ObjectHandle key = TestKeys.CreateGenericSecretKey(session.Core, rawKey);
+            try
+            {
+                LowLevelPkcs11Library lowLevel = library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.Core.SessionId;
+                CKR init;
+                using (var scope = new MechanismParameterScope())
+                {
+                    CK_MECHANISM mechanism = new Mechanism(CKM.CKM_SHA256_HMAC).Marshal(scope, out _);
+                    init = lowLevel.C_VerifyInit(sid, in mechanism, (NativeCULong)key.ObjectId);
+                }
+                Assert.Equal(CKR.CKR_OK, init);
+
+                Step("C_VerifyFinal of the empty message's MAC, with no C_VerifyUpdate");
+                CKR final = lowLevel.C_VerifyFinal(sid, HMACSHA256.HashData(rawKey, ReadOnlySpan<byte>.Empty));
+                Report($"C_VerifyFinal answered {final}");
+                Assert.Equal(CKR.CKR_OK, final);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(rawKey);
+                session.Core.DestroyObject(key);
+            }
+        }
     }
 
     private Pkcs11Library Load()
