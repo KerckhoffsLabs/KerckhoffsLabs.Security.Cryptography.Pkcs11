@@ -6,6 +6,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // These tests exercise the gated RSAES-PKCS#1 v1.5 / raw-RSA paths on purpose (the runtime
@@ -787,6 +788,70 @@ internal static class RSAPkcs11TestCases
             using var bcl = RSA.Create();
             bcl.ImportParameters(rsa.ExportParameters(includePrivateParameters: false));
             Assert.True(bcl.VerifyData(data, sig, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+        });
+    }
+
+    // An RSA signature is an integer below the modulus written at the modulus's full length (RFC 8017 §8.2.1 step 2c,
+    // I2OSP to k octets), so one in 256 begins with a zero byte. A module that wrote the integer at its own length
+    // gives a 255-byte signature for a 2048-bit key, which a random message makes once in 256 runs. This test signs
+    // on the token until a signature begins 0x00: it must be 256 bytes and verify, on the token and in the BCL, and
+    // without its leading zero it must not (RFC 8017 §8.2.2 step 1). The message and the signature go into a failure
+    // message. refusesAShortSignature false leaves that last check out, for a token known to fail it.
+    internal static void Assert_SignData_Pkcs1_SignatureWithALeadingZero_IsFullLength(IPkcs11Backend backend, bool refusesAShortSignature = true)
+    {
+        backend.RequireMechanisms(CKM.CKM_SHA256_RSA_PKCS);
+        WithRsa(backend, (_, rsa) =>
+        {
+            using var bcl = RSA.Create();
+            bcl.ImportParameters(rsa.ExportParameters(includePrivateParameters: false));
+            for (int i = 0; i < 4096; i++)
+            {
+                byte[] data = Encoding.ASCII.GetBytes($"a signature with a leading zero, try {i}");
+                byte[] signature = rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                if (signature.Length == 256 && signature[0] != 0)
+                    continue;
+
+                InputsOnFailure.Run(() =>
+                {
+                    Assert.Equal(256, signature.Length);
+                    Assert.True(bcl.VerifyData(data, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), "The BCL refused the token's signature.");
+                    Assert.True(rsa.VerifyData(data, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), "The token refused its own signature.");
+                    if (refusesAShortSignature)
+                        Assert.False(rsa.VerifyData(data, signature[1..], HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), "The token accepted the signature without its leading zero.");
+                }, ("data", data), ("signature", signature));
+                return;
+            }
+            Assert.Fail("No signature of 4096 began with a zero byte.");
+        });
+    }
+
+    // The RSA decryption primitive takes a ciphertext of exactly the modulus's length (RFC 8017 §7.1.2 step 1b), so one
+    // OAEP ciphertext in 256 begins with a zero byte, which a module that read it as an integer of its own length might
+    // mishandle. This test has the BCL encrypt until a ciphertext begins 0x00, and the token must decrypt it; without its
+    // leading zero it is too short to be a ciphertext and must be refused. The plaintext and the ciphertext go into a
+    // failure message. SHA-256 OAEP; a token that refuses that hash skips.
+    internal static void Assert_Decrypt_OaepCiphertextWithALeadingZero_RoundTrips(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_RSA_PKCS_OAEP);
+        WithRsa(backend, (_, rsa) =>
+        {
+            byte[] plaintext = Encoding.ASCII.GetBytes("a ciphertext with a leading zero");
+            OrSkipIfOaepHashUnsupported(() => rsa.Encrypt(plaintext, RSAEncryptionPadding.OaepSHA256));
+
+            using var bcl = RSA.Create();
+            bcl.ImportParameters(rsa.ExportParameters(includePrivateParameters: false));
+            byte[] ciphertext = bcl.Encrypt(plaintext, RSAEncryptionPadding.OaepSHA256);
+            for (int tries = 1; ciphertext[0] != 0; tries++)
+            {
+                Assert.True(tries < 16384, "No OAEP ciphertext of 16384 began with a zero byte.");
+                ciphertext = bcl.Encrypt(plaintext, RSAEncryptionPadding.OaepSHA256);
+            }
+
+            InputsOnFailure.Run(() =>
+            {
+                Assert.Equal(plaintext, rsa.Decrypt(ciphertext, RSAEncryptionPadding.OaepSHA256));
+                Assert.ThrowsAny<CryptographicException>(() => rsa.Decrypt(ciphertext[1..], RSAEncryptionPadding.OaepSHA256));
+            }, ("plaintext", plaintext), ("ciphertext", ciphertext));
         });
     }
 

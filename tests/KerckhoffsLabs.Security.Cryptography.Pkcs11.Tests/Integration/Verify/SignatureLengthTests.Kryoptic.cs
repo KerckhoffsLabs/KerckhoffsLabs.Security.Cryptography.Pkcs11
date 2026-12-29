@@ -20,4 +20,8 @@ public sealed class SignatureLengthTests_Kryoptic(KryopticBackendFixture backend
     [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
     public void Mac_OfAnotherLength_IsRefusedByTheToken(string mac) => SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, mac);
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
+    public void Mac_WrongInOneByte_IsRefusedByTheToken(string mac) => SignatureLengthTestCases.Assert_Mac_WrongInOneByte_IsRefusedByTheToken(_backend, mac);
 }

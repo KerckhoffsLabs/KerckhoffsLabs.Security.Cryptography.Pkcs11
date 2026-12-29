@@ -49,4 +49,10 @@ public sealed class ECDiffieHellmanPkcs11Tests_WolfPkcs11(WolfPkcs11BackendFixtu
     [InlineData("P-384")]
     public void DeriveRawSecretAgreement_PeerXLooksLikeADerLength_MatchesBcl(string curve)
         => ECDiffieHellmanPkcs11TestCases.Assert_DeriveRawSecretAgreement_PeerXLooksLikeADerLength_MatchesBcl(_backend, curve);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.DerivedKeyReadbackAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 overrides a derived key's CKA_SENSITIVE and CKA_EXTRACTABLE from the base key")]
+    [InlineData("P-256")]
+    [InlineData("P-384")]
+    public void DeriveRawSecretAgreement_SecretWithALeadingZero_MatchesBcl(string curve)
+        => ECDiffieHellmanPkcs11TestCases.Assert_DeriveRawSecretAgreement_SecretWithALeadingZero_MatchesBcl(_backend, curve);
 }

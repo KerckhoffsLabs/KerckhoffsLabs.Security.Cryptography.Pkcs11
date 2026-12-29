@@ -187,4 +187,74 @@ internal static class SignatureLengthTestCases
         }
         finally { TestKeys.LogoutIfRequired(backend, session); }
     }
+
+    // The token's own C_Verify of a fixed-length MAC refuses one of the right length that differs from it in one byte:
+    // the first, a middle one or the last (the last shares all but one byte with the right MAC, the case a comparison
+    // that stops early or checks only a prefix lets through), and one of all zero bytes. Each gives
+    // CKR_SIGNATURE_INVALID, ends the operation, and the right MAC then verifies. Through the raw dispatch, as
+    // Mac_OfAnotherLength_IsRefusedByTheToken. The data is all zero bytes, then all 0xFF bytes, a block and one byte
+    // long, under one random key.
+    internal static void Assert_Mac_WrongInOneByte_IsRefusedByTheToken(IPkcs11Backend backend, string mac)
+    {
+        bool hmac = mac == "HMAC-SHA256";
+        CKM mechanismType = hmac ? CKM.CKM_SHA256_HMAC : CKM.CKM_AES_CMAC;
+        backend.RequireMechanism(mechanismType);
+        backend.RequireMechanismFlags(mechanismType, f => f.Sign && f.Verify, "CKF_SIGN and CKF_VERIFY");
+        using var session = TestKeys.OpenLoggedInSession(backend);
+        try
+        {
+            byte[] rawKey = RandomNumberGenerator.GetBytes(32);
+            using var cls = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+            using var type = new ObjectAttribute(CKA.CKA_KEY_TYPE, hmac ? CKK.CKK_GENERIC_SECRET : CKK.CKK_AES);
+            using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+            using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+            using var value = new ObjectAttribute(CKA.CKA_VALUE, rawKey);
+            ObjectHandle key = session.CreateObject([cls, type, token, sign, verify, value]);
+            try
+            {
+                var mechanism = new Mechanism(mechanismType);
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                var sid = (NativeCULong)session.SessionId;
+                CKR VerifyInit()
+                {
+                    using var scope = new MechanismParameterScope();
+                    CK_MECHANISM mech = mechanism.Marshal(scope, out _);
+                    return lowLevel.C_VerifyInit(sid, in mech, (NativeCULong)key.ObjectId);
+                }
+
+                foreach (byte fill in (byte[])[0x00, 0xFF])
+                {
+                    byte[] data = new byte[hmac ? 65 : 17];
+                    data.AsSpan().Fill(fill);
+                    byte[] tag = session.Sign(mechanism, key, data);
+                    Assert.Equal(hmac ? 32 : 16, tag.Length);
+                    if (hmac)
+                        Assert.True(HMACSHA256.HashData(rawKey, data).AsSpan().SequenceEqual(tag), "The token's HMAC is not the BCL's.");
+
+                    var wrongs = new List<(string Name, byte[] Value)>();
+                    foreach (int at in (int[])[0, tag.Length / 2, tag.Length - 1])
+                    {
+                        byte[] wrong = (byte[])tag.Clone();
+                        wrong[at] ^= 0x01;
+                        wrongs.Add(($"byte {at} wrong", wrong));
+                    }
+                    if (tag.AsSpan().ContainsAnyExcept((byte)0))
+                        wrongs.Add(("all zero bytes", new byte[tag.Length]));
+
+                    foreach (var (name, wrong) in wrongs)
+                    {
+                        Assert.Equal(CKR.CKR_OK, VerifyInit());
+                        CKR rv = lowLevel.C_Verify(sid, data, wrong);
+                        Assert.True(rv == CKR.CKR_SIGNATURE_INVALID,
+                            $"C_Verify({mechanismType}) of a MAC with {name} over {data.Length} bytes of 0x{fill:X2} returned {rv}.");
+                    }
+                    Assert.Equal(CKR.CKR_OK, VerifyInit());
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_Verify(sid, data, tag));
+                }
+            }
+            finally { session.DestroyObject(key); }
+        }
+        finally { TestKeys.LogoutIfRequired(backend, session); }
+    }
 }

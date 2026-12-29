@@ -58,6 +58,10 @@ public sealed class AesPkcs11Tests_OpenCryptoki(OpenCryptokiBackendFixture backe
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     public void Cbc_EmptyInput_MatchesBcl() => AesPkcs11TestCases.Assert_Cbc_EmptyInput_MatchesBcl(_backend);
 
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(AesPkcs11TestCases.CbcFilledRows), MemberType = typeof(AesPkcs11TestCases))]
+    public void Cbc_FilledInputs_MatchBcl(int keyBytes, byte keyFill, byte ivFill, byte dataFill, int plaintextLength) => AesPkcs11TestCases.Assert_Cbc_FilledInputs_MatchBcl(_backend, keyBytes, keyFill, ivFill, dataFill, plaintextLength);
+
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     public void DecryptCbc_InvalidPaddingOrPartialBlock_Throws_SessionReusable() => AesPkcs11TestCases.Assert_DecryptCbc_InvalidPaddingOrPartialBlock_Throws_SessionReusable(_backend);
 

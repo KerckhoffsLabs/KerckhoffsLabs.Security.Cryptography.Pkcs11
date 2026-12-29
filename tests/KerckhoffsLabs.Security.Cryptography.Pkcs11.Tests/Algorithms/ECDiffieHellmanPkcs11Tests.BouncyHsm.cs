@@ -49,4 +49,10 @@ public sealed class ECDiffieHellmanPkcs11Tests_BouncyHsm(BouncyHsmBackendFixture
     [InlineData("P-384")]
     public void DeriveRawSecretAgreement_PeerXLooksLikeADerLength_MatchesBcl(string curve)
         => ECDiffieHellmanPkcs11TestCases.Assert_DeriveRawSecretAgreement_PeerXLooksLikeADerLength_MatchesBcl(_backend, curve);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData("P-256")]
+    [InlineData("P-384")]
+    public void DeriveRawSecretAgreement_SecretWithALeadingZero_MatchesBcl(string curve)
+        => ECDiffieHellmanPkcs11TestCases.Assert_DeriveRawSecretAgreement_SecretWithALeadingZero_MatchesBcl(_backend, curve);
 }

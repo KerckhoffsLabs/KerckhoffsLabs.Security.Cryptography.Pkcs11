@@ -4,6 +4,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
@@ -241,6 +242,41 @@ internal static class ECDiffieHellmanPkcs11TestCases
 
                 Assert.Equal(length, aliceZ.Length);
                 Assert.Equal(bobZ, aliceZ);
+            }
+        });
+    }
+
+    // The raw ECDH secret is the X coordinate of the shared point at the field's full width (SEC 1 3.3.1, and
+    // CKD_NULL hands it over unchanged), so one secret in 256 begins with a zero byte. A module or adapter that
+    // stripped it as a leading zero of an integer gives a 31-byte (P-384: 47-byte) secret, which a random peer
+    // makes once in 256 runs. This test searches BCL peers until the secret begins 0x00, and the token's must be
+    // the BCL's, at the full width. Bob's public key goes into a failure message; the secret does not.
+    internal static void Assert_DeriveRawSecretAgreement_SecretWithALeadingZero_MatchesBcl(IPkcs11Backend backend, string curve)
+    {
+        var (ecParams, bclCurve, length) = curve == "P-256"
+            ? (TestKeys.EcP256Oid, BclECCurve.NamedCurves.nistP256, 32)
+            : (TestKeys.EcP384Oid, BclECCurve.NamedCurves.nistP384, 48);
+
+        WithEcdh(backend, ecParams, alice =>
+        {
+            ECDiffieHellman bob = ECDiffieHellman.Create(bclCurve);
+            byte[] bobZ = bob.DeriveRawSecretAgreement(alice.PublicKey);
+            for (int tries = 1; bobZ[0] != 0; tries++)
+            {
+                Assert.True(tries < 16384, $"No {curve} peer of 16384 gave a secret with a leading zero byte.");
+                bob.Dispose();
+                bob = ECDiffieHellman.Create(bclCurve);
+                bobZ = bob.DeriveRawSecretAgreement(alice.PublicKey);
+            }
+            using (bob)
+            {
+                Assert.Equal(length, bobZ.Length);
+                InputsOnFailure.Run(() =>
+                {
+                    byte[] aliceZ = alice.DeriveRawSecretAgreement(bob.PublicKey);
+                    Assert.Equal(length, aliceZ.Length);
+                    Assert.True(bobZ.AsSpan().SequenceEqual(aliceZ), "The token's secret is not the BCL's.");
+                }, ("Bob's public key (SubjectPublicKeyInfo)", bob.ExportSubjectPublicKeyInfo()));
             }
         });
     }

@@ -72,6 +72,10 @@ public sealed class AesGcmPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backen
     public void Encrypt_KnownAnswer_MatchesReferenceVector() => AesGcmPkcs11TestCases.Assert_Encrypt_KnownAnswer_MatchesReferenceVector(_backend);
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    [MemberData(nameof(AesGcmPkcs11TestCases.FilledRows), MemberType = typeof(AesGcmPkcs11TestCases))]
+    public void EncryptDecrypt_FilledInputs_MatchBcl(int keyBytes, byte keyFill, byte nonceFill, byte dataFill, int plaintextLength, int aadLength) => AesGcmPkcs11TestCases.Assert_EncryptDecrypt_FilledInputs_MatchBcl(_backend, keyBytes, keyFill, nonceFill, dataFill, plaintextLength, aadLength);
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [InlineData(12)]
     [InlineData(13)]
     [InlineData(14)]

@@ -25,4 +25,9 @@ public sealed class SignatureLengthTests_OpenCryptoki(OpenCryptokiBackendFixture
             Assert.Skip("opencryptoki compares an HMAC's 32 bytes whatever its length (OpenCryptokiBackendFixture.OpenCryptokiChecksAnHmacLengthOnVerify).");
         SignatureLengthTestCases.Assert_Mac_OfAnotherLength_IsRefusedByTheToken(_backend, mac);
     }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [MemberData(nameof(SignatureLengthTestCases.FixedLengthMacs), MemberType = typeof(SignatureLengthTestCases))]
+    public void Mac_WrongInOneByte_IsRefusedByTheToken(string mac)
+        => SignatureLengthTestCases.Assert_Mac_WrongInOneByte_IsRefusedByTheToken(_backend, mac);
 }

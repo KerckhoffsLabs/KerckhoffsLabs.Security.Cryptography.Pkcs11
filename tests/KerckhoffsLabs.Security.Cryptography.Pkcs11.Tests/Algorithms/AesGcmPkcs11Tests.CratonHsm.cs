@@ -72,6 +72,18 @@ public sealed class AesGcmPkcs11Tests_CratonHsm(CratonHsmBackendFixture backend)
     public void Encrypt_KnownAnswer_MatchesReferenceVector() => AesGcmPkcs11TestCases.Assert_Encrypt_KnownAnswer_MatchesReferenceVector(_backend);
 
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(AesGcmPkcs11TestCases.FilledRows), MemberType = typeof(AesGcmPkcs11TestCases))]
+    public void EncryptDecrypt_FilledInputs_MatchBcl(int keyBytes, byte keyFill, byte nonceFill, byte dataFill, int plaintextLength, int aadLength)
+    {
+        // Craton HSM's AES-GCM is AES-256 only (CKR_KEY_SIZE_RANGE for a shorter key).
+        if (keyBytes != 32)
+            Assert.Skip("Craton HSM's AES-GCM takes only a 256-bit key.");
+        if (nonceFill == 0x00 && !CratonHsmBackendFixture.CratonHsmTakesAnAllZeroIv)
+            Assert.Skip("Craton HSM refuses an all-zero nonce (CratonHsmBackendFixture.CratonHsmTakesAnAllZeroIv).");
+        AesGcmPkcs11TestCases.Assert_EncryptDecrypt_FilledInputs_MatchBcl(_backend, keyBytes, keyFill, nonceFill, dataFill, plaintextLength, aadLength);
+    }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     // 16 only: Craton HSM's AES-GCM takes a 96-bit IV and a 128-bit tag, nothing else.
     [InlineData(16)]
     public void Encrypt_TagSize_MatchesBcl(int tagLen) => AesGcmPkcs11TestCases.Assert_Encrypt_TagSize_MatchesBcl(_backend, tagLen);
