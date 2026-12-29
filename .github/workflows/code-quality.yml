@@ -187,13 +187,20 @@ jobs:
       # KryopticAvailabilityTests fail loudly if the build above silently didn't produce a working
       # library, instead of quietly recreating the 0%-new-code-coverage gap this step exists to close.
       - name: Test with coverage
+        id: test
         env:
           PKCS11_TEST_EXPECT_KRYOPTIC: '1'
           PKCS11_TEST_EXPECT_BOUNCYHSM: '1'
         run: >
           dotnet test --solution KerckhoffsLabs.sln --no-build -c Release
-          --results-directory ./coverage --output Detailed
+          --results-directory ./coverage --output Detailed --report-xunit-xml
           -- --coverlet --coverlet-output-format opencover --coverlet-output-format cobertura
+
+      # The run's time and its slowest tests on the job's summary page (see ci.yml's Test timings). The script
+      # passes over the coverage reports beside the xUnit.net one.
+      - name: Test timings
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: bash build/test-timings.sh sonar ./coverage
 
       # Upload the Cobertura reports to Codecov. Push-only to preserve the previous coverage
       # workflow's trigger (and to avoid touching fork PRs, where the token is unavailable).

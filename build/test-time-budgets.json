@@ -1,0 +1,31 @@
+{
+  "$comment": "Soft time budgets for each CI job's test run, in seconds (the xUnit.net report's start to finish), checked by build/test-timings.py. A run more than maxOverrunPercent over its job's budget gets a warning annotation, never a failure. null means not seeded yet: the job's summary reports the time to set it to. Seed or move a budget from the time a CI run reports (a local run differs), in the change that moves it, and say why. The keys are the jobs' names. The tpm2-pkcs11 budgets are seeded loosely from local runs of the CI image, not from a CI report: about two minutes a leg, the TCG reference TPM's and IBM's simulator's included since TCP_NODELAY (#486).",
+  "maxOverrunPercent": 25,
+  "jobs": {
+    "ubuntu-latest": null,
+    "ubuntu-24.04-arm": null,
+    "macos-latest": null,
+    "macos-15-intel": null,
+    "windows-latest": null,
+    "windows-latest (x86)": null,
+    "windows-11-arm": null,
+    "PKCS11 v2.40 (SoftHSM 2.5)": null,
+    "PKCS11 v2.40 (NSS 3.51)": null,
+    "tpm2-pkcs11 (swtpm, esysdb)": 180,
+    "tpm2-pkcs11 (swtpm, fapi)": 180,
+    "tpm2-pkcs11 (swtpm-fips, esysdb)": 180,
+    "tpm2-pkcs11 (swtpm-fips, fapi)": 180,
+    "tpm2-pkcs11 (swtpm-min, esysdb)": 180,
+    "tpm2-pkcs11 (swtpm-min, fapi)": 180,
+    "tpm2-pkcs11 (fwtpm, esysdb)": 180,
+    "tpm2-pkcs11 (fwtpm, fapi)": 180,
+    "tpm2-pkcs11 (fwtpm-v185, esysdb)": 180,
+    "tpm2-pkcs11 (fwtpm-v185, fapi)": 180,
+    "tpm2-pkcs11 (tcgtpm, esysdb)": 180,
+    "tpm2-pkcs11 (tcgtpm, fapi)": 180,
+    "tpm2-pkcs11 (ibmtpm, esysdb)": 180,
+    "tpm2-pkcs11 (ibmtpm, fapi)": 180,
+    "AddressSanitizer (linux-x64)": null,
+    "sonar": null
+  }
+}

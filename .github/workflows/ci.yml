@@ -331,9 +331,13 @@ jobs:
       # All legs (Linux x64+arm64, macOS, Windows x64+x86+arm64) build both backends (pkcs11-mock +
       # SoftHSM2), so the SoftHSM-gated [Fact(SkipUnless = ...)] tests run everywhere and the
       # SoftHsm_IsAvailable_OnCiBuildPlatforms guard fails the job if the build failed to place libsofthsm2.
+      #
+      # Every test step writes an xUnit.net XML report (--report-xunit-xml, into runner.temp/test-results), from which
+      # the Test timings step puts the run's time and its slowest tests on the job's summary page.
       - name: Test
+        id: test
         if: matrix.os != 'ubuntu-latest'
-        run: dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed
+        run: dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed --results-directory "${{ runner.temp }}/test-results" --report-xunit-xml
 
       # ubuntu-latest also exercises the opencryptoki, Kryoptic, NSS, BouncyHsm, Craton HSM, FreeHSM and wolfPKCS11 backends. Run under the
       # pkcs11 group so the test host can read the opencryptoki token store. LD_LIBRARY_PATH must be
@@ -345,6 +349,7 @@ jobs:
       # finds the library the Build step placed, as do Craton HSM's, FreeHSM's and wolfPKCS11's. All seven backend-gated suites run alongside the mock
       # suite in a single pass.
       - name: Test (incl. opencryptoki + Kryoptic + NSS + BouncyHsm + Craton HSM + FreeHSM + wolfPKCS11)
+        id: test-all
         if: matrix.os == 'ubuntu-latest'
         env:
           # Declares that THIS leg must have a working opencryptoki / Kryoptic / NSS: the
@@ -376,7 +381,16 @@ jobs:
         # from $GITHUB_ENV, set by the NSS step above.
         run: |
           mkdir -p "$RUNNER_TEMP/crash"
-          sg pkcs11 -c "LD_LIBRARY_PATH=$HOME/openssl-3.5/lib64:$PKCS11_TEST_NSS_DIR dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed"
+          sg pkcs11 -c "LD_LIBRARY_PATH=$HOME/openssl-3.5/lib64:$PKCS11_TEST_NSS_DIR dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed --results-directory $RUNNER_TEMP/test-results --report-xunit-xml"
+
+      # The run's time and its 10 slowest tests on the job's summary page, and a warning annotation when the run is over
+      # its soft budget in build/test-time-budgets.json (never a failure). After a test step that ran, passed or not.
+      - name: Test timings
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure' || steps.test-all.outcome == 'success' || steps.test-all.outcome == 'failure') }}
+        shell: bash
+        env:
+          JOB: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' (x86)' || '' }}
+        run: bash build/test-timings.sh "$JOB" "$RUNNER_TEMP/test-results"
 
       - name: Test host crash report
         if: failure() && matrix.os == 'ubuntu-latest'
@@ -696,9 +710,17 @@ jobs:
       # skip anything it predates (EdDSA on SoftHSM 2.5; the hashed RSA-PSS mechanisms, DSA-SHA224
       # and the message API on NSS 3.51).
       - name: Test (${{ matrix.backend }})
+        id: test
         env:
           FILTER: ${{ matrix.filter }}
-        run: dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed -- --filter-query "$FILTER"
+        run: dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed --results-directory "$RUNNER_TEMP/test-results" --report-xunit-xml -- --filter-query "$FILTER"
+
+      # The run's time and its slowest tests on the job's summary page (see build-and-test's Test timings).
+      - name: Test timings
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        env:
+          JOB: PKCS11 v2.40 (${{ matrix.backend }})
+        run: bash build/test-timings.sh "$JOB" "$RUNNER_TEMP/test-results"
 
   # tpm2-pkcs11 over software TPMs, in the image build/tpm2-pkcs11/Dockerfile builds from the vendored
   # submodules on Wolfi: swtpm (libtpms) with three profiles, the TCG reference implementation and IBM's
@@ -787,7 +809,8 @@ jobs:
         run: dotnet build KerckhoffsLabs.sln --no-restore -c Release
 
       # The test assembly is mounted read-only and run with the image's .NET runtime, as its unprivileged
-      # user. fwtpm-v185 is fwTPM's TPM 2.0 v1.85 build, which PKCS11_TEST_FWTPM selects.
+      # user, who writes the xUnit.net XML report to the one writable mount. fwtpm-v185 is fwTPM's TPM 2.0 v1.85
+      # build, which PKCS11_TEST_FWTPM selects.
       #
       # The fwTPM legs may fail without failing the job: at the vendored wolfTPM (c3c0621) fwTPM's
       # TPM2_TestParms answers an unsupported curve with a bare TPM_RC_CURVE, not TPM_RC_CURVE + RC_P + RC_1,
@@ -804,14 +827,24 @@ jobs:
           set -euo pipefail
           kind="$TPM"; extra=()
           if [ "$TPM" = fwtpm-v185 ]; then kind=fwtpm; extra=(-e PKCS11_TEST_FWTPM=/opt/tpm2/bin/fwtpm_server-v185); fi
+          mkdir -p "$RUNNER_TEMP/test-results"
+          chmod 777 "$RUNNER_TEMP/test-results"
           docker run --rm \
             -v "$PWD/tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests/bin/Release/net10.0:/tests:ro" \
+            -v "$RUNNER_TEMP/test-results:/results" \
             -e PKCS11_TEST_EXPECT_TPM2_PKCS11=1 \
             -e PKCS11_TEST_TPM="$kind" \
             -e PKCS11_TEST_TPM2_BACKEND="$BACKEND" \
             "${extra[@]}" \
             kerckhoffslabs/tpm2-pkcs11:ci \
-            dotnet /tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.dll -noColor -filter '/*/*/*Tpm2Pkcs11*/*'
+            dotnet /tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.dll -noColor -filter '/*/*/*Tpm2Pkcs11*/*' -xml /results/tpm2-pkcs11.xunit.xml
+
+      # The run's time and its slowest tests on the job's summary page (see build-and-test's Test timings).
+      - name: Test timings
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        env:
+          JOB: tpm2-pkcs11 (${{ matrix.tpm }}, ${{ matrix.backend }})
+        run: bash build/test-timings.sh "$JOB" "$RUNNER_TEMP/test-results"
 
       - name: Report a tolerated fwTPM failure
         if: steps.test.outcome == 'failure' && startsWith(matrix.tpm, 'fwtpm')

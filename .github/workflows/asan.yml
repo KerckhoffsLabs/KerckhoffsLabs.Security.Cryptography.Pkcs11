@@ -127,6 +127,7 @@ jobs:
       # Under the pkcs11 group, for the opencryptoki token store, as on the ubuntu-latest leg; sg is
       # set-group-ID, so the loader strips LD_PRELOAD and LD_LIBRARY_PATH and both are re-set inside it.
       - name: Test under AddressSanitizer
+        id: test
         env:
           ASAN_OPTIONS: ${{ env.ASAN_RUNTIME_OPTIONS }}:log_path=${{ runner.temp }}/asan/report
           PKCS11_TEST_EXPECT_OPENCRYPTOKI: '1'
@@ -137,13 +138,18 @@ jobs:
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/asan"
           chmod 777 "$RUNNER_TEMP/asan"
-          sg pkcs11 -c "LD_PRELOAD=$(gcc -print-file-name=libasan.so) LD_LIBRARY_PATH=$HOME/openssl-3.5/lib64:$PKCS11_TEST_NSS_DIR dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed" \
+          sg pkcs11 -c "LD_PRELOAD=$(gcc -print-file-name=libasan.so) LD_LIBRARY_PATH=$HOME/openssl-3.5/lib64:$PKCS11_TEST_NSS_DIR dotnet test --solution KerckhoffsLabs.sln --no-build -c Release --output Detailed --results-directory $RUNNER_TEMP/test-results --report-xunit-xml" \
             | tee "$RUNNER_TEMP/test.log"
           # A sanitized SoftHSM that failed to load would only skip its tests; insist they ran. (The
           # opencryptoki, Kryoptic, NSS and wolfPKCS11 availability guards fail the run on their own, armed above.)
           passed="$(grep -cE 'passed.* [A-Za-z0-9_.]+_SoftHsm[A-Za-z0-9]*\.' "$RUNNER_TEMP/test.log" || true)"
           echo "SoftHSM tests passed under ASan: ${passed}"
           [[ "${passed}" -gt 0 ]] || { echo "::error::No SoftHSM test ran under AddressSanitizer"; exit 1; }
+
+      # The run's time and its slowest tests on the job's summary page (see ci.yml's Test timings).
+      - name: Test timings
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: bash build/test-timings.sh "AddressSanitizer (linux-x64)" "$RUNNER_TEMP/test-results"
 
       - name: AddressSanitizer reports
         if: always()
