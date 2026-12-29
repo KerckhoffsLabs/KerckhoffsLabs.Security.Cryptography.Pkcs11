@@ -410,7 +410,7 @@ internal static class MechanismParameterTestCases
             using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, length);
             using var scope = new MechanismParameterScope();
             CK_MECHANISM mech = new Mechanism(CKM.CKM_GENERIC_SECRET_KEY_GEN).Marshal(scope, out _);
-            CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen }.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen }.Select(a => a.DangerousCkAttribute)];
             CKR rv = lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong handle);
             if (rv != CKR.CKR_OK)
             {
@@ -465,7 +465,7 @@ internal static class MechanismParameterTestCases
             using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
             using var scope = new MechanismParameterScope();
             CK_MECHANISM mech = new Mechanism(CKM.CKM_GENERIC_SECRET_KEY_GEN).Marshal(scope, out _);
-            CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, sign, labelAttribute }.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, sign, labelAttribute }.Select(a => a.DangerousCkAttribute)];
             CKR rv = lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong handle);
             var key = new ObjectHandle((ulong)handle);
             if (made)
@@ -553,7 +553,7 @@ internal static class MechanismParameterTestCases
                     using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
                     using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, 32UL);
                     using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
-                    CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, labelAttribute }.Select(a => a.CkAttribute)];
+                    CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, labelAttribute }.Select(a => a.DangerousCkAttribute)];
                     rv = lowLevel.C_DeriveKey(sid, in mech, (NativeCULong)key.ObjectId, template, out NativeCULong derived);
                     if (rv == CKR.CKR_OK)
                         created.Add(new ObjectHandle((ulong)derived));
@@ -608,7 +608,7 @@ internal static class MechanismParameterTestCases
 #pragma warning disable KLPKCS11009 // DES3 through the raw dispatch, which the policy does not see.
         CK_MECHANISM mech = new Mechanism(CKM.CKM_DES3_KEY_GEN).Marshal(scope, out _);
 #pragma warning restore KLPKCS11009
-        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, sign }.Select(a => a.CkAttribute)];
+        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, sign }.Select(a => a.DangerousCkAttribute)];
         AssertOk(lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong key), "C_GenerateKey(CKM_DES3_KEY_GEN)");
         return new ObjectHandle((ulong)key);
     }
@@ -705,7 +705,7 @@ internal static class MechanismParameterTestCases
                 using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
                 using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, length);
                 using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
-                CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyTypeAttr, token, valueLen, labelAttribute }.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyTypeAttr, token, valueLen, labelAttribute }.Select(a => a.DangerousCkAttribute)];
                 CKR rv;
                 NativeCULong made;
                 if (!derive)
@@ -810,7 +810,7 @@ internal static class MechanismParameterTestCases
                 using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
                 using var valueLen = new ObjectAttribute(CKA.CKA_VALUE_LEN, size);
                 using var encryptAttr = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
-                CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, encryptAttr, labelAttribute }.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, valueLen, encryptAttr, labelAttribute }.Select(a => a.DangerousCkAttribute)];
                 rv = lowLevel.C_GenerateKey(sid, in mech, template, out NativeCULong key);
                 if (rv == CKR.CKR_OK)
                     made.Add(key);
@@ -822,8 +822,8 @@ internal static class MechanismParameterTestCases
                 using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
                 using var signAttr = new ObjectAttribute(CKA.CKA_SIGN, true);
                 using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
-                CK_ATTRIBUTE[] publicTemplate = [.. new[] { token, bits, exponent, verify, labelAttribute }.Select(a => a.CkAttribute)];
-                CK_ATTRIBUTE[] privateTemplate = [.. new[] { token, signAttr, sensitive, labelAttribute }.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] publicTemplate = [.. new[] { token, bits, exponent, verify, labelAttribute }.Select(a => a.DangerousCkAttribute)];
+                CK_ATTRIBUTE[] privateTemplate = [.. new[] { token, signAttr, sensitive, labelAttribute }.Select(a => a.DangerousCkAttribute)];
                 rv = lowLevel.C_GenerateKeyPair(sid, in mech, publicTemplate, privateTemplate, out NativeCULong pub, out NativeCULong priv);
                 if (rv == CKR.CKR_OK)
                     made.AddRange([pub, priv]);

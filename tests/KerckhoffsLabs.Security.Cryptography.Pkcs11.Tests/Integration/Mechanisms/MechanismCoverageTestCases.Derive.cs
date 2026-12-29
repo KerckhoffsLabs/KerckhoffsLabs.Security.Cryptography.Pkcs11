@@ -124,7 +124,7 @@ internal static partial class MechanismCoverageTestCases
                 ]);
                 using var scope = new MechanismParameterScope();
                 CK_MECHANISM mech = derive.Marshal(scope, out _);
-                CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.DangerousCkAttribute)];
                 CKR rv = backend.Library.LowLevelLibrary!.C_DeriveKey((NativeCULong)session.SessionId, in mech,
                     (NativeCULong)baseKey.ObjectId, attributes, out NativeCULong derived);
                 if (rv == CKR.CKR_OK)

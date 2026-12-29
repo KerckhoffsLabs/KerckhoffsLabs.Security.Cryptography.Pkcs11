@@ -813,7 +813,7 @@ public sealed class BuildMarshalableTests
         for (int k = 0; k < template.Count; k++)
         {
             var marshalled = UnmanagedMemory.Read<CK_ATTRIBUTE>(IntPtr.Add(entry.Template, k * attrSize));
-            CK_ATTRIBUTE expected = template[k].CkAttribute;
+            CK_ATTRIBUTE expected = template[k].DangerousCkAttribute;
             Assert.Equal((ulong)expected.type, (ulong)marshalled.type);
             Assert.Equal((ulong)expected.valueLen, (ulong)marshalled.valueLen);
             // The value buffer belongs to the caller's ObjectAttribute and is referenced, not copied.

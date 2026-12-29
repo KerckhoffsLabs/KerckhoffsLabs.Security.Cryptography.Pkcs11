@@ -2420,8 +2420,8 @@ internal static class ObjectConformanceTestCases
                 "EC curve the token does not know" => ([attrToken, attrLabel, attrVerify, attrUnknownCurve], [attrToken, attrLabel, attrSign, attrSensitive]),
                 _ => ((ObjectAttribute[])[attrToken, attrLabel, attrVerify, attrP256], (ObjectAttribute[])[attrToken, attrLabel, attrSign, attrSensitive, attrUniqueId]),
             };
-            CK_ATTRIBUTE[] publicRaw = [.. publicTemplate.Select(a => a.CkAttribute)];
-            CK_ATTRIBUTE[] privateRaw = [.. privateTemplate.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] publicRaw = [.. publicTemplate.Select(a => a.DangerousCkAttribute)];
+            CK_ATTRIBUTE[] privateRaw = [.. privateTemplate.Select(a => a.DangerousCkAttribute)];
             var ckMechanism = new CK_MECHANISM { Mechanism = (NativeCULong)(ulong)mechanism };
             CKR rv = backend.Library.LowLevelLibrary!.C_GenerateKeyPair((NativeCULong)session.SessionId, in ckMechanism, publicRaw, privateRaw, out _, out _);
             GC.KeepAlive(publicTemplate);

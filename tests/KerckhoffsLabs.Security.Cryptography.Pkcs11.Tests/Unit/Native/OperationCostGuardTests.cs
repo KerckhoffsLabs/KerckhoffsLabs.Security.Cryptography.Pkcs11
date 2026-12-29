@@ -134,9 +134,11 @@ public sealed class OperationCostGuardTests
         Assert.Equal(2, module.CallCount("C_GetAttributeValue"));
     }
 
-    // The managed cost of reading one attribute: the result list, its one ObjectAttribute and the
-    // block bookkeeping. 1,128 B before the read took a span and stopped copying its template and
-    // result; 424 B on 64-bit after. A ceiling, so a smaller pointer size passes too.
+    // The managed cost of reading one attribute: the result list, its one ObjectAttribute, the
+    // SafeNativeBuffer that counts the uses of its value, and the block bookkeeping. 1,128 B before the
+    // read took a span and stopped copying its template and result; 432 B on 64-bit now, 40 B of it the
+    // buffer's handle, which is what keeps a disposal from freeing the value under a read. A ceiling, so a
+    // smaller pointer size passes too.
     [Fact]
     public void GetAttributeValue_OfOneAttribute_StaysWithinItsAllocationBudget()
     {
@@ -146,7 +148,7 @@ public sealed class OperationCostGuardTests
 
         long allocated = Allocated(() => session.GetAttributeValue(new ObjectHandle(1), [CKA.CKA_VALUE_LEN]).Dispose());
 
-        Assert.True(allocated <= 400, $"Reading one attribute allocated {allocated} B; the budget is 400 B.");
+        Assert.True(allocated <= 440, $"Reading one attribute allocated {allocated} B; the budget is 440 B.");
     }
 
     // The span-first workers write where the caller says: no buffer that scales with the input, on

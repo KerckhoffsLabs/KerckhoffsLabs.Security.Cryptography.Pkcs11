@@ -561,7 +561,7 @@ internal static class OperationStateTestCases
         {
             using var scope = new MechanismParameterScope();
             CK_MECHANISM mech = mechanism.Marshal(scope, out _);
-            CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrGeneric, attrToken, attrLen32, attrLabel }.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrGeneric, attrToken, attrLen32, attrLabel }.Select(a => a.DangerousCkAttribute)];
             CKR rv = lowLevel.C_DeriveKey(sid, in mech, (NativeCULong)baseKey.ObjectId, template, out NativeCULong derived);
             if (rv == CKR.CKR_OK)
                 lowLevel.C_DestroyObject(sid, derived);
@@ -724,7 +724,7 @@ internal static class OperationStateTestCases
                     CK_MECHANISM mech = new Mechanism(keyWrap).Marshal(scope, out _);
                     using var attrSecret = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
                     using var attrAes = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
-                    CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrAes, attrToken, attrLabel }.Select(a => a.CkAttribute)];
+                    CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrAes, attrToken, attrLabel }.Select(a => a.DangerousCkAttribute)];
                     rv = lowLevel.C_UnwrapKey(sid, in mech, handle, RandomNumberGenerator.GetBytes(40), template, out NativeCULong unwrapped);
                     if (rv == CKR.CKR_OK)
                         lowLevel.C_DestroyObject(sid, unwrapped);
@@ -875,7 +875,7 @@ internal static class OperationStateTestCases
                 Func<CKR> raw;
                 Action viaTheLibrary;
                 List<ObjectAttribute> secretTemplate = [attrSecret, attrAes, attrToken, attrLabel];
-                CK_ATTRIBUTE[] template = [.. secretTemplate.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] template = [.. secretTemplate.Select(a => a.DangerousCkAttribute)];
                 if (kem)
                 {
                     mechanism = new Mechanism(CKM.CKM_ML_KEM);
@@ -885,7 +885,7 @@ internal static class OperationStateTestCases
                     (destroyed, ObjectHandle other) = encapsulate ? (publicKey, privateKey) : (privateKey, publicKey);
                     kept.Add(other);
                     byte[] ciphertext = RandomNumberGenerator.GetBytes(1088);
-                    CK_ATTRIBUTE[] genericTemplate = [.. new[] { attrSecret, attrGeneric, attrToken, attrLabel }.Select(a => a.CkAttribute)];
+                    CK_ATTRIBUTE[] genericTemplate = [.. new[] { attrSecret, attrGeneric, attrToken, attrLabel }.Select(a => a.DangerousCkAttribute)];
                     raw = () =>
                     {
                         using var scope = new MechanismParameterScope();
@@ -914,7 +914,7 @@ internal static class OperationStateTestCases
                     List<ObjectAttribute> derived = derive == CKM.CKM_CONCATENATE_BASE_AND_DATA
                         ? [attrSecret, attrGeneric, attrToken, attrLabel]
                         : [attrSecret, attrAes, attrToken, attrLen, attrLabel];
-                    CK_ATTRIBUTE[] derivedTemplate = [.. derived.Select(a => a.CkAttribute)];
+                    CK_ATTRIBUTE[] derivedTemplate = [.. derived.Select(a => a.DangerousCkAttribute)];
                     raw = () =>
                     {
                         using var scope = new MechanismParameterScope();

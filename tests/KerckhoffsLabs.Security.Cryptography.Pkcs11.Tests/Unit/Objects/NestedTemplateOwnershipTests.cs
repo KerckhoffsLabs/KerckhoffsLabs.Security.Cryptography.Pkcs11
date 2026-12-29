@@ -202,7 +202,7 @@ public sealed class NestedTemplateOwnershipTests
         using var middle = new ObjectAttribute(CKA.CKA_UNWRAP_TEMPLATE, [deepest, sensitive]);
         using var outer = new ObjectAttribute(CKA.CKA_WRAP_TEMPLATE, [middle]);
 
-        CK_ATTRIBUTE root = outer.CkAttribute;
+        CK_ATTRIBUTE root = outer.DangerousCkAttribute;
         Assert.True(LiveAllocations.TryFind(root.value, out IntPtr start, out int size));
         Assert.Equal(root.value, start);
 
@@ -253,14 +253,15 @@ public sealed class NestedTemplateOwnershipTests
         var raw = new CK_ATTRIBUTE
         {
             type = (NativeCULong)(ulong)CKA.CKA_VALUE,
-            value = unavailable ? new IntPtr(0x10) : IntPtr.Zero, // never dereferenced
+            // A buffer an unavailable value was given before the module withdrew it (owned, never read), or none.
+            value = unavailable ? UnmanagedMemory.Allocate(16) : IntPtr.Zero,
             valueLen = unavailable ? NativeCULong.MaxValue : (NativeCULong)16UL,
         };
-        using var member = new ObjectAttribute(raw, ownsValue: false);
+        using var member = new ObjectAttribute(raw);
 
         using var parent = new ObjectAttribute(CKA.CKA_WRAP_TEMPLATE, [member]);
 
-        CK_ATTRIBUTE copied = parent.GetValueAsAttributeArray().Single().CkAttribute;
+        CK_ATTRIBUTE copied = parent.GetValueAsAttributeArray().Single().DangerousCkAttribute;
         Assert.Equal(IntPtr.Zero, copied.value);
         Assert.Equal(raw.valueLen, copied.valueLen);
     }

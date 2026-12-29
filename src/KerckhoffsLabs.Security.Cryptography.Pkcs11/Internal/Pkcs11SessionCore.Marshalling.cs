@@ -2,7 +2,6 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
-using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 
 using static KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal.Pkcs11Operations;
 
@@ -13,51 +12,6 @@ internal sealed partial class Pkcs11SessionCore
     // ---- Marshalling helpers (shared by the wrapper methods) ----
 
     private const string ValueMustBePositive = "Value has to be positive number";
-
-    /// <summary>
-    /// Marshals a managed attribute list into a <c>CK_ATTRIBUTE[]</c> template, returning <see langword="null"/>
-    /// (and length 0) when <paramref name="attributes"/> is <see langword="null"/> — the PKCS#11 convention of a
-    /// null template meaning "no attributes".
-    /// </summary>
-    /// <remarks>
-    /// <b>Callers must <c>GC.KeepAlive</c> the source collection until after the native call.</b> The
-    /// returned array holds raw copies of each attribute's <c>pValue</c> pointer and no reference to
-    /// the <see cref="ObjectAttribute"/> that owns the buffer, so once this returns, nothing else
-    /// keeps those attributes reachable — and <see cref="ObjectAttribute"/> has a finalizer that
-    /// zeroizes and frees. Left unrooted, a caller passing a temporary template can have its buffers
-    /// wiped mid-call.
-    /// </remarks>
-    private static CK_ATTRIBUTE[]? BuildTemplate(List<ObjectAttribute>? attributes)
-    {
-        if (attributes is null)
-            return null;
-
-        CK_ATTRIBUTE[] template = new CK_ATTRIBUTE[attributes.Count];
-        for (int i = 0; i < attributes.Count; i++)
-            template[i] = attributes[i].CkAttribute;
-        return template;
-    }
-
-    /// <summary>
-    /// Builds a key-creation template from the caller's <paramref name="attributes"/> followed by the
-    /// appended <paramref name="secureDefaults"/>. Returns <see langword="null"/> (length 0) only when both are
-    /// empty, matching the "null template = no attributes" convention.
-    /// </summary>
-    private static CK_ATTRIBUTE[]? BuildTemplateWithDefaults(List<ObjectAttribute>? attributes, ReadOnlyDisposableList<ObjectAttribute> secureDefaults)
-    {
-        int attrCount = attributes?.Count ?? 0;
-        int total = attrCount + secureDefaults.Count;
-        if (total == 0)
-            return null;
-
-        CK_ATTRIBUTE[] template = new CK_ATTRIBUTE[total];
-        int idx = 0;
-        for (int i = 0; i < attrCount; i++)
-            template[idx++] = attributes![i].CkAttribute;
-        foreach (ObjectAttribute d in secureDefaults)
-            template[idx++] = d.CkAttribute;
-        return template;
-    }
 
     /// <summary>
     /// Interprets a verify return value: <see langword="true"/> on <see cref="CKR.CKR_OK"/>, <see langword="false"/> on

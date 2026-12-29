@@ -88,7 +88,7 @@ public sealed class ObjectAttributeToStringTests
             value = IntPtr.Zero,
             valueLen = NativeCULong.MaxValue,
         };
-        using var attribute = new ObjectAttribute(unavailable, ownsValue: false);
+        using var attribute = new ObjectAttribute(unavailable);
 
         Assert.Equal("CKA_PRIVATE_EXPONENT (unavailable)", attribute.ToString());
     }

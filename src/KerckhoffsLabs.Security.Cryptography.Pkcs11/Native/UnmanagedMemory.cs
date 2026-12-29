@@ -63,7 +63,7 @@ internal static class UnmanagedMemory
     /// </para>
     /// <para>
     /// Concurrent rather than a dictionary behind a lock, and the distinction is not about throughput.
-    /// <see cref="Free"/> runs on the finalizer thread — <c>ObjectAttribute</c> has a finalizer — so a
+    /// <see cref="Free"/> runs on the finalizer thread — <see cref="SafeNativeBuffer"/> has a critical finalizer — so a
     /// process-global lock here would let one application thread holding it stall finalization for the entire
     /// process, not just for this library.
     /// </para>

@@ -28,14 +28,11 @@ internal sealed partial class Pkcs11SessionCore
         if (createsKey)
             EnforceTemplateKeyStrength(null, attributes);
 
-        CK_ATTRIBUTE[]? template = BuildTemplate(attributes);
+        using TemplateLease template = TemplateLease.Of(attributes);
 
-        CKR rv = _pkcs11Library.C_CreateObject(_sessionId, template, out NativeCULong objectId);
+        CKR rv = _pkcs11Library.C_CreateObject(_sessionId, template.Template, out NativeCULong objectId);
         ThrowIfError(rv, OpCreateObject);
         RecordCreated(objectId);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
 
         var created = new ObjectHandle((ulong)objectId);
         if (createsKey)
@@ -60,14 +57,11 @@ internal sealed partial class Pkcs11SessionCore
 
 
 
-        CK_ATTRIBUTE[]? template = BuildTemplate(attributes);
+        using TemplateLease template = TemplateLease.Of(attributes);
 
-        CKR rv = _pkcs11Library.C_CopyObject(_sessionId, (NativeCULong)(objectHandle.ObjectId), template, out NativeCULong objectId);
+        CKR rv = _pkcs11Library.C_CopyObject(_sessionId, (NativeCULong)(objectHandle.ObjectId), template.Template, out NativeCULong objectId);
         ThrowIfError(rv, OpCopyObject);
         RecordCreated(objectId);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
 
         return new ObjectHandle((ulong)objectId);
     }
@@ -594,15 +588,10 @@ internal sealed partial class Pkcs11SessionCore
         if (attributes.Count < 1)
             throw new ArgumentException("No attributes specified", nameof(attributes));
 
-        CK_ATTRIBUTE[] template = new CK_ATTRIBUTE[attributes.Count];
-        for (int i = 0; i < attributes.Count; i++)
-            template[i] = attributes[i].CkAttribute;
+        using TemplateLease template = TemplateLease.Of(attributes);
 
-        CKR rv = _pkcs11Library.C_SetAttributeValue(_sessionId, (NativeCULong)(objectHandle.ObjectId), template);
+        CKR rv = _pkcs11Library.C_SetAttributeValue(_sessionId, (NativeCULong)(objectHandle.ObjectId), template.Template);
         ThrowIfError(rv, OpSetAttributeValue);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
     }
 
     /// <summary>
@@ -615,13 +604,10 @@ internal sealed partial class Pkcs11SessionCore
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "FindObjectsInit");
 
-        CK_ATTRIBUTE[]? template = BuildTemplate(attributes);
+        using TemplateLease template = TemplateLease.Of(attributes);
 
-        CKR rv = _pkcs11Library.C_FindObjectsInit(_sessionId, template);
+        CKR rv = _pkcs11Library.C_FindObjectsInit(_sessionId, template.Template);
         ThrowIfError(rv, OpFindObjectsInit);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
     }
 
     /// <summary>
@@ -674,13 +660,10 @@ internal sealed partial class Pkcs11SessionCore
 
         List<ObjectHandle> foundObjects = [];
 
-        CK_ATTRIBUTE[]? template = BuildTemplate(attributes);
+        using TemplateLease template = TemplateLease.Of(attributes);
 
-        CKR rv = _pkcs11Library.C_FindObjectsInit(_sessionId, template);
+        CKR rv = _pkcs11Library.C_FindObjectsInit(_sessionId, template.Template);
         ThrowIfError(rv, OpFindObjectsInit);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
 
         try
         {

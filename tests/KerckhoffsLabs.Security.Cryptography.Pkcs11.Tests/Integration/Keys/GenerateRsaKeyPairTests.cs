@@ -106,8 +106,8 @@ internal static class GenerateRsaKeyPairTestCases
         using var publicExponent = new ObjectAttribute(CKA.CKA_PUBLIC_EXPONENT, exponent);
         using var scope = new MechanismParameterScope();
         CK_MECHANISM mech = new Mechanism(CKM.CKM_RSA_PKCS_KEY_PAIR_GEN).Marshal(scope, out _);
-        CK_ATTRIBUTE[] pubTemplate = [.. new[] { pubClass, keyType, token, verify, bits, publicExponent }.Select(a => a.CkAttribute)];
-        CK_ATTRIBUTE[] privTemplate = [.. new[] { privClass, keyType, token, sign, sensitive }.Select(a => a.CkAttribute)];
+        CK_ATTRIBUTE[] pubTemplate = [.. new[] { pubClass, keyType, token, verify, bits, publicExponent }.Select(a => a.DangerousCkAttribute)];
+        CK_ATTRIBUTE[] privTemplate = [.. new[] { privClass, keyType, token, sign, sensitive }.Select(a => a.DangerousCkAttribute)];
         CKR rv = backend.Library.LowLevelLibrary!.C_GenerateKeyPair((NativeCULong)session.SessionId, in mech, pubTemplate, privTemplate,
             out NativeCULong pubHandle, out NativeCULong privHandle);
         pub = new ObjectHandle((ulong)pubHandle);

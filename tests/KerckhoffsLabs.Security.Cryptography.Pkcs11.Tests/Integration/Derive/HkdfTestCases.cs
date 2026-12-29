@@ -402,7 +402,7 @@ internal static class HkdfTestCases
         using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
         using var scope = new MechanismParameterScope();
         CK_MECHANISM mech = mechanism.Marshal(scope, out _);
-        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, length, sign, labelAttribute }.Select(a => a.CkAttribute)];
+        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, length, sign, labelAttribute }.Select(a => a.DangerousCkAttribute)];
         CKR rv = lowLevel.C_DeriveKey((NativeCULong)session.SessionId, in mech, (NativeCULong)baseKey.ObjectId, template, out NativeCULong handle);
         derived = new ObjectHandle((ulong)handle);
         return rv;

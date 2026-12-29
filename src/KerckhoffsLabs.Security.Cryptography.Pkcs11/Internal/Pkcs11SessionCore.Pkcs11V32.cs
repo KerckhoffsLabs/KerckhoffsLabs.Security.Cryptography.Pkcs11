@@ -69,12 +69,7 @@ internal sealed partial class Pkcs11SessionCore
         // defaults as UnwrapKey (CKA_SENSITIVE=true / CKA_EXTRACTABLE=false when omitted); an explicit
         // insecure value requires a policy that permits it. See BuildSecureKeyDefaults.
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(sharedKeyTemplate, null, readBack);
-        CK_ATTRIBUTE[] template = new CK_ATTRIBUTE[sharedKeyTemplate.Count + secureDefaults.Count];
-        int idx = 0;
-        for (int i = 0; i < sharedKeyTemplate.Count; i++)
-            template[idx++] = sharedKeyTemplate[i].CkAttribute;
-        foreach (ObjectAttribute d in secureDefaults)
-            template[idx++] = d.CkAttribute;
+        using TemplateLease template = TemplateLease.Of(sharedKeyTemplate, secureDefaults);
 
         NativeCULong ctLen;
         NativeCULong sharedHandle;
@@ -90,7 +85,7 @@ internal sealed partial class Pkcs11SessionCore
             ct = new byte[expectedCiphertextLen];
             rv = _pkcs11Library.C_EncapsulateKey(
                 _sessionId, in ckMechanism, (NativeCULong)encapsulatingPublicKey.ObjectId,
-                template,
+                template.Template,
                 ct, lengthOnly: false, out ctLen, out sharedHandle);
             ThrowIfError(rv, OpEncapsulateKey);
         }
@@ -99,7 +94,7 @@ internal sealed partial class Pkcs11SessionCore
             // Two-call: query size first, then real encaps (size unknown to the caller).
             rv = _pkcs11Library.C_EncapsulateKey(
                 _sessionId, in ckMechanism, (NativeCULong)encapsulatingPublicKey.ObjectId,
-                template,
+                template.Template,
                 default, lengthOnly: true, out ctLen, out sharedHandle);
             // CKR_BUFFER_TOO_SMALL is a spec-valid length-probe outcome: the token populated
             // ctLen even though the (null) output buffer was inadequate (PKCS#11 v3.2 §5.2).
@@ -124,7 +119,7 @@ internal sealed partial class Pkcs11SessionCore
             ct = new byte[ReportedLength.ForAllocation(ctLen, OpEncapsulateKey)];
             rv = _pkcs11Library.C_EncapsulateKey(
                 _sessionId, in ckMechanism, (NativeCULong)encapsulatingPublicKey.ObjectId,
-                template,
+                template.Template,
                 ct, lengthOnly: false, out ctLen, out sharedHandle);
             ThrowIfError(rv, OpEncapsulateKey);
         }
@@ -134,10 +129,6 @@ internal sealed partial class Pkcs11SessionCore
 
         ct = ReportedLength.Trim(ct, ctLen, OpEncapsulateKey);
 
-        // Root the managed attributes past every C_EncapsulateKey call above (probe and real):
-        // the template holds raw copies of their pValue pointers.
-        GC.KeepAlive(sharedKeyTemplate);
-        GC.KeepAlive(secureDefaults);
 
         var sharedKey = new ObjectHandle((ulong)sharedHandle);
         EnforceCreatedKeyStrength(sharedKey);
@@ -184,23 +175,14 @@ internal sealed partial class Pkcs11SessionCore
         // defaults as UnwrapKey (CKA_SENSITIVE=true / CKA_EXTRACTABLE=false when omitted); an explicit
         // insecure value requires a policy that permits it. See BuildSecureKeyDefaults.
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(sharedKeyTemplate, null, readBack);
-        CK_ATTRIBUTE[] template = new CK_ATTRIBUTE[sharedKeyTemplate.Count + secureDefaults.Count];
-        int idx = 0;
-        for (int i = 0; i < sharedKeyTemplate.Count; i++)
-            template[idx++] = sharedKeyTemplate[i].CkAttribute;
-        foreach (ObjectAttribute d in secureDefaults)
-            template[idx++] = d.CkAttribute;
+        using TemplateLease template = TemplateLease.Of(sharedKeyTemplate, secureDefaults);
 
         CKR rv = _pkcs11Library.C_DecapsulateKey(
             _sessionId, in ckMechanism, (NativeCULong)decapsulatingPrivateKey.ObjectId,
-            template,
+            template.Template,
             ciphertext, out NativeCULong sharedHandle);
         ThrowIfError(rv, OpDecapsulateKey);
         RecordCreated(sharedHandle);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once the loop above returns.
-        GC.KeepAlive(sharedKeyTemplate);
-        GC.KeepAlive(secureDefaults);
 
         mechanism.AbsorbOutput(mechParams);
 
@@ -284,24 +266,15 @@ internal sealed partial class Pkcs11SessionCore
         // same secure defaults (CKA_SENSITIVE=true / CKA_EXTRACTABLE=false when omitted); an explicit
         // insecure value requires a policy that permits it. See BuildSecureKeyDefaults.
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(unwrappedKeyTemplate, null);
-        CK_ATTRIBUTE[] template = new CK_ATTRIBUTE[unwrappedKeyTemplate.Count + secureDefaults.Count];
-        int idx = 0;
-        for (int i = 0; i < unwrappedKeyTemplate.Count; i++)
-            template[idx++] = unwrappedKeyTemplate[i].CkAttribute;
-        foreach (ObjectAttribute d in secureDefaults)
-            template[idx++] = d.CkAttribute;
+        using TemplateLease template = TemplateLease.Of(unwrappedKeyTemplate, secureDefaults);
 
         CKR rv = _pkcs11Library.C_UnwrapKeyAuthenticated(
             _sessionId, in ckMechanism, (NativeCULong)unwrappingKey.ObjectId,
             wrappedKey,
-            template,
+            template.Template,
             associatedData, out NativeCULong newKey);
         ThrowIfError(rv, OpUnwrapKeyAuthenticated);
         RecordCreated(newKey);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once the loop above returns.
-        GC.KeepAlive(unwrappedKeyTemplate);
-        GC.KeepAlive(secureDefaults);
 
         mechanism.AbsorbOutput(mechParams);
 

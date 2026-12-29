@@ -255,7 +255,7 @@ public sealed class LoginTokenModuleTests : IDisposable
     {
         using var objectClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
         using ObjectAttribute? onToken = token is { } value ? new ObjectAttribute(CKA.CKA_TOKEN, value) : null;
-        CK_ATTRIBUTE[] template = onToken is null ? [objectClass.CkAttribute] : [objectClass.CkAttribute, onToken.CkAttribute];
+        CK_ATTRIBUTE[] template = onToken is null ? [objectClass.DangerousCkAttribute] : [objectClass.DangerousCkAttribute, onToken.DangerousCkAttribute];
         Assert.Equal(CKR.CKR_OK, LowLevel.C_CreateObject(session, template, out NativeCULong created));
         return (ulong)created;
     }
