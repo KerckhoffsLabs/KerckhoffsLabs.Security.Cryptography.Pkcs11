@@ -21,14 +21,20 @@ internal sealed partial class Pkcs11SessionCore
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "CreateObject");
 
-        // Any object class may arrive here, so the refusal applies but key defaults do not.
-        EnforceKeyTemplate(attributes, null);
+        // An imported secret or private key starts from the posture a generated, unwrapped or derived one
+        // does: CKA_SENSITIVE=true and CKA_EXTRACTABLE=false unless the template says otherwise, so an
+        // omitted attribute never leaves the token's own default (often a readable value) in charge. Any
+        // other class (a public key, certificate, data object) gets the refusal alone: CKA_SENSITIVE and
+        // CKA_EXTRACTABLE are not attributes of those classes (PKCS#11 v3.2 §4.5, §4.6, §4.8).
+        using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = ImportsSecretOrPrivateKey(attributes)
+            ? BuildSecureKeyDefaults(attributes, null)
+            : WithoutKeyDefaults(attributes);
         // An imported key is judged like a generated one; any other object class has no strength to judge.
         bool createsKey = InspectsKeys && CreatesKey(attributes);
         if (createsKey)
             EnforceTemplateKeyStrength(null, attributes);
 
-        using TemplateLease template = TemplateLease.Of(attributes);
+        using TemplateLease template = TemplateLease.Of(attributes, secureDefaults);
 
         CKR rv = _pkcs11Library.C_CreateObject(_sessionId, template.Template, out NativeCULong objectId);
         ThrowIfError(rv, OpCreateObject);
@@ -38,6 +44,32 @@ internal sealed partial class Pkcs11SessionCore
         if (createsKey)
             EnforceCreatedKeyStrength(created);
         return created;
+    }
+
+    // The refusal alone, for a template that creates no secret or private key: nothing to append.
+    private ReadOnlyDisposableList<ObjectAttribute> WithoutKeyDefaults(List<ObjectAttribute> attributes)
+    {
+        EnforceKeyTemplate(attributes, null);
+        return ReadOnlyDisposableList<ObjectAttribute>.Empty;
+    }
+
+    /// <summary>
+    /// Whether a <c>C_CreateObject</c> template names <c>CKO_SECRET_KEY</c> or <c>CKO_PRIVATE_KEY</c> in a
+    /// <c>CKA_CLASS</c> entry: the classes that carry <c>CKA_SENSITIVE</c> and <c>CKA_EXTRACTABLE</c>
+    /// (PKCS#11 v3.2 §4.9 and §4.10). Every entry counts, so a <c>CKO_DATA</c> listed first cannot hide the key.
+    /// A template with no class gets no defaults: <c>C_CreateObject</c> refuses it with
+    /// <c>CKR_TEMPLATE_INCOMPLETE</c> whatever is appended.
+    /// </summary>
+    private static bool ImportsSecretOrPrivateKey(List<ObjectAttribute> attributes)
+    {
+        foreach (ObjectAttribute attribute in attributes)
+        {
+            if (attribute.Type == CKA.CKA_CLASS
+                && UlongOrNull(attribute) is { } objectClass
+                && (CKO)objectClass is CKO.CKO_SECRET_KEY or CKO.CKO_PRIVATE_KEY)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -52,10 +84,12 @@ internal sealed partial class Pkcs11SessionCore
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "CopyObject");
 
-        // A copy can weaken the original's protection, so the same refusal applies.
+        // A copy can weaken the original's protection, so the same refusal applies. No secure defaults are
+        // appended: the template names only the attributes to change, and an omitted one keeps the original's
+        // value rather than falling to a token default, so the copy is exactly as protected as the key it
+        // copies (PKCS#11 v3.2 §5.7.2, §4.1.3). Appending them would also change a public key or data object,
+        // which has neither attribute.
         EnforceKeyTemplate(attributes, null);
-
-
 
         using TemplateLease template = TemplateLease.Of(attributes);
 
