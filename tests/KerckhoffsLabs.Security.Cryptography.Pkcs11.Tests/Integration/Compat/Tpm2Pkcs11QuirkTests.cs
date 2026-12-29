@@ -6,6 +6,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Lifecycle;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
@@ -21,7 +22,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
 /// TPM can't do (an OAEP label without a final zero byte, a key over 128 bytes) or what tpm2-pkcs11 leaves out by design
 /// (private-key import and unwrap, a readable AES key, objects only in a read/write user session, private data objects
 /// with a value) have none. Where the shared test case shows the departure, the test runs it and asserts it still fails
-/// on it. The empty-HMAC crash (Tpm2Pkcs11BackendFixture.Tpm2Pkcs11VerifiesTheHmacOfNothing) has none either: it would take the test host down.
+/// on it. The empty-HMAC crash (Tpm2Pkcs11BackendFixture.Tpm2Pkcs11VerifiesTheHmacOfNothing) would take the test host
+/// down, so its test runs it in a child process (<see cref="LifecycleProbe.Assert_Crashes(IPkcs11Backend, ProbeScenario, string, string?, IReadOnlyDictionary{string, string}?)"/>).
 /// </summary>
 [Collection("Tpm2Pkcs11")]
 public sealed class Tpm2Pkcs11QuirkTests(Tpm2Pkcs11BackendFixture backend)
@@ -210,5 +212,15 @@ public sealed class Tpm2Pkcs11QuirkTests(Tpm2Pkcs11BackendFixture backend)
         Assert.True(failure is Exceptions.Pkcs11Exception { ReturnValue: CKR.CKR_GENERAL_ERROR },
             $"C_SignInit with an ECDH-derived generic secret no longer fails with CKR_GENERAL_ERROR ({failure?.Message ?? "the case passes"}): set " +
             "Tpm2Pkcs11BackendFixture.Tpm2Pkcs11SignsWithADerivedKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void HmacOfNothingVerify_QuirkStillPresent()
+    {
+        var ex = Record.Exception(() => LifecycleProbe.Assert_Crashes(_backend, ProbeScenario.HmacVerifyFinalOfNothing, "C_VerifyFinal"));
+
+        Assert.True(ex is null,
+            "C_VerifyFinal of the empty message's HMAC no longer kills the process: set " +
+            $"Tpm2Pkcs11BackendFixture.Tpm2Pkcs11VerifiesTheHmacOfNothing to true and delete this test. ({ex?.Message})");
     }
 }
