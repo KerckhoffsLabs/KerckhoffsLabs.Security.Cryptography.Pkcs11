@@ -28,8 +28,13 @@ internal static class ExpectedMechanisms
     /// <summary>wolfPKCS11, at vendor/wolfpkcs11 dbf5bd4.</summary>
     internal static IReadOnlyCollection<CKM> WolfPkcs11 => WolfPkcs11Mechanisms;
 
-    /// <summary>SoftHSM2 at vendor/softhsmv2 3b019dd; on the SoftHSM 2.5 leg, the ones 2.5 lists too.</summary>
-    internal static IReadOnlyCollection<CKM> SoftHsm => SoftHsmBackendFixture.IsV240Leg ? SoftHsm25Mechanisms : [.. SoftHsm25Mechanisms, .. SoftHsmSince25Mechanisms];
+    /// <summary>SoftHSM2 at vendor/softhsmv2 3b019dd; on the SoftHSM 2.5 leg, the ones 2.5 lists too. On Windows, less ML-KEM
+    /// and SLH-DSA: build/build-softhsmv2.ps1 builds it with CMake, which wires up only ML-DSA (the script forces
+    /// <c>WITH_ML_DSA</c>), where the autotools build the other platforms use enables all three.</summary>
+    internal static IReadOnlyCollection<CKM> SoftHsm =>
+        SoftHsmBackendFixture.IsV240Leg ? SoftHsm25Mechanisms
+        : OperatingSystem.IsWindows() ? [.. SoftHsm25Mechanisms, .. SoftHsmSince25Mechanisms.Except(SoftHsmNotBuiltOnWindowsMechanisms)]
+        : [.. SoftHsm25Mechanisms, .. SoftHsmSince25Mechanisms];
 
     /// <summary>NSS softoken at vendor/nss 08b07f3; below 3.52 (the NSS 3.51 leg), the ones 3.51 lists too.</summary>
     internal static IReadOnlyCollection<CKM> Nss(NssBackendFixture backend) =>
@@ -1132,6 +1137,15 @@ internal static class ExpectedMechanisms
         CKM.CKM_SHA3_512_RSA_PKCS_PSS,
         CKM.CKM_SLH_DSA,
         CKM.CKM_SLH_DSA_KEY_PAIR_GEN,
+    ];
+
+    /// <summary>What the Windows build of SoftHSM2 leaves out (see <see cref="SoftHsm"/>).</summary>
+    private static readonly CKM[] SoftHsmNotBuiltOnWindowsMechanisms =
+    [
+        CKM.CKM_ML_KEM_KEY_PAIR_GEN,
+        CKM.CKM_ML_KEM,
+        CKM.CKM_SLH_DSA_KEY_PAIR_GEN,
+        CKM.CKM_SLH_DSA,
     ];
 
     /// <summary>What NSS 3.51 lists, which the vendored NSS lists too.</summary>
