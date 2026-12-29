@@ -194,7 +194,9 @@ internal static class SignatureLengthTestCases
     // CKR_SIGNATURE_INVALID, ends the operation, and the right MAC then verifies. Through the raw dispatch, as
     // Mac_OfAnotherLength_IsRefusedByTheToken. The data is all zero bytes, then all 0xFF bytes, a block and one byte
     // long, under one random key.
-    internal static void Assert_Mac_WrongInOneByte_IsRefusedByTheToken(IPkcs11Backend backend, string mac)
+    // A module that refuses a wrong MAC with another code gives it as refusedWith; the right MAC must still verify.
+    internal static void Assert_Mac_WrongInOneByte_IsRefusedByTheToken(IPkcs11Backend backend, string mac,
+        CKR refusedWith = CKR.CKR_SIGNATURE_INVALID)
     {
         bool hmac = mac == "HMAC-SHA256";
         CKM mechanismType = hmac ? CKM.CKM_SHA256_HMAC : CKM.CKM_AES_CMAC;
@@ -246,7 +248,7 @@ internal static class SignatureLengthTestCases
                     {
                         Assert.Equal(CKR.CKR_OK, VerifyInit());
                         CKR rv = lowLevel.C_Verify(sid, data, wrong);
-                        Assert.True(rv == CKR.CKR_SIGNATURE_INVALID,
+                        Assert.True(rv == refusedWith,
                             $"C_Verify({mechanismType}) of a MAC with {name} over {data.Length} bytes of 0x{fill:X2} returned {rv}.");
                     }
                     Assert.Equal(CKR.CKR_OK, VerifyInit());
