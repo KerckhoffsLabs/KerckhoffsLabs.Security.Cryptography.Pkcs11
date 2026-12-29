@@ -1,4 +1,6 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
@@ -48,6 +50,15 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
         Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("was done", StringComparison.Ordinal),
             $"opencryptoki now refuses the {row} key ({failure?.Message ?? "the case passes"}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiEnforcesAnEmptyAllowedMechanisms to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void CombinedEcdsaAllowedMechanism_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend));
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_MECHANISM_INVALID },
+            $"opencryptoki now signs with CKM_ECDSA_SHA256 for a key whose CKA_ALLOWED_MECHANISMS names only it ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiSignsWithTheCombinedEcdsaMechanismItsKeyAllows to true and delete this test.");
     }
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]

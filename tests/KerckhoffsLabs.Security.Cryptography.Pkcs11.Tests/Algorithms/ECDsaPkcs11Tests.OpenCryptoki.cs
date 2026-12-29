@@ -115,5 +115,10 @@ public sealed class ECDsaPkcs11Tests_OpenCryptoki(OpenCryptokiBackendFixture bac
     public void P521_SignHash_ShortDigest_InteroperatesWithBcl(int digestLength) => ECDsaPkcs11TestCases.Assert_P521_SignHash_ShortDigest_InteroperatesWithBcl(_backend, digestLength);
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
-    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl() => ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl()
+    {
+        if (!OpenCryptokiBackendFixture.OpenCryptokiSignsWithTheCombinedEcdsaMechanismItsKeyAllows)
+            Assert.Skip("opencryptoki checks a combined CKM_ECDSA_SHA* against the key's CKA_ALLOWED_MECHANISMS as raw CKM_ECDSA (OpenCryptokiBackendFixture.OpenCryptokiSignsWithTheCombinedEcdsaMechanismItsKeyAllows).");
+        ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
+    }
 }

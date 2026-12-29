@@ -261,6 +261,17 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     public const bool OpenCryptokiEnforcesAnEmptyAllowedMechanisms = false;
 
     /// <summary>
+    /// False while a key whose <c>CKA_ALLOWED_MECHANISMS</c> names <c>CKM_ECDSA_SHA256</c> but not <c>CKM_ECDSA</c>
+    /// cannot sign with <c>CKM_ECDSA_SHA256</c>: <c>C_SignInit</c> succeeds, and <c>C_Sign</c> answers
+    /// <c>CKR_MECHANISM_INVALID</c>. opencryptoki signs a combined <c>CKM_ECDSA_SHA*</c> by hashing and then starting an
+    /// inner <c>CKM_ECDSA</c> operation on the same key, whose own mechanism check (sign_mgr_init) reads the key's list
+    /// (usr/lib/common/mech_ec.c, 3.28). PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms allowed with the key,
+    /// and the one the caller asked for is on it. OpenCryptokiQuirkTests.CombinedEcdsaAllowedMechanism_QuirkStillPresent
+    /// fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiSignsWithTheCombinedEcdsaMechanismItsKeyAllows = false;
+
+    /// <summary>
     /// False while a C_UnwrapKey template that gives CKA_SENSITIVE twice, the KEK's CKA_UNWRAP_TEMPLATE value first and
     /// FALSE after it, makes a key that is not sensitive: the module checks the first value against the template and
     /// keeps the last. PKCS#11 v3.2 §4.1.3 and the CKA_UNWRAP_TEMPLATE rule (§4.10): the unwrapped key must have the
