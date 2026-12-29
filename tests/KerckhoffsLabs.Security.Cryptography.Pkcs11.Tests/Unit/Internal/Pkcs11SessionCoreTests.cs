@@ -91,7 +91,7 @@ public sealed class Pkcs11SessionCoreTests
         using var fake = new SessionFake();
         using var s = fake.CreateSession(SessionId);
         using var pin = new SecurePin("1234");
-        Assert.Throws<ArgumentNullException>(() => s.SendLoginUser(CKU.CKU_USER, pin.Pin, null!));
+        Assert.Throws<ArgumentNullException>(() => s.SendLoginUser(CKU.CKU_USER, SecretBytes.Of(pin), null!));
     }
 
     [Fact]

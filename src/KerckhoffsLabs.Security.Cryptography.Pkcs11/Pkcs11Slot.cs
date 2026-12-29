@@ -292,7 +292,8 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
     /// </remarks>
     /// <param name="soPin">Security Officer's initial PIN. Caller retains
     /// ownership of the <see cref="SecurePin"/>; its bytes go to the native call
-    /// straight out of the pinned buffer it owns, with no transient copy.</param>
+    /// straight out of the unmanaged buffer it owns, with no transient copy, under one
+    /// counted use: disposed meanwhile, it is zeroed only once the call is done.</param>
     /// <param name="label">Token label. Encoded as UTF-8; must encode to 32
     /// bytes or fewer. PKCS#11 pads the label with ASCII spaces (0x20) to fill
     /// the on-token 32-byte field; it must NOT be null-terminated.</param>
@@ -334,16 +335,18 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
 
         // The SO PIN of a token initialized before is checked, at the cost of one of its retries when wrong: one the
         // token refused before is not sent again, and one it refuses now is remembered (as for an SO login), in one
-        // step with every other PIN sent to the slot. The PIN goes to the native call straight out of the pinned buffer
-        // SecurePin owns; no transient copy to zero.
+        // step with every other PIN sent to the slot. The PIN goes to the native call straight out of the buffer
+        // SecurePin owns; no transient copy to zero. It is read under one use, so a caller disposing it meanwhile has it
+        // zeroed only once checked, sent and recorded: never sent zeroed, which would spend a Security Officer retry.
         TokenLoginRecord record = LoginRecord;
         TokenLoginRecord.PinScope scope = record.PinScopeOf(
             RefusedPins.TokenIdentity(SelectedTokenNow(Pkcs11Operations.OpInitToken)), TokenUser.SecurityOfficer,
             username: null);
         TimeSpan? lifetime = _library.RefusedPinLifetime;
+        using SecretLease pin = soPin.Acquire();
         CKR rv = record.RefusedPins.Serialized(() =>
         {
-            if (record.RefusedPins.IsRefused(scope.Scope, soPin.Pin))
+            if (record.RefusedPins.IsRefused(scope.Scope, pin.Bytes))
             {
                 throw new Pkcs11AuthenticationException(CKR.CKR_PIN_INCORRECT, Pkcs11Operations.OpInitToken,
                     $"{Pkcs11Operations.OpInitToken}: the token in slot {(ulong)_slotId} refused this Security Officer " +
@@ -351,11 +354,11 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
                     "it would lock the PIN. Fix the PIN's source. If the token's SO PIN was changed outside this library, " +
                     "call ForgetRefusedPins().");
             }
-            CKR answer = _pkcs11Library.C_InitToken(_slotId, soPin.Pin, tokenLabel);
+            CKR answer = _pkcs11Library.C_InitToken(_slotId, pin.Bytes, tokenLabel);
             // CKR_PIN_INCORRECT: not the SO PIN of a token initialized before (a retry spent). CKR_PIN_INVALID and
             // CKR_PIN_LEN_RANGE refuse a new SO PIN's form, which spends none.
             if (answer == CKR.CKR_PIN_INCORRECT)
-                record.RefusedPins.Refuse(scope.Purpose, scope.Identity, scope.Scope, soPin.Pin, lifetime);
+                record.RefusedPins.Refuse(scope.Purpose, scope.Identity, scope.Scope, pin.Bytes, lifetime);
             return answer;
         });
         Pkcs11Exception.ThrowIfError(rv, Pkcs11Operations.OpInitToken);

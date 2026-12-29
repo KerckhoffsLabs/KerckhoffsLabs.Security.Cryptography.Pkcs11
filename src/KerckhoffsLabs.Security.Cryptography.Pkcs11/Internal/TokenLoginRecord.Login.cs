@@ -1,5 +1,6 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -404,14 +405,14 @@ internal sealed partial class TokenLoginRecord
             Pkcs11SessionCore session = anchor.Value;
             TimeSpan? lifetime = owner.RefusedPinLifetime;
             // A PIN its caller keeps may be disposed meanwhile: zeroed only once checked, sent and recorded.
-            using SecurePin.Use use = pin!.BeginUse();
-            RefusedPins.Serialized(() => SendFirstLoginOnce(session, user, pin, username, method, checkedScope, lifetime));
+            using SecretLease use = pin!.Acquire();
+            RefusedPins.Serialized(() => SendFirstLoginOnce(session, user, use, username, method, checkedScope, lifetime));
         }
         else
         {
             // No PIN: the pinpad, which only a token with a protected authentication path has.
             anchor.Value.ThrowIfNoPinpadForRecord(method);
-            SendFirstLogin(anchor.Value, user, pin, username, method);
+            SendFirstLogin(anchor.Value, user, pin: null, username, method);
         }
 
         // From here the module holds the login, and nothing else has seen it: any way out but recording it logs it back
@@ -457,14 +458,14 @@ internal sealed partial class TokenLoginRecord
     // One step of RefusedPins, with every other PIN sent to the slot: a PIN refused before for this login is not sent
     // again, one the token refuses now is remembered, and one it takes is forgotten as refused and, for the user,
     // remembered as the user's.
-    private void SendFirstLoginOnce(Pkcs11SessionCore session, TokenUser user, SecurePin pin, string? username,
+    private void SendFirstLoginOnce(Pkcs11SessionCore session, TokenUser user, SecretLease pin, string? username,
         string method, PinScope checkedScope, TimeSpan? lifetime)
     {
         // The normal user's PIN is usually the context PIN too: one refused as a stale context PIN is not tried
         // as the user's either, so a stale secret costs one retry in all, not one per use.
-        bool refused = RefusedPins.IsRefused(checkedScope.Scope, pin.Pin);
+        bool refused = RefusedPins.IsRefused(checkedScope.Scope, pin.Bytes);
         bool refusedAsContext = user == TokenUser.User
-            && RefusedPins.IsRefused(RefusedPins.ContextScope(checkedScope.Identity), pin.Pin);
+            && RefusedPins.IsRefused(RefusedPins.ContextScope(checkedScope.Identity), pin.Bytes);
         if (refused || refusedAsContext)
             throw RefusedBefore(method, user, username);
         try
@@ -473,21 +474,21 @@ internal sealed partial class TokenLoginRecord
         }
         catch (Pkcs11Exception ex) when (RefusedPins.IsPinRefusal(ex.ReturnValue))
         {
-            RefusedPins.Refuse(checkedScope.Purpose, checkedScope.Identity, checkedScope.Scope, pin.Pin, lifetime);
+            RefusedPins.Refuse(checkedScope.Purpose, checkedScope.Identity, checkedScope.Scope, pin.Bytes, lifetime);
             throw;
         }
         // The PIN is the token's: a refusal of it for this login, kept from before it was changed outside the
         // library, is forgotten (the others stand); for the user, its refusal as a stale context PIN too (a key
         // with a PIN of its own keeps its refusal). In the same step as the send, so no other send sees it
         // half done.
-        RefusedPins.ForgetPin(checkedScope.Scope, pin.Pin);
+        RefusedPins.ForgetPin(checkedScope.Scope, pin.Bytes);
         if (user == TokenUser.User)
         {
-            RefusedPins.ForgetPin(RefusedPins.ContextScope(checkedScope.Identity), pin.Pin);
+            RefusedPins.ForgetPin(RefusedPins.ContextScope(checkedScope.Identity), pin.Bytes);
             // The module holds the login from here: its PIN is remembered in the same step, so a context login
             // never sees the login made and its PIN not yet known (a key with a PIN of its own refusing the user's
             // correct PIN would be taken for a stale one). Forgotten on every way out below but recording it.
-            RefusedPins.RememberUserPin(checkedScope.Identity, pin.Pin);
+            RefusedPins.RememberUserPin(checkedScope.Identity, pin.Bytes);
         }
     }
 
@@ -584,7 +585,7 @@ internal sealed partial class TokenLoginRecord
     // left on the token (its user recorded in _leftBehind), which is logged out on the new anchor before the login is
     // sent once more, so the PIN is checked; or a login made outside this library, which is refused. The new anchor's
     // state tells which user the module holds: a login of another user than the one left behind is not this record's.
-    private void SendFirstLogin(Pkcs11SessionCore anchor, TokenUser user, SecurePin? pin, string? username, string method)
+    private void SendFirstLogin(Pkcs11SessionCore anchor, TokenUser user, SecretLease? pin, string? username, string method)
     {
         CKR answer;
         try
@@ -659,9 +660,11 @@ internal sealed partial class TokenLoginRecord
             anchor = _anchor;
         }
 
+        // Under one use: a PIN its caller disposes meanwhile is zeroed only once sent, never sent zeroed.
+        using SecretLease? use = pin?.Acquire();
         try
         {
-            anchor.SendInitPin(pin is null ? default : pin.Pin);
+            anchor.SendInitPin(use is null ? default : use.Bytes);
         }
         catch (ObjectDisposedException) when (!IsCurrent(hold.Generation))
         {
@@ -733,10 +736,11 @@ internal sealed partial class TokenLoginRecord
             $"application no further session of the kind asked for (read/write, or any); {held}", moduleAnswer);
     }
 
-    private static void Send(Pkcs11SessionCore anchor, TokenUser user, SecurePin? pin, string? username)
+    private static void Send(Pkcs11SessionCore anchor, TokenUser user, SecretLease? pin, string? username)
     {
         CKU userType = user == TokenUser.SecurityOfficer ? CKU.CKU_SO : CKU.CKU_USER;
-        ReadOnlySpan<byte> secret = pin is null ? default : pin.Pin;
+        // No lease is the pinpad (pPin = NULL_PTR); a lease's bytes are never empty, and throw once it has ended.
+        ReadOnlySpan<byte> secret = pin is null ? default : pin.Bytes;
         if (username is null)
             anchor.SendLogin(userType, secret);
         else

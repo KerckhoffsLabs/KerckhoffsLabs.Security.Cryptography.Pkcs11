@@ -45,7 +45,7 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         {
             // Since 0.11.5 C_DestroyObject of a private object needs the user: log in to clean up.
             using var pin = new SecurePin(_backend.UserPin.Span);
-            session.SendLogin(CKU.CKU_USER, pin.Pin);
+            session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
             try { session.DestroyObject(handle); }
             finally { session.SendLogout(); }
         }
@@ -66,10 +66,10 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, true);
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, $"quirk-logout-{Guid.NewGuid():N}");
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         ObjectHandle handle = session.CreateObject([attrClass, attrToken, attrPrivate, attrLabel]);
         session.SendLogout();
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         Exception? ex;
         try { ex = Record.Exception(() => { using var read = session.GetAttributeValue(handle, [CKA.CKA_CLASS]); }); }
         finally { session.SendLogout(); }
@@ -86,7 +86,7 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
         Pkcs11Slot slot = _backend.Library.GetSlotList().First(s => (NativeCULong)s.SlotId.Value == _backend.SlotId);
         using var session = slot.OpenSessionCore(readWrite: false);
         using var pin = new SecurePin(_backend.UserPin.Span);
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, $"quirk-ro-{Guid.NewGuid():N}");
