@@ -24,17 +24,87 @@ internal enum ProbeScenario
 
     /// <summary>Load, use, dispose, twice, checking after each disposal that <c>C_Finalize</c> took effect.</summary>
     Reinitialize,
+
+    /// <summary>
+    /// The crash check's own control: native code (<c>memcmp</c>) reads every byte of a <see cref="GuardedMemory"/>
+    /// buffer and none past it. Completes.
+    /// </summary>
+    NativeReadWithinAGuardedBuffer,
+
+    /// <summary>
+    /// The crash check's own test: native code (<c>memcmp</c>) reads one byte past a <see cref="GuardedMemory"/>
+    /// buffer, into its guard page, as a module that over-reads its caller's buffer does. Kills the process.
+    /// </summary>
+    NativeReadPastAGuardPage,
+}
+
+/// <summary>How a <see cref="LifecycleProbe"/> child process ended.</summary>
+/// <param name="Scenario">What the child did.</param>
+/// <param name="ExitCode">The child's exit code: 128 + the signal's number when a signal ended it on Linux and macOS,
+/// the NTSTATUS that ended it on Windows, -1 when it hung and was killed.</param>
+/// <param name="Result">What the child last wrote to its result file: <see cref="LifecycleProbe.Completed"/> (and, on the
+/// lines after it, what the scenario reports), a step it started (<see cref="LifecycleProbe.StepPrefix"/>) and did not
+/// finish, or empty when nothing.</param>
+/// <param name="Output">The child's standard output and error.</param>
+internal readonly record struct ProbeOutcome(ProbeScenario Scenario, int ExitCode, string Result, string Output)
+{
+    /// <summary>The child ran its scenario to the end and exited cleanly.</summary>
+    public bool Completed => ExitCode == 0 && Result.Split('\n')[0].TrimEnd() == LifecycleProbe.Completed;
+
+    /// <summary>What a completed scenario reported after <see cref="LifecycleProbe.Completed"/>, one line each.</summary>
+    public IReadOnlyList<string> Report => Completed ? [.. Result.Split('\n').Skip(1).Select(line => line.TrimEnd())] : [];
+
+    /// <summary>The step the child was in when it ended, when it ended in one.</summary>
+    public string? LastStep => Result.StartsWith(LifecycleProbe.StepPrefix, StringComparison.Ordinal) ? Result[LifecycleProbe.StepPrefix.Length..] : null;
+
+    /// <summary>
+    /// The fault that ended the child, when one did: a signal a fault raises (SIGSEGV, SIGBUS, SIGILL, SIGFPE, or the
+    /// SIGABRT of a runtime that aborts on one) on Linux and macOS, an access violation or a fail-fast on Windows.
+    /// <see langword="null"/> when the child exited, or was killed for hanging.
+    /// </summary>
+    public string? Fault => OperatingSystem.IsWindows()
+        ? unchecked((uint)ExitCode) switch
+        {
+            0xC0000005 => "STATUS_ACCESS_VIOLATION",
+            0xC000001D => "STATUS_ILLEGAL_INSTRUCTION",
+            0xC0000409 => "STATUS_STACK_BUFFER_OVERRUN (a fail-fast)",
+            _ => null,
+        }
+        : (ExitCode - 128) switch
+        {
+            4 => "SIGILL",
+            6 => "SIGABRT",
+            7 when !OperatingSystem.IsMacOS() => "SIGBUS",
+            8 => "SIGFPE",
+            10 when OperatingSystem.IsMacOS() => "SIGBUS",
+            11 => "SIGSEGV",
+            _ => null,
+        };
+
+    /// <summary>How the child ended, its last step and the tail of its output, for a failure message.</summary>
+    public string Describe()
+    {
+        string end = ExitCode == -1 ? "hung and was killed" : Fault is { } fault ? $"died on {fault} (exit code {ExitCode})" : $"exited with code {ExitCode}";
+        string where = LastStep is { } step ? $" in {step}" : Result.Length > 0 ? $", result '{Result}'" : ", with no result";
+        return $"The {Scenario} probe process {end}{where}:\n{LifecycleProbe.Tail(Output)}";
+    }
 }
 
 /// <summary>
 /// Runs <see cref="LifecycleProbeChild"/> in a child process: this test assembly, running that one test, over a
 /// backend's module, which the child loads afresh. For what cannot run beside the fixture's own load of the module
-/// (finalizing it), or can kill the process (a module that crashes when a thread exits after <c>C_Finalize</c>).
+/// (finalizing it), or can kill the process: a module that crashes when a thread exits after <c>C_Finalize</c>, or
+/// one that reads past its caller's buffer. A crash then fails the test that started the child, naming the step the
+/// child was in, instead of taking the test host down; and a crash a backend is known for can have a tripwire,
+/// <see cref="Assert_Crashes(ProbeOutcome, string)"/>, that fails once the crash is fixed.
 /// </summary>
 internal static class LifecycleProbe
 {
     /// <summary>What the child writes to its result file when the scenario ran to the end.</summary>
     internal const string Completed = "completed";
+
+    /// <summary>What precedes a step's name in the result file while the child is in it (<see cref="LifecycleProbeChild.Step"/>).</summary>
+    internal const string StepPrefix = "step: ";
 
     /// <summary>Asserts the child ran <paramref name="scenario"/> to the end and exited cleanly.</summary>
     /// <param name="backend">The backend whose module the child loads.</param>
@@ -46,16 +116,36 @@ internal static class LifecycleProbe
     /// configuration where another fixture can set the same process-wide variable.</param>
     internal static void Assert_Completes(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters = null, bool makesKeys = true,
         IReadOnlyDictionary<string, string>? environment = null)
+        => Assert_Completes(Run(backend, scenario, moduleParameters, makesKeys, environment));
+
+    /// <summary>Asserts the child ran its scenario to the end and exited cleanly.</summary>
+    internal static void Assert_Completes(ProbeOutcome outcome)
+        => Assert.True(outcome.Completed, outcome.Describe());
+
+    /// <summary>
+    /// Asserts the child died of a fault (<see cref="ProbeOutcome.Fault"/>) in a step whose name contains
+    /// <paramref name="inStep"/>: the tripwire of a crash a backend is known for. It fails once the crash is fixed, the
+    /// scenario then completing, and when the child fails or crashes anywhere else, which would otherwise pass for the
+    /// known crash.
+    /// </summary>
+    /// <param name="backend">The backend whose module the child loads.</param>
+    /// <param name="scenario">What the child does.</param>
+    /// <param name="inStep">Part of the name of the step the crash is expected in (<see cref="LifecycleProbeChild.Step"/>).</param>
+    /// <param name="moduleParameters">The module's C_Initialize parameters (NSS's configuration string).</param>
+    /// <param name="environment">Variables the child gets on top of this process's environment.</param>
+    internal static void Assert_Crashes(IPkcs11Backend backend, ProbeScenario scenario, string inStep, string? moduleParameters = null,
+        IReadOnlyDictionary<string, string>? environment = null)
+        => Assert_Crashes(Run(backend, scenario, moduleParameters, environment: environment), inStep);
+
+    /// <summary>Asserts the child died of a fault in a step whose name contains <paramref name="inStep"/>.</summary>
+    internal static void Assert_Crashes(ProbeOutcome outcome, string inStep)
     {
-        (int exitCode, string result, string output) = Run(backend, scenario, moduleParameters, makesKeys, environment);
-        Assert.True(exitCode == 0 && result == Completed,
-            $"The {scenario} probe process ended with exit code {exitCode} and result '{result}':\n{Tail(output)}");
+        Assert.True(outcome.Fault is not null && outcome.LastStep?.Contains(inStep, StringComparison.Ordinal) == true,
+            $"Expected the {outcome.Scenario} probe process to die of a fault in a step naming '{inStep}'. {outcome.Describe()}");
     }
 
     /// <summary>Runs the child over the backend's module.</summary>
-    /// <returns>The child's exit code (128 + the signal's number when a signal ended it), what it wrote to its result
-    /// file (empty when nothing), and its output.</returns>
-    internal static (int ExitCode, string Result, string Output) Run(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters,
+    internal static ProbeOutcome Run(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters,
         bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null)
     {
         string resultPath = Path.Join(Path.GetTempPath(), $"lifecycle-probe-{Guid.NewGuid():N}.txt");
@@ -108,18 +198,19 @@ internal static class LifecycleProbe
                 child.Kill(entireProcessTree: true);
                 child.WaitForExit();
                 lock (output)
-                    return (-1, "hung", output.ToString());
+                    return new ProbeOutcome(scenario, -1, ReadResult(resultPath), output.ToString());
             }
             child.WaitForExit(); // drains the redirected streams
-            string result = File.Exists(resultPath) ? File.ReadAllText(resultPath).Trim() : string.Empty;
             lock (output)
-                return (child.ExitCode, result, output.ToString());
+                return new ProbeOutcome(scenario, child.ExitCode, ReadResult(resultPath), output.ToString());
         }
         finally
         {
             File.Delete(resultPath);
         }
     }
+
+    private static string ReadResult(string path) => File.Exists(path) ? File.ReadAllText(path).Trim() : string.Empty;
 
     /// <summary>The last <paramref name="lines"/> lines of a child's output, for a failure message.</summary>
     internal static string Tail(string output, int lines = 40)
@@ -163,6 +254,8 @@ public sealed class LifecycleProbeChild
     private bool _ecdsa;
     private string? _parameters;
     private byte[] _pin = [];
+    private string _resultPath = string.Empty;
+    private readonly List<string> _report = [];
 
     [Fact]
     public void Run()
@@ -177,6 +270,7 @@ public sealed class LifecycleProbeChild
         _aes = Environment.GetEnvironmentVariable(AesVariable) == "1";
         _ecdsa = Environment.GetEnvironmentVariable(EcdsaVariable) == "1";
         _parameters = Environment.GetEnvironmentVariable(ParametersVariable);
+        _resultPath = resultPath;
         var scenario = Enum.Parse<ProbeScenario>(Environment.GetEnvironmentVariable(ScenarioVariable) ?? string.Empty);
         if (Environment.GetEnvironmentVariable(LoginVariable) == "1")
             _pin = Encoding.UTF8.GetBytes(Console.In.ReadLine() ?? string.Empty);
@@ -186,17 +280,50 @@ public sealed class LifecycleProbeChild
             // Held, never freed: a module whose unload frees state that other threads still hold would otherwise crash
             // this process whatever the scenario.
             IntPtr image = NativeLibrary.Load(libraryPath);
-            if (scenario == ProbeScenario.Reinitialize)
-                Reinitialize(image);
-            else
-                FinalizeWithWorkers(scenario);
+            switch (scenario)
+            {
+                case ProbeScenario.Reinitialize:
+                    Reinitialize(image);
+                    break;
+                case ProbeScenario.FinalizeWithLiveThreads or ProbeScenario.FinalizeAfterTheThreadsExit:
+                    FinalizeWithWorkers(scenario);
+                    break;
+                case ProbeScenario.NativeReadWithinAGuardedBuffer or ProbeScenario.NativeReadPastAGuardPage:
+                    ReadAGuardedBuffer(pastTheEnd: scenario == ProbeScenario.NativeReadPastAGuardPage);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "No such probe scenario.");
+            }
         }
         finally
         {
             CryptographicOperations.ZeroMemory(_pin);
         }
 
-        File.WriteAllText(resultPath, LifecycleProbe.Completed);
+        File.WriteAllLines(resultPath, [LifecycleProbe.Completed, .. _report]);
+    }
+
+    /// <summary>
+    /// Records that the child is entering <paramref name="name"/>, a call that may crash it: written to the result file
+    /// before the call, so a child that dies in it leaves the step's name for <see cref="ProbeOutcome.LastStep"/>. The
+    /// next step, or the end of the scenario, overwrites it.
+    /// </summary>
+    internal void Step(string name) => File.WriteAllText(_resultPath, LifecycleProbe.StepPrefix + name);
+
+    /// <summary>Adds a line to what the scenario reports once it completes (<see cref="ProbeOutcome.Report"/>).</summary>
+    internal void Report(string line) => _report.Add(line);
+
+    // memcmp of a GuardedMemory buffer against a copy: of its own length, or one byte more, which reads into its guard
+    // page and faults in native code, as a module that over-reads a caller's buffer does.
+    private unsafe void ReadAGuardedBuffer(bool pastTheEnd)
+    {
+        byte[] contents = [.. "a guarded buffer"u8, 0x00];
+        using var guarded = GuardedMemory.Of(contents.AsSpan(0, contents.Length - 1));
+        nuint length = (nuint)(pastTheEnd ? contents.Length : contents.Length - 1);
+        Step($"memcmp of {length} bytes from a {guarded.Length}-byte guarded buffer");
+        fixed (byte* copy = contents)
+            Assert.Equal(0, GuardedMemory.NativeCompare(guarded.Address, (IntPtr)copy, length));
+        Report($"read {length} bytes");
     }
 
     private Pkcs11Library Load()

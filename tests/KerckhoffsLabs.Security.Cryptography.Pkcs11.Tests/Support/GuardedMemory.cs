@@ -138,6 +138,15 @@ internal sealed unsafe partial class GuardedMemory : IDisposable
         }
     }
 
+    /// <summary>
+    /// The C library's <c>memcmp</c> of <paramref name="length"/> bytes: native code reading memory, for the tests
+    /// that check a native read past a guarded buffer faults (and kills the process).
+    /// </summary>
+    public static int NativeCompare(IntPtr left, IntPtr right, nuint length)
+        => OperatingSystem.IsWindows() ? MemcmpWindows(left, right, length)
+            : OperatingSystem.IsMacOS() ? MemcmpMacOS(left, right, length)
+            : Memcmp(left, right, length);
+
     // -----------------------------------------------------------------------
     // OS page mapping
     // -----------------------------------------------------------------------
@@ -237,6 +246,15 @@ internal sealed unsafe partial class GuardedMemory : IDisposable
 
     [LibraryImport("libSystem.dylib", EntryPoint = "close", SetLastError = true)]
     private static partial int CloseMacOS(int fd);
+
+    [LibraryImport("libc", EntryPoint = "memcmp")]
+    private static partial int Memcmp(IntPtr left, IntPtr right, nuint length);
+
+    [LibraryImport("libSystem.dylib", EntryPoint = "memcmp")]
+    private static partial int MemcmpMacOS(IntPtr left, IntPtr right, nuint length);
+
+    [LibraryImport("msvcrt.dll", EntryPoint = "memcmp")]
+    private static partial int MemcmpWindows(IntPtr left, IntPtr right, nuint length);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     private static partial nuint VirtualQuery(IntPtr address, MemoryBasicInformation* buffer, nuint length);
