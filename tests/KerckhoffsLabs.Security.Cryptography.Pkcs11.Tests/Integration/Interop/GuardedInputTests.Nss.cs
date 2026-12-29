@@ -11,5 +11,9 @@ public sealed class GuardedInputTests_Nss(NssBackendFixture backend)
     [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     [MemberData(nameof(GuardedInputTestCases.Families), MemberType = typeof(GuardedInputTestCases))]
     public void Inputs_AreReadWithinTheirLength(GuardedInputFamily family) =>
-        GuardedInputTestCases.Assert_GuardedInputs_AreReadWithinTheirLength(_backend, family, new GuardedInputOptions { ModuleParameters = Settings.NssModuleParameters });
+        GuardedInputTestCases.Assert_GuardedInputs_AreReadWithinTheirLength(_backend, family, new GuardedInputOptions
+        {
+            ModuleParameters = Settings.NssModuleParameters,
+            Skip = _backend.GuardedInputsItCannotTake,
+        });
 }

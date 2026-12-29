@@ -44,7 +44,7 @@ public enum GuardedInputFamily
 /// plaintext), so the guarded buffer really is the one the module used; a malformed one (short) may be refused with any
 /// code, or even accepted, which other cases judge.
 /// </remarks>
-internal sealed unsafe class GuardedInputProbes
+internal sealed unsafe class GuardedInputProbes : IDisposable
 {
     /// <summary>What the child reports for a probe that ran (<see cref="Lifecycle.ProbeOutcome.Report"/>).</summary>
     internal const string Ran = "ran ";
@@ -97,23 +97,22 @@ internal sealed unsafe class GuardedInputProbes
     /// <summary>Runs every probe of the family the token can, each named <c>function/mechanism/variant</c>.</summary>
     internal void Run(GuardedInputFamily family)
     {
-        try
+        switch (family)
         {
-            switch (family)
-            {
-                case GuardedInputFamily.SignAndVerify: SignAndVerify(); break;
-                case GuardedInputFamily.Decrypt: Decrypt(); break;
-                case GuardedInputFamily.EncryptInit: EncryptInit(); break;
-                case GuardedInputFamily.CreateObject: CreateObject(); break;
-                case GuardedInputFamily.UnwrapKey: UnwrapKey(); break;
-                default: throw new ArgumentOutOfRangeException(nameof(family), family, "No such family.");
-            }
+            case GuardedInputFamily.SignAndVerify: SignAndVerify(); break;
+            case GuardedInputFamily.Decrypt: Decrypt(); break;
+            case GuardedInputFamily.EncryptInit: EncryptInit(); break;
+            case GuardedInputFamily.CreateObject: CreateObject(); break;
+            case GuardedInputFamily.UnwrapKey: UnwrapKey(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(family), family, "No such family.");
         }
-        finally
-        {
-            _rsa?.Dispose();
-            _ecdsa?.Dispose();
-        }
+    }
+
+    /// <summary>Releases the RSA and ECDSA keys the probes made their signatures with.</summary>
+    public void Dispose()
+    {
+        _rsa?.Dispose();
+        _ecdsa?.Dispose();
     }
 
     private RSA Rsa => _rsa ??= RSA.Create(2048);
@@ -546,6 +545,7 @@ internal sealed unsafe class GuardedInputProbes
         _probe = id;
         _answer = null;
         using Pkcs11Session session = _openSession();
+        using var held = new HeldMemory(_held);
         _session = (NativeCULong)session.Core.SessionId;
         try
         {
@@ -556,11 +556,15 @@ internal sealed unsafe class GuardedInputProbes
         {
             _report($"{Unavailable}{id}: {e.Message}");
         }
-        finally
+    }
+
+    // The guarded buffers one probe lent the module, released when the probe ends, whatever became of it.
+    private readonly struct HeldMemory(List<GuardedMemory> held) : IDisposable
+    {
+        public void Dispose()
         {
-            foreach (GuardedMemory memory in _held)
-                memory.Dispose();
-            _held.Clear();
+            held.ForEach(memory => memory.Dispose());
+            held.Clear();
         }
     }
 

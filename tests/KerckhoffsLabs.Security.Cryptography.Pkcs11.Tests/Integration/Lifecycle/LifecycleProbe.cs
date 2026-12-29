@@ -450,7 +450,7 @@ public sealed class LifecycleProbeChild
         (Pkcs11Slot slot, Pkcs11Login? login) = OpenToken(library);
         using (login)
         {
-            var probes = new GuardedInputProbes(library.LowLevelLibrary!, slot,
+            using var probes = new GuardedInputProbes(library.LowLevelLibrary!, slot,
                 () => login?.OpenSession(SessionAccess.ReadWrite) ?? slot.OpenSession(SessionAccess.ReadWrite), Step, Report, skip, only, checksAnswers);
             probes.Run(family);
         }
