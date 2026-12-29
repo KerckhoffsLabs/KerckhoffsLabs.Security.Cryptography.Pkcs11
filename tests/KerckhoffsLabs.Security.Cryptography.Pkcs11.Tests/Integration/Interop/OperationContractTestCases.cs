@@ -6,6 +6,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 // The CBC cases opt in to CKM_AES_CBC and CKM_AES_CBC_PAD on the session (UsePolicy), and the recover cases
@@ -135,23 +136,26 @@ internal static class OperationContractTestCases
                     byte[] iv = RandomNumberGenerator.GetBytes(16);
                     byte[] expected = aes.EncryptCbc(plaintext, iv, PaddingMode.PKCS7);
 
-                    AssertOk(Init(lowLevel.C_EncryptInit, sid, new Mechanism(CKM.CKM_AES_CBC_PAD, iv), key), "EncryptInit");
-                    using var output = new MemoryStream();
-                    byte[] part = new byte[64];
-                    for (int offset = 0; offset < length; offset += 7)
+                    InputsOnFailure.Run(() =>
                     {
-                        ReadOnlySpan<byte> piece = plaintext.AsSpan(offset, Math.Min(7, length - offset));
-                        AssertOk(lowLevel.C_EncryptUpdate(sid, piece, part, lengthOnly: false, out NativeCULong n), "EncryptUpdate");
-                        output.Write(part, 0, (int)n);
-                    }
-                    AssertOk(lowLevel.C_EncryptFinal(sid, [], lengthOnly: true, out NativeCULong reported), "EncryptFinal (length query)");
-                    int tail = expected.Length - (int)output.Length;
-                    Assert.True((int)reported >= tail, $"C_EncryptFinal reported {reported} bytes for a {tail}-byte last part of {length} bytes of plaintext.");
-                    byte[] last = new byte[(int)reported];
-                    AssertOk(lowLevel.C_EncryptFinal(sid, last, lengthOnly: false, out NativeCULong lastLen), "EncryptFinal");
-                    Assert.True((int)lastLen == tail, $"C_EncryptFinal of {length} bytes of plaintext wrote {lastLen} bytes for a {tail}-byte last part.");
-                    output.Write(last, 0, (int)lastLen);
-                    Assert.Equal(expected, output.ToArray());
+                        AssertOk(Init(lowLevel.C_EncryptInit, sid, new Mechanism(CKM.CKM_AES_CBC_PAD, iv), key), "EncryptInit");
+                        using var output = new MemoryStream();
+                        byte[] part = new byte[64];
+                        for (int offset = 0; offset < length; offset += 7)
+                        {
+                            ReadOnlySpan<byte> piece = plaintext.AsSpan(offset, Math.Min(7, length - offset));
+                            AssertOk(lowLevel.C_EncryptUpdate(sid, piece, part, lengthOnly: false, out NativeCULong n), "EncryptUpdate");
+                            output.Write(part, 0, (int)n);
+                        }
+                        AssertOk(lowLevel.C_EncryptFinal(sid, [], lengthOnly: true, out NativeCULong reported), "EncryptFinal (length query)");
+                        int tail = expected.Length - (int)output.Length;
+                        Assert.True((int)reported >= tail, $"C_EncryptFinal reported {reported} bytes for a {tail}-byte last part of {length} bytes of plaintext.");
+                        byte[] last = new byte[(int)reported];
+                        AssertOk(lowLevel.C_EncryptFinal(sid, last, lengthOnly: false, out NativeCULong lastLen), "EncryptFinal");
+                        Assert.True((int)lastLen == tail, $"C_EncryptFinal of {length} bytes of plaintext wrote {lastLen} bytes for a {tail}-byte last part.");
+                        output.Write(last, 0, (int)lastLen);
+                        Assert.Equal(expected, output.ToArray());
+                    }, ("plaintext", plaintext), ("iv", iv));
                 }
             }
             finally { session.DestroyObject(key); }

@@ -63,6 +63,15 @@ public sealed class AesPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void Cbc_EmptyInput_MatchesBcl() => AesPkcs11TestCases.Assert_Cbc_EmptyInput_MatchesBcl(_backend);
 
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    [MemberData(nameof(AesPkcs11TestCases.CbcFilledRows), MemberType = typeof(AesPkcs11TestCases))]
+    public void Cbc_FilledInputs_MatchBcl(int keyBytes, byte keyFill, byte ivFill, byte dataFill, int plaintextLength)
+    {
+        if (keyBytes == 24 && !Tpm2Pkcs11BackendFixture.TpmHasAes192)
+            Assert.Skip("This TPM has no 192-bit AES (Tpm2Pkcs11BackendFixture.TpmHasAes192).");
+        AesPkcs11TestCases.Assert_Cbc_FilledInputs_MatchBcl(_backend, keyBytes, keyFill, ivFill, dataFill, plaintextLength);
+    }
+
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void DecryptCbc_InvalidPaddingOrPartialBlock_Throws_SessionReusable() => AesPkcs11TestCases.Assert_DecryptCbc_InvalidPaddingOrPartialBlock_Throws_SessionReusable(_backend);
 

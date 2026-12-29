@@ -223,6 +223,14 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool CratonHsmTakesAesCtrParams = false;
 
+    /// <summary>
+    /// False while <c>C_EncryptInit</c> refuses an IV or nonce of all zero bytes for AES-CBC, AES-CBC-PAD, AES-CTR and
+    /// AES-GCM with <c>CKR_MECHANISM_PARAM_INVALID</c> (<c>src/pkcs11_abi/functions.rs</c>, "all-zero IV rejected"), as
+    /// hardening against an uninitialized buffer. PKCS#11 v3.2 sets no such rule, and the McGrew &amp; Viega GCM vectors
+    /// use one. CratonHsmQuirkTests.AllZeroIv_QuirkStillPresent fails once it is taken.
+    /// </summary>
+    public const bool CratonHsmTakesAnAllZeroIv = false;
+
     /// <summary>Gate for the AES-CTR cases: see <see cref="CratonHsmTakesAesCtrParams"/>.</summary>
     public static bool AesCtrParamsAvailable => CratonHsmAvailable && CratonHsmTakesAesCtrParams;
 

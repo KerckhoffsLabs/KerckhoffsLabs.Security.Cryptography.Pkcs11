@@ -281,4 +281,22 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"Craton HSM no longer drops CKA_DERIVE_TEMPLATE in C_GenerateKey ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmKeepsADeriveTemplate to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("AES-CBC-PAD")]
+    [InlineData("AES-GCM")]
+    public void AllZeroIv_QuirkStillPresent(string mode)
+    {
+        var ex = Record.Exception(() =>
+        {
+            if (mode == "AES-GCM")
+                Algorithms.AesGcmPkcs11TestCases.Assert_EncryptDecrypt_FilledInputs_MatchBcl(_backend, 32, 0x00, 0x00, 0x00, 16, 0);
+            else
+                Algorithms.AesPkcs11TestCases.Assert_Cbc_FilledInputs_MatchBcl(_backend, 32, 0x00, 0x00, 0xFF, 31);
+        });
+
+        Assert.True(ex is Pkcs11Exception { ReturnValue: CKR.CKR_MECHANISM_PARAM_INVALID },
+            $"{mode} with an all-zero IV is no longer refused with CKR_MECHANISM_PARAM_INVALID " +
+            $"(got {ex?.Message ?? "no exception"}): set CratonHsmBackendFixture.CratonHsmTakesAnAllZeroIv to true and delete this test.");
+    }
 }

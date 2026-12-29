@@ -3,6 +3,7 @@ using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
@@ -341,6 +342,68 @@ internal static class AesGcmPkcs11TestCases
         });
     }
 
+    // === Edge rows ========================================================
+
+    // Keys, nonces, plaintexts and associated data of all 0x00 or all 0xFF bytes, which the random rows draw almost
+    // never: (key bytes, key fill, nonce fill, data fill, plaintext length, associated-data length). No two rows share
+    // a key and nonce, since Craton HSM refuses a nonce it has seen under the same key value. The first two are
+    // McGrew & Viega test cases 1 and 14.
+    public static TheoryData<int, byte, byte, byte, int, int> FilledRows => new()
+    {
+        { 16, 0x00, 0x00, 0x00, 0, 0 },
+        { 32, 0x00, 0x00, 0x00, 16, 0 },
+        { 16, 0xFF, 0xFF, 0xFF, 17, 13 },
+        { 32, 0xFF, 0xFF, 0xFF, 64, 0 },
+        { 16, 0xFF, 0x00, 0x00, 32, 16 },
+        { 32, 0x00, 0xFF, 0xFF, 1, 1 },
+    };
+
+    private static readonly Dictionary<(int, int), (string Ciphertext, string Tag)> McGrewViega = new()
+    {
+        [(16, 0)] = ("", "58E2FCCEFA7E3061367F1D57A4E7455A"),
+        [(32, 16)] = ("CEA7403D4D606B6E074EC5D3BAF39D18", "D0D1C8A799996BF0265B98B5D48AB919"),
+    };
+
+    // The token's ciphertext and tag for a FilledRows row are the BCL's (and the published ones for the two all-zero
+    // rows), and it opens the BCL's.
+    internal static void Assert_EncryptDecrypt_FilledInputs_MatchBcl(
+        IPkcs11Backend backend, int keyBytes, byte keyFill, byte nonceFill, byte dataFill, int plaintextLength, int aadLength)
+    {
+        static byte[] Filled(int length, byte fill)
+        {
+            byte[] b = new byte[length];
+            b.AsSpan().Fill(fill);
+            return b;
+        }
+        byte[] rawKey = Filled(keyBytes, keyFill);
+        byte[] nonce = Filled(12, nonceFill);
+        byte[] plaintext = Filled(plaintextLength, dataFill);
+        byte[] aad = Filled(aadLength, dataFill);
+
+        byte[] expectedCiphertext = new byte[plaintextLength];
+        byte[] expectedTag = new byte[16];
+        using (var bcl = new AesGcm(rawKey, 16))
+            bcl.Encrypt(nonce, plaintext, expectedCiphertext, expectedTag, aad);
+        if (keyFill == 0 && nonceFill == 0 && dataFill == 0 && McGrewViega.TryGetValue((keyBytes, plaintextLength), out var published))
+        {
+            Assert.Equal(published.Ciphertext, Convert.ToHexString(expectedCiphertext));
+            Assert.Equal(published.Tag, Convert.ToHexString(expectedTag));
+        }
+
+        WithImportedGcm(backend, rawKey, gcm =>
+        {
+            byte[] ciphertext = new byte[plaintextLength];
+            byte[] tag = new byte[16];
+            gcm.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+            Assert.Equal(expectedCiphertext, ciphertext);
+            Assert.Equal(expectedTag, tag);
+
+            byte[] decrypted = new byte[plaintextLength];
+            gcm.Decrypt(nonce, expectedCiphertext, expectedTag, decrypted, aad);
+            Assert.Equal(plaintext, decrypted);
+        });
+    }
+
     // === Agreement with the BCL ===========================================
 
     // A module that ignored ulTagBits round-tripped with itself at every tag size. The token's ciphertext
@@ -363,8 +426,11 @@ internal static class AesGcmPkcs11TestCases
             byte[] expectedCiphertext = new byte[plaintext.Length];
             byte[] expectedTag = new byte[tagLen];
             bcl.Encrypt(nonce, plaintext, expectedCiphertext, expectedTag, aad);
-            Assert.Equal(expectedCiphertext, ciphertext);
-            Assert.Equal(expectedTag, tag);
+            InputsOnFailure.Run(() =>
+            {
+                Assert.Equal(expectedCiphertext, ciphertext);
+                Assert.Equal(expectedTag, tag);
+            }, ("nonce", nonce));
         }, tagLen);
     }
 

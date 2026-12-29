@@ -317,6 +317,48 @@ internal static class AesPkcs11TestCases
         finally { DestroyByLabel(session, label); }
     }
 
+    // CBC with PKCS#7 padding over keys, IVs and plaintexts of all 0x00 or all 0xFF bytes, at the padding boundaries:
+    // (key bytes, key fill, IV fill, data fill, plaintext length). Lengths 0, 16 and 32 take a whole block of
+    // padding, 15 and 31 one byte of it, 17 and 33 fifteen. No two rows share a key and IV, since Craton HSM refuses
+    // an IV it has seen under the same key value.
+    public static TheoryData<int, byte, byte, byte, int> CbcFilledRows => new()
+    {
+        { 16, 0x00, 0x00, 0x00, 0 },
+        { 16, 0xFF, 0xFF, 0xFF, 15 },
+        { 24, 0x00, 0xFF, 0x00, 16 },
+        { 24, 0xFF, 0x00, 0xFF, 17 },
+        { 32, 0x00, 0x00, 0xFF, 31 },
+        { 32, 0xFF, 0xFF, 0x00, 32 },
+        { 32, 0x00, 0xFF, 0xFF, 33 },
+    };
+
+    // The token's CBC-PAD ciphertext for a CbcFilledRows row is the BCL's, and it decrypts the BCL's. Opted in: the
+    // default policy refuses an unauthenticated mode.
+    internal static void Assert_Cbc_FilledInputs_MatchBcl(IPkcs11Backend backend, int keyBytes, byte keyFill, byte ivFill, byte dataFill, int plaintextLength)
+    {
+        static byte[] Filled(int length, byte fill)
+        {
+            byte[] b = new byte[length];
+            b.AsSpan().Fill(fill);
+            return b;
+        }
+        backend.RequireMechanism(CKM.CKM_AES_CBC_PAD);
+        byte[] rawKey = Filled(keyBytes, keyFill);
+        byte[] iv = Filled(16, ivFill);
+        byte[] plaintext = Filled(plaintextLength, dataFill);
+        using var bcl = Aes.Create();
+        bcl.Key = rawKey;
+        byte[] expected = bcl.EncryptCbc(plaintext, iv, PaddingMode.PKCS7);
+        Assert.Equal((plaintextLength / 16 + 1) * 16, expected.Length);
+
+        WithImportedAes(backend, rawKey, (session, _, aes) =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+            Assert.Equal(expected, aes.EncryptCbc(plaintext, iv, PaddingMode.PKCS7));
+            Assert.Equal(plaintext, aes.DecryptCbc(expected, iv, PaddingMode.PKCS7));
+        });
+    }
+
     // Empty CBC input follows the BCL: unpadded it is a no-op, and padded decryption is refused, since a padded
     // ciphertext holds at least one block (returning empty would accept a ciphertext with no padding at all).
     internal static void Assert_Cbc_EmptyInput_MatchesBcl(IPkcs11Backend backend) =>

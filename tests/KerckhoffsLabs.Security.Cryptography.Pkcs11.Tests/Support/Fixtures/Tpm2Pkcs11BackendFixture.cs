@@ -97,6 +97,13 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     public static bool TpmHasP224 => TpmKind is not (SoftwareTpmKind.SwtpmMinimal or SoftwareTpmKind.Fwtpm);
 
     /// <summary>
+    /// Whether the TPM has 192-bit AES: the TCG reference TPM and IBM's simulator are built with AES-128 and AES-256
+    /// only, and tpm2-pkcs11 then answers <c>C_CreateObject</c> of a 24-byte AES key with <c>CKR_GENERAL_ERROR</c> (see
+    /// <see cref="Tpm2Pkcs11AnswersTheSpecifiedErrorCodes"/>).
+    /// </summary>
+    public static bool TpmHasAes192 => TpmKind is not (SoftwareTpmKind.TcgReference or SoftwareTpmKind.Ibm);
+
+    /// <summary>
     /// Whether the TPM signs a combined ECDSA hash longer than the curve: tpm2-pkcs11 hands the TPM the whole digest
     /// (see <see cref="Tpm2Pkcs11TruncatesTheCombinedEcdsaHash"/>), which libtpms, the TCG reference TPM and IBM's
     /// refuse, but wolfTPM's fwTPM truncates it to the curve's order itself.

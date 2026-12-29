@@ -817,4 +817,14 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             $"BouncyHsm now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmEndsAnOperationOnANullMechanism to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void RsaSignatureWithoutItsLeadingZero_QuirkStillPresent()
+    {
+        var ex = Record.Exception(() => Algorithms.RSAPkcs11TestCases.Assert_SignData_Pkcs1_SignatureWithALeadingZero_IsFullLength(_backend));
+
+        Assert.True(ex?.Message.Contains("accepted the signature without its leading zero", StringComparison.Ordinal) == true,
+            "C_Verify no longer takes a PKCS#1 v1.5 signature without its leading zero " +
+            $"(got {ex?.Message ?? "no failure"}): set BouncyHsmBackendFixture.BouncyHsmRefusesAShortRsaSignature to true and delete this test.");
+    }
 }

@@ -572,6 +572,15 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     public const bool BouncyHsmChecksTheLengthOfAPqcKey = false;
 
     /// <summary>
+    /// False while <c>C_Verify</c> of <c>CKM_SHA256_RSA_PKCS</c> takes a signature one byte shorter than the modulus: a
+    /// valid signature that begins with a zero byte verifies without it. RFC 8017 §8.2.2 step 1: a signature that is
+    /// not k octets long is invalid, and PKCS#11 v3.2 §5.13 answers it with <c>CKR_SIGNATURE_LEN_RANGE</c>. It is the
+    /// same integer, so this accepts no forgery, but a caller that checks the length against the BCL's sees two
+    /// answers. BouncyHsmQuirkTests.RsaSignatureWithoutItsLeadingZero_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool BouncyHsmRefusesAShortRsaSignature = false;
+
+    /// <summary>
     /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
     /// (y = 2), or is the small-order identity; its P-256 and P-521 points it checks. PKCS#11 v3.2 §4.1.1 and §5.7:
     /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. BouncyHsmQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it

@@ -78,6 +78,10 @@ public sealed class AesGcmPkcs11Tests_BouncyHsm(BouncyHsmBackendFixture backend)
     public void Encrypt_KnownAnswer_MatchesReferenceVector() => AesGcmPkcs11TestCases.Assert_Encrypt_KnownAnswer_MatchesReferenceVector(_backend);
 
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(AesGcmPkcs11TestCases.FilledRows), MemberType = typeof(AesGcmPkcs11TestCases))]
+    public void EncryptDecrypt_FilledInputs_MatchBcl(int keyBytes, byte keyFill, byte nonceFill, byte dataFill, int plaintextLength, int aadLength) => AesGcmPkcs11TestCases.Assert_EncryptDecrypt_FilledInputs_MatchBcl(_backend, keyBytes, keyFill, nonceFill, dataFill, plaintextLength, aadLength);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [InlineData(12)]
     [InlineData(13)]
     [InlineData(14)]

@@ -4,6 +4,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
@@ -141,8 +142,11 @@ internal static class BackendRegressionTestCases
             using var key = session.ImportKey(tpl);
             var mechanism = new Mechanism(CKM.CKM_AES_GCM, new CkmAesGcmParams(iv, aad, tagBits: 128));
 
-            Assert.Equal(expected, key.Encrypt(mechanism, plaintext));
-            Assert.Equal(plaintext, key.Decrypt(mechanism, expected));
+            InputsOnFailure.Run(() =>
+            {
+                Assert.Equal(expected, key.Encrypt(mechanism, plaintext));
+                Assert.Equal(plaintext, key.Decrypt(mechanism, expected));
+            }, ("iv", iv), ("plaintext", plaintext));
         }
         finally { DestroyByLabel(session, label); }
     }

@@ -58,6 +58,15 @@ public sealed class AesPkcs11Tests_CratonHsm(CratonHsmBackendFixture f)
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void Cbc_EmptyInput_MatchesBcl() => AesPkcs11TestCases.Assert_Cbc_EmptyInput_MatchesBcl(_backend);
 
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(AesPkcs11TestCases.CbcFilledRows), MemberType = typeof(AesPkcs11TestCases))]
+    public void Cbc_FilledInputs_MatchBcl(int keyBytes, byte keyFill, byte ivFill, byte dataFill, int plaintextLength)
+    {
+        if (ivFill == 0x00 && !CratonHsmBackendFixture.CratonHsmTakesAnAllZeroIv)
+            Assert.Skip("Craton HSM refuses an all-zero IV (CratonHsmBackendFixture.CratonHsmTakesAnAllZeroIv).");
+        AesPkcs11TestCases.Assert_Cbc_FilledInputs_MatchBcl(_backend, keyBytes, keyFill, ivFill, dataFill, plaintextLength);
+    }
+
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void DecryptCbc_InvalidPaddingOrPartialBlock_Throws_SessionReusable() => AesPkcs11TestCases.Assert_DecryptCbc_InvalidPaddingOrPartialBlock_Throws_SessionReusable(_backend);
 
