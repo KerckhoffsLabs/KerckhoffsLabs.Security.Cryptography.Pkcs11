@@ -116,6 +116,10 @@ internal sealed class SafeNativeBuffer : SafeHandle
     internal IntPtr DangerousPointer => handle;
 
     /// <summary>The block's bytes. Only valid between <see cref="AddRef"/> and <see cref="Release"/>.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "S6640:Using unsafe code blocks is security-sensitive",
+        Justification = "The block is native memory, which a span reaches only through its pointer. The span covers exactly "
+        + "the length the block was allocated with, and callers take it only inside a counted use, so the block cannot be "
+        + "freed under it.")]
     internal unsafe Span<byte> DangerousSpan => new((void*)handle, _length);
 
     /// <summary>Starts a scoped use, ended by disposing the returned <see cref="Use"/>.</summary>

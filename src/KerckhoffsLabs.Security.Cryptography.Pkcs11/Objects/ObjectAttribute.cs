@@ -412,6 +412,10 @@ public sealed class ObjectAttribute : IDisposable
 
     // A member of an attribute array, with a value of its own: its bytes copied, or for an array member its own
     // block laid out afresh. A member with no value keeps its length and no buffer, as AttributeArrayBlock stored it.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "S6640:Using unsafe code blocks is security-sensitive",
+        Justification = "The member's value lives in its parent's native block, which only a pointer reaches. It is read "
+        + "once, for the valueLen the parent's block records for it, and copied into a buffer of its own while the "
+        + "caller holds a use of the parent's block, so that block cannot be freed under the read.")]
     private static ObjectAttribute CopyOfMember(in CK_ATTRIBUTE member)
     {
         if (!AttributeArrayBlock.HasValue(member))
