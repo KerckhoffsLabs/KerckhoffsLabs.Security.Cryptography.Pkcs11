@@ -114,6 +114,15 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// upstream #833 (vendored commit de25233) added configurable OAEP parameters, lifting that limit.</summary>
     public static bool SoftHsmSupportsOaepSha256 => true;
 
+    /// <summary>The guarded-input probes (GuardedInputTestCases) the SoftHSM 2.5 leg cannot take; none for the vendored
+    /// build. The probes give RSA-OAEP SHA-256 parameters, and SoftHSM 2.5 takes only SHA-1 as the OAEP <c>hashAlg</c>
+    /// (see <see cref="SoftHsmSupportsOaepSha256"/>): <c>C_DecryptInit</c> and <c>C_UnwrapKey</c> answer
+    /// <c>CKR_ARGUMENTS_BAD</c> before reading anything the probe guards.</summary>
+    internal static IReadOnlyCollection<string> GuardedInputsItCannotTake => IsV240Leg
+        ? ["C_Decrypt/CKM_RSA_PKCS_OAEP/full", "C_Decrypt/CKM_RSA_PKCS_OAEP/short",
+           "C_UnwrapKey/CKM_RSA_PKCS_OAEP/full", "C_UnwrapKey/CKM_RSA_PKCS_OAEP/short"]
+        : [];
+
     /// <summary>True if the token accepts an ECDH1 KDF other than <c>CKD_NULL</c>.
     /// SoftHSM 2.7 hardcodes <c>kdf == CKD_NULL</c>; see <c>SoftHSM.cpp:deriveECDH</c>.</summary>
     public static bool SoftHsmSupportsEcdh1WithKdf => false;

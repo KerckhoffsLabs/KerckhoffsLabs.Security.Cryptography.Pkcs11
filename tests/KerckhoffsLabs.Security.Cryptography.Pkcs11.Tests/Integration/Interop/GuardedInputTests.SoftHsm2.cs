@@ -13,6 +13,10 @@ public sealed class GuardedInputTests_SoftHsm(SoftHsmBackendFixture backend)
     public void Inputs_AreReadWithinTheirLength(GuardedInputFamily family)
     {
         // The gate fixture points the process-wide SOFTHSM2_CONF at its own token store, so name this fixture's.
-        GuardedInputTestCases.Assert_GuardedInputs_AreReadWithinTheirLength(_backend, family, new GuardedInputOptions { Environment = _backend.ChildEnvironment });
+        GuardedInputTestCases.Assert_GuardedInputs_AreReadWithinTheirLength(_backend, family, new GuardedInputOptions
+        {
+            Environment = _backend.ChildEnvironment,
+            Skip = SoftHsmBackendFixture.GuardedInputsItCannotTake,
+        });
     }
 }
