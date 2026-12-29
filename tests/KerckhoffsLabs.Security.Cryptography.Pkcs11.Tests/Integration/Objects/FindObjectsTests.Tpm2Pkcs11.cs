@@ -63,7 +63,7 @@ public sealed class FindObjectsTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
             Assert.Empty(session.FindObjects(filter));
     }
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SignOnlyKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 maps CKA_VERIFY onto the TPM decrypt attribute, so a sign-only key pair is refused")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void FindCertificates_BridgesToTokenPrivateKey_AndSigns()
     {
         using var session = _backend.OpenSession();

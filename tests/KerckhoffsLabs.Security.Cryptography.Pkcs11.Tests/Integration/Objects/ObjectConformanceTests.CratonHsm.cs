@@ -123,9 +123,10 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
     [MemberData(nameof(ObjectConformanceTestCases.MalformedAttributes), MemberType = typeof(ObjectConformanceTestCases))]
     public void MalformedAttribute_IsRefusedHarmlessly(string malformed)
     {
-        // A search with a {NULL, 4} CKA_LABEL is handled as it should be; every other row is
-        // CratonHsmRefusesMalformedAttributeValues.
-        if (malformed != "C_FindObjectsInit with CKA_LABEL NULL and ulValueLen 4" && !CratonHsmBackendFixture.MalformedAttributeRefusalAvailable)
+        // A search with a {NULL, 4} CKA_LABEL and the C_SetAttributeValue rows are handled as they should be;
+        // every other row is CratonHsmRefusesMalformedAttributeValues.
+        if (malformed != "C_FindObjectsInit with CKA_LABEL NULL and ulValueLen 4" && !malformed.StartsWith("C_SetAttributeValue", StringComparison.Ordinal)
+            && !CratonHsmBackendFixture.MalformedAttributeRefusalAvailable)
             Assert.Skip("Craton HSM takes malformed attribute values");
         ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, malformed);
     }
@@ -213,4 +214,8 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
             Assert.Skip("Craton HSM generates a key from a one-byte CKA_VALUE_LEN");
         ObjectConformanceTestCases.Assert_MalformedKeyGenAttribute_IsRefused(_backend, malformed);
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.EcPointCurves), MemberType = typeof(ObjectConformanceTestCases))]
+    public void EcPoint_IsADerOctetString(string curve) => ObjectConformanceTestCases.Assert_EcPoint_IsADerOctetString(_backend, curve);
 }

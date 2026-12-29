@@ -500,9 +500,14 @@ internal static class TokenLoginTestCases
     /// context login (a gap the backend's quirk tests track): the next <c>C_SignInit</c> is then asserted
     /// <c>CKR_OPERATION_ACTIVE</c>, and the context login is sent into the operation still active.
     /// </param>
+    /// <param name="keptToItsSession">
+    /// <see langword="false"/> on a module that keeps a context login to the key rather than to the session that sent it
+    /// (a gap the backend's quirk tests track): the second session's <c>C_Sign</c> is then asserted to sign with the
+    /// first session's login, and the first session sends another.
+    /// </param>
     internal static void Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession(IPkcs11Backend backend,
         bool tokenKeys = false, bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null,
-        bool refusalEndsTheOperation = true)
+        bool refusalEndsTheOperation = true, bool keptToItsSession = true)
     {
         RequireLoginAndEcdsa(backend);
         ReadOnlySpan<byte> pin = (contextPin ?? backend.UserPin).Span;
@@ -548,10 +553,109 @@ internal static class TokenLoginTestCases
             AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, a, ecdsa, handle), "C_SignInit (first session)");
             ContextLogin(lowLevel, a, pin, "The first session's context login");
             AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, b, ecdsa, handle), "C_SignInit (second session)");
-            AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Sign(b, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
-                "C_Sign in a session with no context login of its own");
+            if (keptToItsSession)
+            {
+                AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Sign(b, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                    "C_Sign in a session with no context login of its own");
+            }
+            else
+            {
+                // The first session's login signs in the second, and is used up there.
+                AssertRv(CKR.CKR_OK, lowLevel.C_Sign(b, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                    "C_Sign in a session with no context login of its own, on a module that keeps the login to the key");
+                ContextLogin(lowLevel, a, pin, "The first session's second context login");
+            }
             AssertRv(CKR.CKR_OK, lowLevel.C_Sign(a, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
                 "C_Sign in the session that made the context login");
+
+            // A module that keeps the refused operation finishes it here, so that the key can be destroyed.
+            if (!refusalEndsTheOperation && keptToItsSession)
+            {
+                ContextLogin(lowLevel, b, pin, "The second session's context login");
+                AssertRv(CKR.CKR_OK, lowLevel.C_Sign(b, Digest, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                    "C_Sign in the second session, into the operation still active");
+            }
+        }
+        finally
+        {
+            key.Destroy();
+        }
+    }
+
+    /// <summary>
+    /// What <c>C_SignInit</c> answers after <c>C_Sign</c> on a <c>CKA_ALWAYS_AUTHENTICATE</c> ECDSA key was refused with
+    /// <c>CKR_USER_NOT_LOGGED_IN</c> for want of a context login: <c>CKR_OK</c> where the refusal ended the operation, as
+    /// PKCS#11 v3.2 §5.2 has it, <c>CKR_OPERATION_ACTIVE</c> where the module kept it. A kept operation is finished with
+    /// a context login, so that the key can be destroyed. For the quirk tests.
+    /// </summary>
+    internal static CKR SignInitAfterARefusalForWantOfAContextLogin(IPkcs11Backend backend)
+    {
+        RequireLoginAndEcdsa(backend);
+        using Pkcs11Login login = LogIn(backend);
+        using Pkcs11Session session = login.OpenSession();
+        using Pkcs11Key key = NewAlwaysAuthenticateKey(session, decrypt: false, tokenKeys: false, tokenMarksTheKey: false);
+        try
+        {
+            LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+            var sid = (NativeCULong)session.Core.SessionId;
+            var ecdsa = new Mechanism(CKM.CKM_ECDSA);
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, sid, ecdsa, key.PrivateHandle), "C_SignInit");
+            AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Sign(sid, Digest, new byte[256], lengthOnly: false, out _),
+                "C_Sign with no context login");
+            CKR answer = Init(lowLevel.C_SignInit, sid, ecdsa, key.PrivateHandle);
+            if (answer is CKR.CKR_OK or CKR.CKR_OPERATION_ACTIVE)
+            {
+                ContextLogin(lowLevel, sid, backend.UserPin.Span, "The context login");
+                AssertRv(CKR.CKR_OK, lowLevel.C_Sign(sid, Digest, new byte[256], lengthOnly: false, out _), "C_Sign after the context login");
+            }
+            return answer;
+        }
+        finally
+        {
+            key.Destroy();
+        }
+    }
+
+    /// <summary>
+    /// What <c>C_Sign</c> answers in a second session of the same login, with no context login of its own, while the
+    /// first session holds a context login for the same <c>CKA_ALWAYS_AUTHENTICATE</c> ECDSA key:
+    /// <c>CKR_USER_NOT_LOGGED_IN</c> where the login is kept to its session, <c>CKR_OK</c> where the module keeps it to
+    /// the key. Both operations are finished, so that the key can be destroyed. For the quirk tests.
+    /// </summary>
+    internal static CKR SignInASecondSessionAfterTheFirstsContextLogin(IPkcs11Backend backend)
+    {
+        RequireLoginAndEcdsa(backend);
+        ReadOnlySpan<byte> pin = backend.UserPin.Span;
+        using Pkcs11Login login = LogIn(backend);
+        using Pkcs11Session first = login.OpenSession();
+        using Pkcs11Session second = login.OpenSession();
+        using Pkcs11Key key = NewAlwaysAuthenticateKey(first, decrypt: false, tokenKeys: false, tokenMarksTheKey: false);
+        try
+        {
+            LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+            var a = (NativeCULong)first.Core.SessionId;
+            var b = (NativeCULong)second.Core.SessionId;
+            var ecdsa = new Mechanism(CKM.CKM_ECDSA);
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, a, ecdsa, key.PrivateHandle), "C_SignInit (first session)");
+            ContextLogin(lowLevel, a, pin, "The first session's context login");
+            AssertRv(CKR.CKR_OK, Init(lowLevel.C_SignInit, b, ecdsa, key.PrivateHandle), "C_SignInit (second session)");
+            CKR answer = lowLevel.C_Sign(b, Digest, new byte[256], lengthOnly: false, out _);
+            if (answer != CKR.CKR_OK)
+            {
+                // Whether the refusal ended it or not, the second session's operation is finished or started again.
+                CKR init = Init(lowLevel.C_SignInit, b, ecdsa, key.PrivateHandle);
+                if (init is CKR.CKR_OK or CKR.CKR_OPERATION_ACTIVE)
+                {
+                    ContextLogin(lowLevel, b, pin, "The second session's context login");
+                    lowLevel.C_Sign(b, Digest, new byte[256], lengthOnly: false, out _);
+                }
+            }
+            else
+            {
+                ContextLogin(lowLevel, a, pin, "The first session's second context login");
+            }
+            AssertRv(CKR.CKR_OK, lowLevel.C_Sign(a, Digest, new byte[256], lengthOnly: false, out _), "C_Sign (first session)");
+            return answer;
         }
         finally
         {
@@ -564,11 +668,12 @@ internal static class TokenLoginTestCases
     /// decryption asks for the PIN once, including one into a destination too short for the plaintext, where the
     /// library meets <c>CKR_BUFFER_TOO_SMALL</c> and finishes the operation in a buffer of its own with no new context
     /// login; and every context login sent was accepted. Through the raw dispatch, as for signing: a length query and
-    /// <c>CKR_BUFFER_TOO_SMALL</c> keep the login for the decryption, which uses it up. <c>alsoSigns</c> gives the key
-    /// pair the signature usages too, on a token whose RSA keys always have both.
+    /// <c>CKR_BUFFER_TOO_SMALL</c> keep the login for the decryption, which uses it up, and the decryption refused then
+    /// ends its operation. <c>alsoSigns</c> gives the key pair the signature usages too, on a token whose RSA keys always
+    /// have both. <c>refusalEndsTheOperation</c> is as for <see cref="Assert_AlwaysAuthenticateKey_ContextLoginIsUsedUp_AndKeptToItsSession"/>.
     /// </summary>
     internal static void Assert_AlwaysAuthenticateKey_DecryptsWithContextLogin(IPkcs11Backend backend, bool tokenKeys = false,
-        bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null, bool alsoSigns = false)
+        bool tokenMarksTheKey = false, ReadOnlyMemory<byte>? contextPin = null, bool alsoSigns = false, bool refusalEndsTheOperation = true)
     {
         if (!backend.RequiresUserLogin)
             Assert.Skip("The backend's token has no login.");
@@ -627,6 +732,21 @@ internal static class TokenLoginTestCases
             AssertRv(CKR.CKR_OK, Init(lowLevel.C_DecryptInit, sid, oaep, handle), "C_DecryptInit after the decryption");
             AssertRv(CKR.CKR_USER_NOT_LOGGED_IN, lowLevel.C_Decrypt(sid, ciphertext, new byte[(int)(ulong)needed], lengthOnly: false, out _),
                 "C_Decrypt with no context login since the last decryption");
+
+            // A refused C_Decrypt ends the operation (§5.2); a module that keeps it finishes it here, so that the key
+            // can be destroyed.
+            if (refusalEndsTheOperation)
+            {
+                AssertRv(CKR.CKR_OK, Init(lowLevel.C_DecryptInit, sid, oaep, handle), "C_DecryptInit after the refusal");
+                ContextLogin(lowLevel, sid, pin.Span, "A new context login");
+            }
+            else
+            {
+                AssertRv(CKR.CKR_OPERATION_ACTIVE, Init(lowLevel.C_DecryptInit, sid, oaep, handle), "C_DecryptInit after the refusal");
+                ContextLogin(lowLevel, sid, pin.Span, "A context login into the operation still active");
+            }
+            AssertRv(CKR.CKR_OK, lowLevel.C_Decrypt(sid, ciphertext, new byte[(int)(ulong)needed], lengthOnly: false, out _),
+                "C_Decrypt after a new context login");
         }
         finally
         {

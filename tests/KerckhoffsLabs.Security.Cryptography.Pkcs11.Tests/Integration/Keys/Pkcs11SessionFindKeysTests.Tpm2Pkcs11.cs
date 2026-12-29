@@ -18,7 +18,7 @@ public sealed class Pkcs11SessionFindKeysTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixtu
         SessionKeyTestCases.Assert_OpenKey_NotFound_Throws(session);
     }
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SecretKeyGenerationAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-software/tpm2-pkcs11#564: C_GenerateKey is not implemented")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void OpenKey_AfterGenerate_FindsKey()
     {
         using var session = OpenSession();

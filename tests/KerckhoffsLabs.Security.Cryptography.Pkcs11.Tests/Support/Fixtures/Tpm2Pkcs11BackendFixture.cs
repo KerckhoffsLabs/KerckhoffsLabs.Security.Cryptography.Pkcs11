@@ -48,6 +48,10 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <summary>True when <paramref name="mechanism"/> appears in the token's mechanism list.</summary>
     public bool Supports(CKM mechanism) => SupportedMechanisms.Contains(mechanism);
 
+    /// <inheritdoc/>
+    // The four dual-function updates arrived with 2550920 (PKCS#11 v3.2 support).
+    public bool SupportsDualFunctionCrypto => true;
+
     /// <summary>
     /// Whether the TPM implements SHA-512, which a TPM needn't (the TCG reference implementation's default
     /// profile hasn't it): tpm2-pkcs11 lists <c>CKM_SHA512_HMAC</c> exactly when <c>TPM2_CAP_ALGS</c> has
@@ -84,6 +88,28 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// wolfTPM's fwTPM (v4.2.0 and master) answers TPM_RC_FAILURE.
     /// </summary>
     public static bool TpmSignsZeroEcdsaDigest => TpmKind is not (SoftwareTpmKind.Fwtpm);
+
+    /// <summary>
+    /// Whether the TPM has NIST P-224 (secp224r1): swtpm's minimal profile and wolfTPM's fwTPM haven't, and tpm2-pkcs11
+    /// then answers <c>CKR_CURVE_NOT_SUPPORTED</c>; on a TPM that has it, it answers <c>CKR_GENERAL_ERROR</c> (see
+    /// <see cref="Tpm2Pkcs11AnswersTheSpecifiedErrorCodes"/>).
+    /// </summary>
+    public static bool TpmHasP224 => TpmKind is not (SoftwareTpmKind.SwtpmMinimal or SoftwareTpmKind.Fwtpm);
+
+    /// <summary>
+    /// Whether the TPM signs a combined ECDSA hash longer than the curve: tpm2-pkcs11 hands the TPM the whole digest
+    /// (see <see cref="Tpm2Pkcs11TruncatesTheCombinedEcdsaHash"/>), which libtpms, the TCG reference TPM and IBM's
+    /// refuse, but wolfTPM's fwTPM truncates it to the curve's order itself.
+    /// </summary>
+    public static bool TpmSignsTheCombinedEcdsaHashLongerThanTheCurve =>
+        Tpm2Pkcs11TruncatesTheCombinedEcdsaHash || TpmKind == SoftwareTpmKind.Fwtpm;
+
+    /// <summary>
+    /// Whether tpm2-pkcs11 signs RSA-PSS with any salt length: it pads PSS on the host and has the TPM apply the key with
+    /// unpadded RSA, except on the TCG reference TPM and IBM's simulator, whose RSAPSS salts to the hash's length. There
+    /// it hands the TPM the PSS signature whole, and refuses any other salt with <c>CKR_MECHANISM_PARAM_INVALID</c>.
+    /// </summary>
+    public static bool TpmSignsPssWithAnySalt => TpmKind is not (SoftwareTpmKind.TcgReference or SoftwareTpmKind.Ibm);
 
     /// <summary>Skips a case that needs unpadded RSA on the TPM: see <see cref="TpmDoesUnpaddedRsa"/>.</summary>
     internal static void SkipUnlessTpmDoesUnpaddedRsa()
@@ -148,80 +174,20 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     private static bool Exists(string? path) => path is not null && File.Exists(path);
 
-    // What tpm2-pkcs11 at the vendored commit (master 0207c34, after 1.10.1) doesn't do, or does wrong, that
+    // What tpm2-pkcs11 at the vendored commit (master e9ba66a, after 1.10.1) doesn't do, or does wrong, that
     // the shared cases run into. Each flag is false while it stands, and its gate below skips the cases it
-    // breaks; set it to true once fixed upstream.
+    // breaks; set it to true once fixed upstream. e9ba66a retired eight: it accepts sign-only and derive-only
+    // key pairs, makes session key pairs, generates AES keys, uses the secret keys C_CreateObject makes, reports
+    // the RSA ciphertext length, ends a refused decryption, refuses C_Digest after C_DigestUpdate, and its FAPI
+    // store answers a wrong PIN with CKR_PIN_INCORRECT.
 
     /// <summary>
-    /// False while tpm2-pkcs11 maps a public key template's <c>CKA_VERIFY</c> onto the TPM key's decrypt
-    /// attribute (<c>tpm_handlers</c> in src/lib/tpm.c: "Verify is same as decrypt"). A sign-only key pair,
-    /// whose private template has <c>CKA_DECRYPT = false</c> as <see cref="Objects.PrivateKeyTemplateBuilder"/>
-    /// writes by default, gets a TPM key without decrypt, so the <c>CKA_VERIFY</c> tpm2-pkcs11 then derives
-    /// is false and contradicts the template: <c>C_GenerateKeyPair</c> answers <c>CKR_GENERAL_ERROR</c>
-    /// ("User specified and TPM specified attr mismatch"). Verifying is a public-key operation and needs no
-    /// TPM attribute. Fixed upstream in
-    /// <see href="https://github.com/tpm2-software/tpm2-pkcs11/pull/953">PR #953</see>, not yet released.
-    /// </summary>
-    public const bool Tpm2Pkcs11AcceptsSignOnlyKeyPairs = false;
-
-    /// <summary>
-    /// False while tpm2-pkcs11 doesn't map <c>CKA_DERIVE</c> onto the TPM key's decrypt attribute
-    /// (tpm2-software/tpm2-pkcs11#663, open): an ECDH key pair, whose private template asks for derive only,
-    /// gets a TPM key with neither sign nor decrypt, which the TPM refuses as inconsistent attributes.
-    /// </summary>
-    public const bool Tpm2Pkcs11AcceptsDeriveOnlyKeyPairs = false;
-
-    /// <summary>
-    /// False while tpm2-pkcs11's <c>C_GenerateKey</c> answers <c>CKR_FUNCTION_NOT_SUPPORTED</c> although
-    /// its mechanism list has <c>CKM_AES_KEY_GEN</c> with <c>CKF_GENERATE</c>
-    /// (tpm2-software/tpm2-pkcs11#564, open).
-    /// </summary>
-    public const bool Tpm2Pkcs11GeneratesSecretKeys = false;
-
-    /// <summary>
-    /// False while tpm2-pkcs11 makes token objects only: a key pair template with <c>CKA_TOKEN = false</c>
-    /// is refused with <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (tpm2-software/tpm2-pkcs11#921, open).
-    /// </summary>
-    public const bool Tpm2Pkcs11MakesSessionKeyPairs = false;
-
-    /// <summary>
-    /// False while a secret key created with <c>C_CreateObject</c> is accepted without the
-    /// <c>CKA_ALLOWED_MECHANISMS</c> tpm2-pkcs11 needs to use it: every later operation on it answers
-    /// <c>CKR_GENERAL_ERROR</c> ("Expected object to have: CKA_ALLOWED_MECHANISMS"), <c>C_DestroyObject</c>
-    /// on it can answer <c>CKR_FUNCTION_FAILED</c>, and a 16-byte AES key reports a <c>CKA_VALUE_LEN</c> of
-    /// 32. It also hides key-usage enforcement: a key with <c>CKA_ENCRYPT = false</c> is refused with that
-    /// <c>CKR_GENERAL_ERROR</c>, not <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. Reported as
-    /// tpm2-software/tpm2-pkcs11#956 (open); related: #182 and #688 (open).
-    /// </summary>
-    public const bool Tpm2Pkcs11UsesImportedSecretKeys = false;
-
-    /// <summary>
-    /// False while tpm2-pkcs11's <c>C_CreateObject</c> creates only RSA public keys and data objects
-    /// ("Can only create RSA Public key objects or data objects"), so a private or EC key can't be imported.
-    /// A documented limitation; key import goes through tpm2_ptool (tpm2-software/tpm2-pkcs11#861).
+    /// False while tpm2-pkcs11's <c>C_CreateObject</c> creates no private key and no EC public key ("Can only
+    /// create RSA Public key objects or data objects"; since 063b292 it also makes AES and HMAC keys), so an RSA
+    /// private key or any EC key can't be imported. A documented limitation; key import goes through tpm2_ptool
+    /// (tpm2-software/tpm2-pkcs11#861).
     /// </summary>
     public const bool Tpm2Pkcs11ImportsPrivateAndEcKeys = false;
-
-    /// <summary>
-    /// False while tpm2-pkcs11's software RSA <c>C_Encrypt</c> answers an output buffer too small for the
-    /// ciphertext with <c>CKR_GENERAL_ERROR</c> ("output buffer too small", src/lib/ssl_util.c) instead of
-    /// <c>CKR_BUFFER_TOO_SMALL</c> and the length it needs. The library starts with a buffer of the input's
-    /// length, so every RSA encryption fails. Not reported upstream.
-    /// </summary>
-    public const bool Tpm2Pkcs11ReportsEncryptLength = false;
-
-    /// <summary>
-    /// False while a <c>C_Decrypt</c> the TPM refuses (a ciphertext not below the modulus) leaves the
-    /// decryption active: the next <c>C_DecryptInit</c> answers <c>CKR_OPERATION_ACTIVE</c>, where PKCS#11
-    /// ends the operation on any result but <c>CKR_BUFFER_TOO_SMALL</c>. Not reported upstream.
-    /// </summary>
-    public const bool Tpm2Pkcs11EndsAFailedDecrypt = false;
-
-    /// <summary>
-    /// False while tpm2-pkcs11 accepts a single-part <c>C_Digest</c> after <c>C_DigestUpdate</c> and returns
-    /// <c>CKR_OK</c>, where every other backend refuses it. Not reported upstream.
-    /// </summary>
-    public const bool Tpm2Pkcs11RefusesSinglePartDigestAfterUpdate = false;
 
     /// <summary>
     /// False: a TPM decrypts RSA-OAEP only with a label that ends with a zero byte (TPM 2.0 Part 3,
@@ -233,16 +199,9 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False: tpm2-pkcs11 keeps an ECDH-derived secret as the <c>CKA_VALUE</c> of a <c>CKK_GENERIC_SECRET</c>,
     /// not as a TPM key, so it refuses a derived key of another type (an AES key) with
-    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>; and it has no AES-GCM to use one with.
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c> ("The derived key can only be a CKK_GENERIC_SECRET").
     /// </summary>
     public const bool Tpm2Pkcs11DerivesAesKeys = false;
-
-    /// <summary>
-    /// False: tpm2-pkcs11 has no key-wrapping mechanism (<c>C_WrapKey</c>/<c>C_UnwrapKey</c> answer
-    /// <c>CKR_FUNCTION_NOT_SUPPORTED</c>), so it refuses a key template with <c>CKA_WRAP</c> or
-    /// <c>CKA_UNWRAP</c> set, with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
-    /// </summary>
-    public const bool Tpm2Pkcs11WrapsKeys = false;
 
     /// <summary>
     /// False: a TPM holds at most 128 bytes of key (<c>MAX_SYM_DATA</c>, TPM 2.0 Part 2), so tpm2-pkcs11
@@ -251,56 +210,208 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool Tpm2HoldsKeysOver128Bytes = false;
 
-    /// <summary>Gate for cases that import an HMAC key over 128 bytes: see <see cref="Tpm2HoldsKeysOver128Bytes"/>.</summary>
-    public static bool LongHmacKeysAvailable => ImportedSecretKeysAvailable && Tpm2HoldsKeysOver128Bytes;
-
-    /// <summary>Gate for cases that generate a key-wrapping key: see <see cref="Tpm2Pkcs11WrapsKeys"/>.</summary>
-    public static bool KeyWrappingAvailable => SecretKeyGenerationAvailable && Tpm2Pkcs11WrapsKeys;
-
-    /// <summary>Gate for cases that decrypt RSA-OAEP with an arbitrary label: see <see cref="Tpm2DecryptsOaepWithAnyLabel"/>.</summary>
-    public static bool OaepAnyLabelAvailable => SessionKeyPairsAvailable && Tpm2DecryptsOaepWithAnyLabel;
-
-    /// <summary>Gate for cases that derive an AES key with ECDH: see <see cref="Tpm2Pkcs11DerivesAesKeys"/>.</summary>
-    public static bool DerivedAesKeysAvailable => SessionKeyPairsAvailable && Tpm2Pkcs11DerivesAesKeys;
-
-    /// <summary>Gate for cases that generate a sign-only key pair: see <see cref="Tpm2Pkcs11AcceptsSignOnlyKeyPairs"/>.</summary>
-    public static bool SignOnlyKeyPairsAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11AcceptsSignOnlyKeyPairs;
+    /// <summary>
+    /// False: tpm2-pkcs11 makes an AES key in the TPM, and its value never leaves it, so it refuses an AES key
+    /// template with <c>CKA_SENSITIVE = FALSE</c> or <c>CKA_EXTRACTABLE = TRUE</c> with
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c> ("the key never leaves the TPM", 063b292). A generic secret that must be
+    /// readable is kept as a plain object instead. By design.
+    /// </summary>
+    public const bool Tpm2Pkcs11MakesReadableAesKeys = false;
 
     /// <summary>
-    /// Whether a wrong user PIN is answered with a PIN refusal (<c>CKR_PIN_INCORRECT</c>): with the <c>esysdb</c> store
-    /// it is; with the <c>fapi</c> store, unsealing the token's wrapping key with the wrong PIN fails in
-    /// <c>Fapi_Unseal</c> (TPM2 auth failure) and tpm2-pkcs11 answers <c>CKR_GENERAL_ERROR</c>, which is no evidence
-    /// the PIN was wrong, so the library does not record it as refused. Observed in CI on every FAPI job.
+    /// False: tpm2-pkcs11's <c>C_UnwrapKey</c> (2550920) makes secret keys only, so an unwrap template for a private
+    /// key is refused with <c>CKR_TEMPLATE_INCONSISTENT</c> ("Only a secret key can be made this way"). By design:
+    /// a private key is imported into a TPM with tpm2_ptool.
     /// </summary>
-    public static bool Tpm2Pkcs11RefusesAWrongPinAsIncorrect =>
-        !Settings.Tpm2Pkcs11Backend.Equals("fapi", StringComparison.OrdinalIgnoreCase);
+    public const bool Tpm2Pkcs11UnwrapsPrivateKeys = false;
 
-    /// <summary>Gate for the wrong-PIN cases: see <see cref="Tpm2Pkcs11RefusesAWrongPinAsIncorrect"/>.</summary>
-    public static bool WrongPinRefusalAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11RefusesAWrongPinAsIncorrect;
+    /// <summary>
+    /// False: tpm2-pkcs11 makes, copies and changes objects only in a read/write session of the logged-in user
+    /// (<c>object_create</c>: "we only support RW user session state objects"), and digests only there too, since its
+    /// objects are wrapped under the user's key. A read-only session's session object is refused with
+    /// <c>CKR_SESSION_READ_ONLY</c>, and a public session's with <c>CKR_USER_NOT_LOGGED_IN</c>, as is
+    /// <c>C_DigestInit</c>. By design.
+    /// </summary>
+    public const bool Tpm2Pkcs11WorksOutsideARwUserSession = false;
 
-    /// <summary>Gate for cases that generate an ECDH key pair: see <see cref="Tpm2Pkcs11AcceptsDeriveOnlyKeyPairs"/>.</summary>
-    public static bool DeriveOnlyKeyPairsAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11AcceptsDeriveOnlyKeyPairs;
+    /// <summary>
+    /// False: a tpm2-pkcs11 data object is private, and its <c>CKA_VALUE</c> is wrapped under the user's key, so a
+    /// template with <c>CKA_PRIVATE = FALSE</c> is refused with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, an empty value
+    /// with the same, and a template without <c>CKA_VALUE</c> with <c>CKR_GENERAL_ERROR</c> ("Expected vendor
+    /// attribute CKA_VALUE"), where §4.5 gives it an empty default. By design, but for the error code.
+    /// </summary>
+    public const bool Tpm2Pkcs11MakesAnyDataObject = false;
 
-    /// <summary>Gate for cases that generate a secret key: see <see cref="Tpm2Pkcs11GeneratesSecretKeys"/>.</summary>
-    public static bool SecretKeyGenerationAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11GeneratesSecretKeys;
+    /// <summary>
+    /// False: tpm2-pkcs11 will not destroy a key an operation still holds: <c>C_DestroyObject</c> answers
+    /// <c>CKR_FUNCTION_FAILED</c> until the operation ends, where every other backend destroys it (the operation
+    /// then fails or finishes, §5.7.3 leaves which). A key a refused call left in an operation is caught the same
+    /// way.
+    /// </summary>
+    public const bool Tpm2Pkcs11DestroysAKeyAnOperationHolds = false;
 
-    /// <summary>Gate for cases that generate a session key pair: see <see cref="Tpm2Pkcs11MakesSessionKeyPairs"/>.</summary>
-    public static bool SessionKeyPairsAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11MakesSessionKeyPairs;
+    /// <summary>
+    /// False: tpm2-pkcs11 crashes (SIGSEGV) in <c>C_VerifyFinal</c> of a <c>CKM_SHA256_HMAC</c> verification with no
+    /// <c>C_VerifyUpdate</c>, the MAC of the empty message. The process dies, so there is no tripwire: the case is
+    /// gated off.
+    /// </summary>
+    public const bool Tpm2Pkcs11VerifiesTheHmacOfNothing = false;
 
-    /// <summary>Gate for cases that import a secret key: see <see cref="Tpm2Pkcs11UsesImportedSecretKeys"/>.</summary>
-    public static bool ImportedSecretKeysAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11UsesImportedSecretKeys;
+    /// <summary>
+    /// False: tpm2-pkcs11's <c>C_SetPIN</c> takes a new PIN longer than the <c>ulMaxPinLen</c> its token info
+    /// reports (128), where §5.6.5 has <c>CKR_PIN_LEN_RANGE</c>.
+    /// </summary>
+    public const bool Tpm2Pkcs11RefusesAPinOutsideItsRange = false;
+
+    /// <summary>
+    /// False: tpm2-pkcs11 lets <c>C_SetAttributeValue</c> change an object made with <c>CKA_MODIFIABLE = FALSE</c>,
+    /// where §4.4 and §5.7.6 have <c>CKR_ACTION_PROHIBITED</c>. Deliberate (object.c): tpm2_ptool makes every object
+    /// unmodifiable, and those have always been relabelled.
+    /// </summary>
+    public const bool Tpm2Pkcs11KeepsUnmodifiableObjects = false;
+
+    /// <summary>
+    /// False: tpm2-pkcs11 runs <c>CKM_AES_CTR</c> and <c>CKM_AES_CFB128</c> as block modes of the TPM's
+    /// <c>TPM2_EncryptDecrypt</c>: a message that is not a whole number of blocks is refused with
+    /// <c>CKR_DATA_LEN_RANGE</c>, where both are stream modes (§6.12, SP 800-38A); <c>CK_AES_CTR_PARAMS</c> is
+    /// refused with <c>CKR_MECHANISM_PARAM_INVALID</c> unless <c>ulCounterBits</c> is 128 (the log says "16": it
+    /// prints bytes); and the 128-bit counter wraps past its maximum, where §6.12.3 refuses the message that would
+    /// wrap it.
+    /// </summary>
+    public const bool Tpm2Pkcs11StreamsAesCtrAndCfb = false;
+
+    /// <summary>
+    /// False: tpm2-pkcs11 answers some refusals with another code than the one PKCS#11 names: a partial-block
+    /// AES-ECB/CBC ciphertext with <c>CKR_DATA_LEN_RANGE</c> (§5.10: <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c>); a digest
+    /// mechanism given to <c>C_SignInit</c> with <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c> (<c>CKR_MECHANISM_INVALID</c>);
+    /// AES-CBC with an EC key, ECDH with an AES key, and HMAC or ECDSA with an RSA key, with <c>CKR_MECHANISM_INVALID</c>
+    /// (<c>CKR_KEY_TYPE_INCONSISTENT</c>); <c>CKM_RSA_X_509</c> over more than the modulus with
+    /// <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c> (<c>CKR_DATA_LEN_RANGE</c>); <c>C_InitToken</c> with a session open with
+    /// <c>CKR_ARGUMENTS_BAD</c> (<c>CKR_SESSION_EXISTS</c>); the user's <c>C_Login</c> while the SO is logged in with
+    /// <c>CKR_USER_ALREADY_LOGGED_IN</c> (<c>CKR_USER_ANOTHER_ALREADY_LOGGED_IN</c>); and an RSA private key's
+    /// <c>CKA_PRIVATE_EXPONENT</c> with <c>CKR_ATTRIBUTE_TYPE_INVALID</c> (<c>CKR_ATTRIBUTE_SENSITIVE</c>); and a secp224r1
+    /// key pair, on a TPM that has the curve, with <c>CKR_GENERAL_ERROR</c> (<c>CKR_CURVE_NOT_SUPPORTED</c>, which it
+    /// answers on a TPM without it).
+    /// </summary>
+    public const bool Tpm2Pkcs11AnswersTheSpecifiedErrorCodes = false;
+
+    /// <summary>
+    /// False: tpm2-pkcs11 makes keys from templates §4 refuses: an RSA key pair without <c>CKA_MODULUS_BITS</c>, a
+    /// secret key without <c>CKA_KEY_TYPE</c> or with <c>CKK_EC</c>, and an EC key pair whose public template says
+    /// <c>CKO_PRIVATE_KEY</c> (all <c>CKR_TEMPLATE_INCOMPLETE</c> or <c>CKR_TEMPLATE_INCONSISTENT</c>); it answers an
+    /// EC key pair without <c>CKA_EC_PARAMS</c> with <c>CKR_GENERAL_ERROR</c>, and one with an RSA private template
+    /// with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// </summary>
+    public const bool Tpm2Pkcs11ChecksKeyTemplates = false;
+
+    /// <summary>
+    /// False while tpm2-pkcs11's <c>C_GenerateKey</c> takes a template attribute whose value is not the length of its type:
+    /// a 4-byte <c>CKA_TOKEN</c> makes an AES key, where §4.1.1 has <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. dd19943 checks
+    /// the length in <c>C_SetAttributeValue</c>, and <c>C_CreateObject</c> and <c>C_GenerateKeyPair</c> check it;
+    /// <c>C_GenerateKey</c> doesn't.
+    /// </summary>
+    public const bool Tpm2Pkcs11ChecksTheKeyGenValueWidth = false;
+
+    /// <summary>
+    /// False while tpm2-pkcs11 starts an operation whose mechanism needs a parameter it wasn't given: <c>C_EncryptInit</c>
+    /// with <c>CKM_AES_CBC</c> and no IV answers <c>CKR_OK</c> (<c>aes_common_opdata</c> in src/lib/tpm.c takes an empty
+    /// IV, as ECB needs), where §6.13 and §5.1.6 have <c>CKR_MECHANISM_PARAM_INVALID</c>; and, on a TPM it hands PSS to
+    /// whole (see <see cref="TpmSignsPssWithAnySalt"/>), <c>C_SignInit</c> with <c>CKM_SHA256_RSA_PKCS_PSS</c> and no
+    /// <c>CK_RSA_PKCS_PSS_PARAMS</c> does too.
+    /// </summary>
+    public const bool Tpm2Pkcs11RequiresTheMechanismParameter = false;
+
+    /// <summary>
+    /// False while a <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> or <c>CKA_DERIVE_TEMPLATE</c> set in
+    /// <c>C_GenerateKey</c> reads back from <c>C_GetAttributeValue</c> with the members it was given, but every CK_BBOOL member
+    /// FALSE: <c>CKA_SENSITIVE = TRUE</c> reads back as <c>FALSE</c>. §4.1.3 has the array read back as set.
+    /// </summary>
+    public const bool Tpm2Pkcs11ReadsANestedTemplateBack = false;
+
+    /// <summary>
+    /// False: tpm2-pkcs11's combined <c>CKM_ECDSA_SHA384</c> and <c>CKM_ECDSA_SHA512</c> fail on a P-256 key with
+    /// <c>CKR_GENERAL_ERROR</c> (<c>Esys_Sign</c>: "structure is the wrong size"): the digest goes to the TPM whole,
+    /// where FIPS 186-5 §6.4.1 takes its leftmost 256 bits, as raw <c>CKM_ECDSA</c> does since 3980772. The mechanisms
+    /// are advertised, so the token offers a signature it cannot make.
+    /// </summary>
+    public const bool Tpm2Pkcs11TruncatesTheCombinedEcdsaHash = false;
+
+    /// <summary>
+    /// False: a generic secret tpm2-pkcs11's <c>C_DeriveKey</c> makes (ECDH, with or without a KDF) has no
+    /// <c>CKA_ALLOWED_MECHANISMS</c>, so <c>C_SignInit</c> with it answers <c>CKR_GENERAL_ERROR</c> ("Expected object
+    /// to have: CKA_ALLOWED_MECHANISMS") where §4.9 makes the attribute optional: the derived key can be read, when it
+    /// is made readable, but not used.
+    /// </summary>
+    public const bool Tpm2Pkcs11SignsWithADerivedKey = false;
+
+    /// <summary>
+    /// False while tpm2-pkcs11 keeps an operation active after <c>C_Sign</c> or <c>C_Decrypt</c> refuses it with
+    /// <c>CKR_USER_NOT_LOGGED_IN</c> for want of a <c>CKU_CONTEXT_SPECIFIC</c> login on a
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c> key (deliberate since 063b292, "stays active"): the next <c>C_SignInit</c> is
+    /// <c>CKR_OPERATION_ACTIVE</c>, and while the operation is active <c>C_DestroyObject</c> of its key answers
+    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.2 ends the operation on any error but
+    /// <c>CKR_BUFFER_TOO_SMALL</c>, as BouncyHsm's BL-210 records. The library cancels an operation that fails, so its
+    /// callers do not see it.
+    /// </summary>
+    public const bool Tpm2Pkcs11EndsAnOperationRefusedForWantOfAContextLogin = false;
+
+    /// <summary>
+    /// False while tpm2-pkcs11 keeps a <c>CKU_CONTEXT_SPECIFIC</c> login to the <c>CKA_ALWAYS_AUTHENTICATE</c> key rather
+    /// than to the session that sent it ("a context-specific login authenticates one key at a time", 2550920): while one
+    /// session holds a context login for a key, another session of the same application signs with that key with no
+    /// context login of its own, and uses the first session's login up. PKCS#11 v3.2 §5.6.4 has the context login
+    /// authorize the operation of the session it is sent in; a key that asks for the PIN on every use is used once per
+    /// PIN entry either way, but not necessarily by the operation the PIN was entered for.
+    /// </summary>
+    public const bool Tpm2Pkcs11KeepsAContextLoginToItsSession = false;
+
+
+    /// <summary>Gate for cases that import an HMAC key over 128 bytes: see <see cref="Tpm2HoldsKeysOver128Bytes"/>.</summary>
+    public static bool LongHmacKeysAvailable => Tpm2Pkcs11Available && Tpm2HoldsKeysOver128Bytes;
+
+    /// <summary>Gate for cases that decrypt RSA-OAEP with an arbitrary label: see <see cref="Tpm2DecryptsOaepWithAnyLabel"/>.</summary>
+    public static bool OaepAnyLabelAvailable => Tpm2Pkcs11Available && Tpm2DecryptsOaepWithAnyLabel;
+
+    /// <summary>Gate for cases that derive an AES key with ECDH: see <see cref="Tpm2Pkcs11DerivesAesKeys"/>.</summary>
+    public static bool DerivedAesKeysAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11DerivesAesKeys;
 
     /// <summary>Gate for cases that import a private or EC key: see <see cref="Tpm2Pkcs11ImportsPrivateAndEcKeys"/>.</summary>
     public static bool PrivateAndEcKeyImportAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11ImportsPrivateAndEcKeys;
 
-    /// <summary>Gate for cases that encrypt with RSA: see <see cref="Tpm2Pkcs11ReportsEncryptLength"/>.</summary>
-    public static bool RsaEncryptionAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11ReportsEncryptLength;
+    /// <summary>Gate for cases that make a readable or extractable AES key: see <see cref="Tpm2Pkcs11MakesReadableAesKeys"/>.</summary>
+    public static bool ReadableAesKeysAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11MakesReadableAesKeys;
 
-    /// <summary>Gate for cases that decrypt again after a refused decryption: see <see cref="Tpm2Pkcs11EndsAFailedDecrypt"/>.</summary>
-    public static bool FailedDecryptEndsAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11EndsAFailedDecrypt;
+    /// <summary>Gate for cases that unwrap a private key: see <see cref="Tpm2Pkcs11UnwrapsPrivateKeys"/>.</summary>
+    public static bool PrivateKeyUnwrapAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11UnwrapsPrivateKeys;
 
-    /// <summary>Gate for the single-part-after-update digest case: see <see cref="Tpm2Pkcs11RefusesSinglePartDigestAfterUpdate"/>.</summary>
-    public static bool DigestMixingRefusalAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11RefusesSinglePartDigestAfterUpdate;
+    /// <summary>Gate for cases that work without a login or in a read-only session: see <see cref="Tpm2Pkcs11WorksOutsideARwUserSession"/>.</summary>
+    public static bool OutsideARwUserSessionAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11WorksOutsideARwUserSession;
+
+    /// <summary>Gate for cases that make a public, empty or valueless data object: see <see cref="Tpm2Pkcs11MakesAnyDataObject"/>.</summary>
+    public static bool AnyDataObjectAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11MakesAnyDataObject;
+
+    /// <summary>Gate for cases that destroy a key an operation holds: see <see cref="Tpm2Pkcs11DestroysAKeyAnOperationHolds"/>.</summary>
+    public static bool DestroyingAHeldKeyAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11DestroysAKeyAnOperationHolds;
+
+    /// <summary>Gate for the HMAC of the empty message: see <see cref="Tpm2Pkcs11VerifiesTheHmacOfNothing"/>.</summary>
+    public static bool HmacOfNothingAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11VerifiesTheHmacOfNothing;
+
+    /// <summary>Gate for the PIN length range: see <see cref="Tpm2Pkcs11RefusesAPinOutsideItsRange"/>.</summary>
+    public static bool PinRangeAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11RefusesAPinOutsideItsRange;
+
+    /// <summary>Gate for <c>CKA_MODIFIABLE = FALSE</c>: see <see cref="Tpm2Pkcs11KeepsUnmodifiableObjects"/>.</summary>
+    public static bool UnmodifiableObjectsAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11KeepsUnmodifiableObjects;
+
+    /// <summary>Gate for AES-CTR and AES-CFB128 as stream modes: see <see cref="Tpm2Pkcs11StreamsAesCtrAndCfb"/>.</summary>
+    public static bool AesStreamModesAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11StreamsAesCtrAndCfb;
+
+    /// <summary>Gate for cases that check one of the error codes <see cref="Tpm2Pkcs11AnswersTheSpecifiedErrorCodes"/> lists.</summary>
+    public static bool SpecifiedErrorCodesAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11AnswersTheSpecifiedErrorCodes;
+
+    /// <summary>Gate for cases that check a key template's refusal: see <see cref="Tpm2Pkcs11ChecksKeyTemplates"/>.</summary>
+    public static bool KeyTemplateChecksAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11ChecksKeyTemplates;
+    /// <summary>Gate for cases that read a nested template back: see <see cref="Tpm2Pkcs11ReadsANestedTemplateBack"/>.</summary>
+    public static bool NestedTemplateReadBackAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11ReadsANestedTemplateBack;
 
     public Tpm2Pkcs11BackendFixture()
     {
@@ -326,6 +437,8 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
             SetEnv("TPM2_PKCS11_LOG_LEVEL", Environment.GetEnvironmentVariable("TPM2_PKCS11_LOG_LEVEL") ?? "0");
             if (Settings.Tpm2Pkcs11Backend.Equals("fapi", StringComparison.OrdinalIgnoreCase))
                 UseFapi(_storeDirectory, _tpm.Tcti);
+            // After Fapi_Provision, which sets the profile's dictionary-attack parameters.
+            DisableDictionaryAttackLockout(_tpm.Tcti);
 
             Library = Pkcs11Library.Load(LibraryPath);
             try
@@ -409,6 +522,56 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
         SetEnv("TPM2_PKCS11_BACKEND", "fapi");
     }
 
+    /// <summary>
+    /// Turns the TPM's dictionary-attack protection off: <c>TPM2_DictionaryAttackParameters</c> with a recovery time of 0
+    /// (TPM 2.0 Part 3 §25.3), authorized by the factory TPM's empty lockout auth. Every tpm2-pkcs11 object is subject
+    /// to it, so the few wrong PINs the shared cases send over a run would otherwise put the TPM in lockout, and every
+    /// later C_Login, the right PIN's too, would answer <c>CKR_PIN_LOCKED</c>. The cases then see tpm2-pkcs11's answer
+    /// to each PIN, as on any token.
+    /// </summary>
+    private static unsafe void DisableDictionaryAttackLockout(string tcti)
+    {
+        const uint EsysTrNone = 0xfff, EsysTrPassword = 0x0ff, EsysTrRhLockout = 0x10a;
+        IntPtr tctiLoader = NativeLibrary.Load("libtss2-tctildr.so.0");
+        IntPtr esys = NativeLibrary.Load("libtss2-esys.so.0");
+        try
+        {
+            var tctiInitialize = (delegate* unmanaged<byte*, IntPtr*, uint>)NativeLibrary.GetExport(tctiLoader, "Tss2_TctiLdr_Initialize");
+            var tctiFinalize = (delegate* unmanaged<IntPtr*, void>)NativeLibrary.GetExport(tctiLoader, "Tss2_TctiLdr_Finalize");
+            var initialize = (delegate* unmanaged<IntPtr*, IntPtr, IntPtr, uint>)NativeLibrary.GetExport(esys, "Esys_Initialize");
+            var parameters = (delegate* unmanaged<IntPtr, uint, uint, uint, uint, uint, uint, uint, uint>)NativeLibrary.GetExport(esys, "Esys_DictionaryAttackParameters");
+            var finalize = (delegate* unmanaged<IntPtr*, void>)NativeLibrary.GetExport(esys, "Esys_Finalize");
+
+            IntPtr tctiContext = IntPtr.Zero;
+            byte[] conf = System.Text.Encoding.UTF8.GetBytes(tcti + "\0");
+            uint rc;
+            fixed (byte* name = conf)
+                rc = tctiInitialize(name, &tctiContext);
+            if (rc != 0)
+                throw new InvalidOperationException($"Tss2_TctiLdr_Initialize failed: TSS2_RC 0x{rc:X}.");
+            try
+            {
+                IntPtr context = IntPtr.Zero;
+                rc = initialize(&context, tctiContext, IntPtr.Zero);
+                if (rc != 0)
+                    throw new InvalidOperationException($"Esys_Initialize failed: TSS2_RC 0x{rc:X}.");
+                rc = parameters(context, EsysTrRhLockout, EsysTrPassword, EsysTrNone, EsysTrNone, 32, 0, 0);
+                finalize(&context);
+                if (rc != 0)
+                    throw new InvalidOperationException($"Esys_DictionaryAttackParameters failed: TSS2_RC 0x{rc:X}.");
+            }
+            finally
+            {
+                tctiFinalize(&tctiContext);
+            }
+        }
+        finally
+        {
+            NativeLibrary.Free(esys);
+            NativeLibrary.Free(tctiLoader);
+        }
+    }
+
     private static void SetEnv(string name, string value)
     {
         Environment.SetEnvironmentVariable(name, value);
@@ -439,10 +602,13 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while tpm2-pkcs11 answers <c>C_GetAttributeValue</c>, <c>C_SetAttributeValue</c> and
-    /// <c>C_DestroyObject</c> of a handle that names no object (CK_INVALID_HANDLE, 0xFFFFFFFF, the largest CK_ULONG)
+    /// <c>C_DestroyObject</c> (not <c>C_GetObjectSize</c> or <c>C_CopyObject</c>, which e9ba66a added) of a handle that names no object (CK_INVALID_HANDLE, 0xFFFFFFFF, the largest CK_ULONG)
     /// with <c>CKR_KEY_HANDLE_INVALID</c>, where PKCS#11 v3.2 §5.1.6 has <c>CKR_OBJECT_HANDLE_INVALID</c>. Pinned by
     /// the recorded answer in <c>OperationContractTests_Tpm2Pkcs11.HandleThatNamesNothing_IsObjectHandleInvalid</c>,
-    /// which fails once the module answers the spec's code.
+    /// which fails once the module answers the spec's code, and by
+    /// <c>Tpm2Pkcs11QuirkTests.UnknownObjectHandle_QuirkStillPresent</c>. The same code answers a destroyed object's
+    /// handle (<c>token_find_tobject</c> in src/lib/token.c), and a session object read by another session just as its
+    /// own session closes. The library raises <see cref="Exceptions.Pkcs11ObjectException"/> for both codes.
     /// </summary>
     public const bool Tpm2Pkcs11NamesAnObjectHandleInvalid = false;
 }

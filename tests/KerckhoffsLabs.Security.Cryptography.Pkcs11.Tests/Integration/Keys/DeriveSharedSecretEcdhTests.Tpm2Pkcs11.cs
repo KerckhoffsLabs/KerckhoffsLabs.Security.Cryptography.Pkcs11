@@ -50,7 +50,7 @@ public sealed class DeriveSharedSecretEcdhTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixt
         Assert.Equal(plaintext, recovered);
     }
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SessionKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-software/tpm2-pkcs11#921: key pairs can only be token objects")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void RejectsWrongAesBitLength()
     {
         using var session = OpenSession();
@@ -94,7 +94,7 @@ public sealed class DeriveSharedSecretEcdhTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixt
         Assert.Equal(plaintext, recovered);
     }
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SessionKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-software/tpm2-pkcs11#921: key pairs can only be token objects")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void ECParametersOverload_RejectsPeerOnDifferentCurve()
     {
         using var session = OpenSession();

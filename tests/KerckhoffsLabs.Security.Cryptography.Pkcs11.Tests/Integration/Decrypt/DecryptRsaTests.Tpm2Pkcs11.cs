@@ -9,7 +9,7 @@ public sealed class DecryptRsaTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
     private readonly Tpm2Pkcs11BackendFixture _backend = f;
 
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.SessionKeyPairsAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-software/tpm2-pkcs11#921: key pairs can only be token objects")]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void RsaPkcs1V15_ThrowsCryptoPolicyViolationException_ByDefault()
         => DecryptRsaTestCases.Assert_RsaPkcs1V15_GatedByDefault(_backend);
 }

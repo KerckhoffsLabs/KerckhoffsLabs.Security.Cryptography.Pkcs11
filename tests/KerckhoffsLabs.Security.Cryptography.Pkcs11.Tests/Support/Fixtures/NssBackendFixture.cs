@@ -476,7 +476,8 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>False while malformed attribute values are taken: <c>C_CreateObject</c> of a data object with a 4-byte
     /// <c>CKA_TOKEN</c>, a <c>{NULL, 1}</c> <c>CKA_TOKEN</c> or a <c>{NULL, 16}</c> <c>CKA_VALUE</c> answers <c>CKR_OK</c>.
     /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (or <c>CKR_ARGUMENTS_BAD</c>). The searches with
-    /// such values are handled as they should be.</summary>
+    /// such values are handled as they should be. <c>C_SetAttributeValue</c> of a generic secret's <c>CKA_SIGN</c> as 4
+    /// bytes answers <c>CKR_OK</c> too (its <c>CKA_TOKEN</c> and <c>CKA_CLASS</c> are refused as read-only).</summary>
     public const bool NssRefusesMalformedAttributeValues = false;
 
     /// <summary>False while a template's <c>CKA_CLASS</c> and <c>CKA_KEY_TYPE</c> are not checked against the mechanism

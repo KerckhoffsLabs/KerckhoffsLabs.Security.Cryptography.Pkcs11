@@ -5,7 +5,7 @@
 # named build context (--build-context json-glib=vendor/json-glib, ...), so the image is built from
 # the submodule commits and the build context stays small.
 #
-# Wolfi packages tpm2-tss and .NET, but not swtpm, its libtpms and json-glib dependencies,
+# Wolfi packages tpm2-tss and .NET (tpm2-tss's two socket TCTIs are rebuilt, below), but not swtpm, its libtpms and json-glib dependencies,
 # tpm2-abrmd, tpm2-pkcs11, wolfTPM (with its wolfSSL), the TCG reference TPM or IBM's simulator, so those are built in
 # the first stage and installed under /opt/tpm2.
 # The second stage takes their libraries and the programs the fixture runs only. wolfi-base:latest is both stages' base: it has apk
@@ -156,8 +156,17 @@ RUN cd tcg-tpm \
 # fixture can run: separately maintained from the TCG code, and the one tpm2-tss's own CI uses. Built
 # with its makefile, optimised (it builds with -O0 for debugging, which more than doubles the suite's
 # run); the submodule is past its last tag (2022) for the OpenSSL 4 support.
+#
+# ibmswtpm2-tcp-nodelay.patch: tpm_server set no TCP_NODELAY on the sockets it accepts, so each response's
+# small writes waited on the client's delayed ACK (Nagle), about 40 ms a command. The TCG reference sets it
+# on its own; the patch does the same here, and quotes its comment. Reported upstream as
+# https://github.com/kgoldman/ibmswtpm2/issues/26, fixed by https://github.com/kgoldman/ibmswtpm2/pull/27 (on the
+# listen sockets, which the accepted ones inherit); the patch goes once the submodule includes that fix.
 COPY --from=ibmswtpm2 . ibmswtpm2
-RUN cd ibmswtpm2/src \
+COPY ibmswtpm2-tcp-nodelay.patch /src/
+RUN cd ibmswtpm2 \
+    && patch -p1 < /src/ibmswtpm2-tcp-nodelay.patch \
+    && cd src \
     && sed -i 's/-O0/-O2/' makefile \
     && make -j"$(nproc)" \
     && install -D -m 0755 tpm_server /opt/tpm2/bin/tpm_server
@@ -175,6 +184,27 @@ RUN cd tpm2-pkcs11 \
     && ./configure --prefix=/opt/tpm2 --with-fapi=yes --disable-ptool-checks --disable-static \
     && make -j"$(nproc)" \
     && make install
+
+# tpm2-tss's swtpm and mssim TCTIs, rebuilt from the 4.2.3 that Wolfi packages with upstream's
+# 338f5ae81a8504d9409080c81d7fb54822bd1259 ("Enable TCP_NODELAY flag ... in the 'swtpm' and 'mssim' TCTI
+# modules") applied as tpm2-tss-tcp-nodelay.patch. Without it the client side of every TPM connection waits
+# on Nagle and the TPM's delayed ACK: about 40 ms a command on the TCG reference TPM and IBM's simulator,
+# which made those two legs run for an hour. Only the two TCTI libraries are built, and installed under
+# /opt/tpm2/lib, ahead of Wolfi's on LD_LIBRARY_PATH; same version, so same ABI, and they link Wolfi's
+# libtss2-mu. Drop this, and the submodule, once Wolfi packages a tpm2-tss release with 338f5ae.
+ARG TPM2_TSS_VERSION=unknown
+COPY --from=tpm2-tss . tpm2-tss
+COPY tpm2-tss-tcp-nodelay.patch /src/
+RUN cd tpm2-tss \
+    && patch -p1 < /src/tpm2-tss-tcp-nodelay.patch \
+    && printf '%s\n' "${TPM2_TSS_VERSION}" > VERSION \
+    && sed -i '/git describe/d' bootstrap \
+    && ./bootstrap \
+    && ./configure --prefix=/opt/tpm2 --disable-esys --disable-fapi --disable-policy --disable-doxygen-doc \
+        --disable-static --disable-tcti-device --disable-tcti-pcap --disable-tcti-null --disable-tcti-libtpms \
+        --disable-tcti-cmd --disable-tcti-spi-helper --disable-tcti-i2c-helper \
+    && make -j"$(nproc)" src/tss2-tcti/libtss2-tcti-mssim.la src/tss2-tcti/libtss2-tcti-swtpm.la \
+    && cp -P src/tss2-tcti/.libs/libtss2-tcti-mssim.so.0* src/tss2-tcti/.libs/libtss2-tcti-swtpm.so.0* /opt/tpm2/lib/
 
 FROM ${WOLFI}
 

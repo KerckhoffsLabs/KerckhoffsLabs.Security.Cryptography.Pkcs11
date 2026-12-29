@@ -1,0 +1,57 @@
+From 338f5ae81a8504d9409080c81d7fb54822bd1259 Mon Sep 17 00:00:00 2001
+From: Daniel Trick <daniel.trick@sit.fraunhofer.de>
+Date: Tue, 15 Sep 2026 14:31:57 +0200
+Subject: [PATCH] Enable TCP_NODELAY flag (turns off Nagle's algorithm) for TCP
+ connections in the 'swtpm' and 'mssim' TCTI modules for improved latency.
+
+Signed-off-by: Daniel Trick <daniel.trick@sit.fraunhofer.de>
+---
+ src/util-io/io.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/src/util-io/io.c b/src/util-io/io.c
+index b1f11556..88380f03 100644
+--- a/src/util-io/io.c
++++ b/src/util-io/io.c
+@@ -20,8 +20,9 @@
+ #else
+ #include <netdb.h> // for addrinfo, freeaddrinfo, gai_strerror, getadd...
+ #endif
+-#include <netinet/in.h> // for IPPROTO_TCP, sockaddr_in, sockaddr_in6
+-#include <poll.h>       // for pollfd, poll, POLLIN
++#include <netinet/in.h>  // for IPPROTO_TCP, sockaddr_in, sockaddr_in6
++#include <netinet/tcp.h> // for TCP_NODELAY
++#include <poll.h>        // for pollfd, poll, POLLIN
+ #ifndef __ZEPHYR__
+ #include <sys/un.h> // for sockaddr_un
+ #endif
+@@ -182,6 +183,15 @@ socket_close(SOCKET *socket) {
+     return TSS2_RC_SUCCESS;
+ }
+ 
++static TSS2_RC
++socket_set_nodelay(SOCKET sock) {
++    int flag = 1;
++    if (setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag)) < 0) {
++        return TSS2_TCTI_RC_IO_ERROR;
++    }
++    return TSS2_RC_SUCCESS;
++}
++
+ TSS2_RC
+ socket_connect(const char *hostname, uint16_t port, int control, SOCKET *sock) {
+     static const struct addrinfo hints
+@@ -259,6 +269,10 @@ socket_connect(const char *hostname, uint16_t port, int control, SOCKET *sock) {
+         return TSS2_TCTI_RC_IO_ERROR;
+     }
+ 
++    if (socket_set_nodelay(*sock) != TSS2_RC_SUCCESS) {
++        LOG_WARNING("Failed to set the TCP_NODELAY option for socket.");
++    }
++
+     return TSS2_RC_SUCCESS;
+ }
+ 
+-- 
+2.53.0
+

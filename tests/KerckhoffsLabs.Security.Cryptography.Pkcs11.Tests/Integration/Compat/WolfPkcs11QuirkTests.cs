@@ -638,4 +638,14 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"A 16-byte AES key no longer unwraps for a CKA_VALUE_LEN of 32 ({row}: {failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11ChecksAnUnwrappedKeysLength to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void WrongWidthValue_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() =>
+            ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, "C_SetAttributeValue with a 4-byte CKA_SIGN"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("returned CKR_BUFFER_TOO_SMALL", StringComparison.Ordinal),
+            $"C_SetAttributeValue of a 4-byte CKA_SIGN no longer answers CKR_BUFFER_TOO_SMALL ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesAWrongWidthValueAsInvalid to true and delete this test.");
+    }
 }

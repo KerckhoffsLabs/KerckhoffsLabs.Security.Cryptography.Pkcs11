@@ -699,6 +699,82 @@ internal static class ECDsaPkcs11TestCases
         });
     }
 
+    public static TheoryData<string, int> DigestLengthsByCurve => new()
+    {
+        { "P-256", 20 }, { "P-256", 48 }, { "P-256", 64 },
+        { "P-384", 32 }, { "P-384", 64 },
+        { "P-521", 48 }, { "P-521", 64 },
+    };
+
+    // Raw CKM_ECDSA with a digest of another length than the curve's order: FIPS 186-5 §6.4.1 takes the leftmost
+    // bits of a longer digest, as many as the order has, and a shorter one whole, so SHA-512's 64 bytes sign on P-256
+    // as their first 32. The BCL does the same, so it verifies the token's signature of each, and the token verifies
+    // its own. A module that hands the TPM, or its own code, the digest as it is, refuses or signs another number
+    // (tpm2-pkcs11 before 3980772 picked the TPM's hash by the curve and refused the rest).
+    internal static void Assert_SignHash_DigestOfAnyLength_VerifiesUnderBcl(IPkcs11Backend backend, string curve, int digestLength)
+    {
+        PropertyTestSupport.RequireBclCurve(curve);
+        byte[] digest = RandomNumberGenerator.GetBytes(digestLength);
+        byte[] changed = [.. digest];
+        changed[^1] ^= 0x01;
+        WithEcDsa(backend, curve, ec =>
+        {
+            byte[] signature = ec.SignHash(digest);
+            using var bcl = ECDsa.Create(ec.ExportParameters(includePrivateParameters: false));
+            Assert.True(bcl.VerifyHash(digest, signature), $"The BCL refuses the token's {curve} signature of a {digestLength}-byte digest.");
+            Assert.True(ec.VerifyHash(digest, signature), $"The token refuses its own {curve} signature of a {digestLength}-byte digest.");
+            // A change in the digest's last byte is cut off past the order's length on P-256 and P-384, so only the
+            // digests the order covers whole are checked with it.
+            if (digestLength * 8 <= ec.KeySize)
+                Assert.False(bcl.VerifyHash(changed, signature), "The token's signature verified for a changed digest.");
+        });
+    }
+
+    public static TheoryData<CKM> EcdsaHashMechanisms =>
+    [
+        CKM.CKM_ECDSA_SHA1, CKM.CKM_ECDSA_SHA256, CKM.CKM_ECDSA_SHA384, CKM.CKM_ECDSA_SHA512,
+        CKM.CKM_ECDSA_SHA3_256, CKM.CKM_ECDSA_SHA3_384, CKM.CKM_ECDSA_SHA3_512,
+    ];
+
+    // A combined ECDSA mechanism the token advertises for signing hashes the data and signs the hash (§6.3.13): its
+    // P-256 signature, an r ‖ s of 64 bytes, verifies under the BCL over the data with that hash. A token that
+    // advertises one whose hash it lacks fails here (tpm2-pkcs11 before 02ba5f7 listed CKM_ECDSA_SHA* whatever the
+    // TPM's hashes). SHA-1 signs under an AllowInsecure lease. CKM_ECDSA_SHA224 is left out: .NET has no SHA-224 to
+    // check it with. A mechanism not advertised with CKF_SIGN skips, as does a SHA-3 hash this platform's .NET lacks.
+    internal static void Assert_AdvertisedEcdsaHashMechanism_VerifiesUnderBcl(IPkcs11Backend backend, CKM mechanism)
+    {
+        backend.RequireMechanism(CKM.CKM_EC_KEY_PAIR_GEN);
+        backend.RequireMechanismFlags(mechanism, f => f.Sign, "CKF_SIGN");
+        (HashAlgorithmName hash, bool available) = mechanism switch
+        {
+            CKM.CKM_ECDSA_SHA1 => (HashAlgorithmName.SHA1, true),
+            CKM.CKM_ECDSA_SHA256 => (HashAlgorithmName.SHA256, true),
+            CKM.CKM_ECDSA_SHA384 => (HashAlgorithmName.SHA384, true),
+            CKM.CKM_ECDSA_SHA512 => (HashAlgorithmName.SHA512, true),
+            CKM.CKM_ECDSA_SHA3_256 => (HashAlgorithmName.SHA3_256, SHA3_256.IsSupported),
+            CKM.CKM_ECDSA_SHA3_384 => (HashAlgorithmName.SHA3_384, SHA3_384.IsSupported),
+            _ => (HashAlgorithmName.SHA3_512, SHA3_512.IsSupported),
+        };
+        byte[] data = Encoding.UTF8.GetBytes($"signed with {mechanism}");
+        if (!available)
+            Assert.Skip($"This platform's .NET has no {hash.Name} to check {mechanism} against.");
+        using var session = OpenSession(backend);
+        using IDisposable? insecure = mechanism == CKM.CKM_ECDSA_SHA1 ? session.UsePolicy(CryptoPolicy.AllowInsecure) : null;
+        using var key = GenerateEcKey(session, Spec("P-256").oid);
+        try
+        {
+            byte[] signature = session.Core.Sign(new Mechanism(mechanism), key.PrivateHandle, data);
+            Assert.Equal(64, signature.Length);
+            using var ec = new ECDsaPkcs11(key);
+            using var bcl = ECDsa.Create(ec.ExportParameters(includePrivateParameters: false));
+            Assert.True(bcl.VerifyData(data, signature, hash), $"The BCL refuses the token's {mechanism} signature.");
+        }
+        finally
+        {
+            try { key.Destroy(); } catch (Pkcs11Exception) { /* best-effort cleanup */ }
+        }
+    }
+
     // Raw CKM_ECDSA on P-521 with a digest shorter than the 66-byte field: SHA-1's 20 bytes, SHA-224's 28 and
     // SHA-256's 32. FIPS 186-5 §6.4.1 takes such a digest whole as the integer e (only a digest longer than the
     // order is truncated), so the token's signature verifies under the BCL, a BCL signature verifies on the token,

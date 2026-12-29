@@ -67,9 +67,11 @@ internal static class SessionParallelTestCases
     /// those same keys. Closing a session frees its objects (PKCS#11 v3.2 §5.6, <c>C_CloseSession</c>),
     /// so the searchers race object removal by design: a key that vanishes between find and read may
     /// fail with <see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/>, and nothing else is acceptable. Once all
-    /// threads are done, no key created by a closer may still be visible.
+    /// threads are done, no key created by a closer may still be visible. <paramref name="vanishedObjectCode"/> records a
+    /// module that reports the vanished key with another code (tpm2-pkcs11's <see cref="CKR.CKR_KEY_HANDLE_INVALID"/>).
     /// </summary>
-    internal static void Assert_ClosingSessionsWithLiveObjects_WhileOtherSessionsSearch_LeavesNoObjectsBehind(IPkcs11Backend backend)
+    internal static void Assert_ClosingSessionsWithLiveObjects_WhileOtherSessionsSearch_LeavesNoObjectsBehind(IPkcs11Backend backend,
+        CKR vanishedObjectCode = CKR.CKR_OBJECT_HANDLE_INVALID)
     {
         backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
         const int rounds = 20;
@@ -116,7 +118,7 @@ internal static class SessionParallelTestCases
                     foreach (var attrs in found.Select(key => key.GetAttributeValue(CKA.CKA_VALUE_LEN)))
                         attrs.Dispose();
                 }
-                catch (Pkcs11Exception ex) when (ex.ReturnValue == CKR.CKR_OBJECT_HANDLE_INVALID)
+                catch (Pkcs11Exception ex) when (ex.ReturnValue == vanishedObjectCode)
                 {
                     // The owning session closed between the find and the read — the race under test.
                 }
