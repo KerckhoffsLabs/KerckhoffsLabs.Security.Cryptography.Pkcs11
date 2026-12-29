@@ -65,4 +65,7 @@ public sealed class DSAPkcs11Tests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void CreateSignature_NeverRepeatsItsNonce() => DSAPkcs11TestCases.Assert_CreateSignature_NeverRepeatsItsNonce(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl() => DSAPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
 }

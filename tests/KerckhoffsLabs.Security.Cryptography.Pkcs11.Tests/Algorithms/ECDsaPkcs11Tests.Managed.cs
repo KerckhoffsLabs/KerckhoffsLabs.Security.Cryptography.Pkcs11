@@ -697,4 +697,44 @@ public sealed class ECDsaPkcs11Tests_Managed
         Assert.False(ec.VerifyHash(new byte[32], new byte[wrongLength]));
         Assert.False(ec.VerifyData(new byte[3].AsSpan(), new byte[wrongLength], HashAlgorithmName.SHA256));
     }
+
+    // === Every data overload goes through one on-token path ===============
+
+    [Fact]
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl()
+    {
+        using var backend = new ManagedBackend();
+        ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(backend);
+    }
+
+    // Each overload reaches C_SignInit or C_VerifyInit once, with the combined CKM_ECDSA_SHA256 when the token
+    // lists it and with raw CKM_ECDSA over a host-computed digest when it does not; which overload a caller
+    // picks does not change the mechanism.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EveryDataOverload_InBothFormats_UsesTheCombinedMechanismExactlyWhenTheTokenListsIt(bool listed)
+    {
+        var token = new ManagedSoftToken { AdvertisesCombinedSignatureMechanisms = listed };
+        CKM expected = listed ? CKM.CKM_ECDSA_SHA256 : CKM.CKM_ECDSA;
+        WithEcDsa("P-256", (_, ec) =>
+        {
+            var hash = HashAlgorithmName.SHA256;
+            byte[] data = Encoding.UTF8.GetBytes("which mechanism reaches the token");
+
+            var signatures = ECDsaPkcs11TestCases.SignEveryWay(ec, data, hash);
+            Assert.Equal(Enumerable.Repeat(expected, signatures.Count), token.SignInitMechanisms);
+
+            int verifications = 0;
+            foreach ((string overload, DSASignatureFormat format, byte[] signature) in signatures)
+            {
+                foreach ((string verifier, bool verified) in ECDsaPkcs11TestCases.VerifyEveryWay(ec, data, signature, hash, format))
+                {
+                    Assert.True(verified, $"{verifier} does not verify {overload}'s signature.");
+                    verifications++;
+                }
+            }
+            Assert.Equal(Enumerable.Repeat(expected, verifications), token.VerifyInitMechanisms);
+        }, token);
+    }
 }

@@ -66,4 +66,7 @@ public sealed class DSAPkcs11Tests_FreeHsm(FreeHsmBackendFixture f)
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void CreateSignature_NeverRepeatsItsNonce() => DSAPkcs11TestCases.Assert_CreateSignature_NeverRepeatsItsNonce(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl() => DSAPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
 }

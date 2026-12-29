@@ -65,4 +65,13 @@ public sealed class DSAPkcs11Tests_SoftHsm(SoftHsmBackendFixture f)
 
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void CreateSignature_NeverRepeatsItsNonce() => DSAPkcs11TestCases.Assert_CreateSignature_NeverRepeatsItsNonce(_backend);
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl()
+    {
+        // SoftHSM 2.5 predates CKA_ALLOWED_MECHANISMS, and a key that carries the list corrupts its heap.
+        if (SoftHsmBackendFixture.IsV240Leg)
+            Assert.Skip("SoftHSM 2.5 predates CKA_ALLOWED_MECHANISMS, and a key that carries the list corrupts its heap.");
+        DSAPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
+    }
 }

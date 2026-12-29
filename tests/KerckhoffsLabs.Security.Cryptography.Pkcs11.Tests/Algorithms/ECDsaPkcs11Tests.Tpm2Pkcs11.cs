@@ -23,6 +23,11 @@ public sealed class ECDsaPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
     {
         _backend.SkipUnlessCurve(curve);
         _backend.SkipUnlessTpmImplementsSha512(curve == "P-521" && hashName == "SHA512");
+        // SignData and VerifyData go to the combined CKM_ECDSA_SHA* the module advertises, which hands the TPM
+        // the whole digest.
+        bool hashLongerThanCurve = (curve, hashName) is ("P-256", "SHA384" or "SHA512") or ("P-384", "SHA512");
+        Assert.SkipWhen(!Tpm2Pkcs11BackendFixture.TpmSignsTheCombinedEcdsaHashLongerThanTheCurve && hashLongerThanCurve,
+            "Requires " + nameof(Tpm2Pkcs11BackendFixture.TpmSignsTheCombinedEcdsaHashLongerThanTheCurve));
         ECDsaPkcs11TestCases.Assert_SignVerifyData_CurveHashMatrix_RoundTrips(_backend, curve, hashName);
     }
 
@@ -169,4 +174,7 @@ public sealed class ECDsaPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
     [InlineData("secp224k1/352")]
     [InlineData("secp160r1/351")]
     public void VerifyHash_P1363_OrderLongerThanField_TakesTheOrdersLength(string vector) => ECDsaPkcs11TestCases.Assert_VerifyHash_P1363_OrderLongerThanField_TakesTheOrdersLength(_backend, vector);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl() => ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
 }

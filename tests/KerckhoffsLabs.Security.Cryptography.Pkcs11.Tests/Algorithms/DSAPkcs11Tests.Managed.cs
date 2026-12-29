@@ -114,18 +114,12 @@ public sealed class DSAPkcs11Tests_Managed
         }
     });
 
-    // === Sign / verify via the Span-based combined path (TrySignData / VerifyData override) ==========
+    // === Sign / verify via the span overloads (TrySignData / VerifyData(ReadOnlySpan)) ==========
     //
-    // DSA.SignData(byte[], HashAlgorithmName) is a NON-virtual convenience overload with no Span-input
-    // counterpart returning byte[] (verified by reflection) — it never calls TrySignData. Calling it
-    // with byte[] arguments, as every test above does, exercises the base class's generic hash +
-    // CreateSignature(hash) path, not DSAPkcs11's own TrySignData/VerifyData override/SignDataInternal/
-    // HashData. The only way to reach those is TrySignData(...) directly and VerifyData with arguments
-    // typed as ReadOnlySpan<byte> (forcing the compiler to pick the virtual span overload instead of the
-    // non-virtual byte[] one). ManagedSoftToken doesn't advertise the combined CKM_DSA_SHA* mechanisms
-    // (see C_GetMechanismList), so SupportsMechanism is always false here and these always take the
-    // "hash managed-side, sign/verify raw CKM_DSA" fallback branch — the SupportsMechanism==true branch
-    // needs a real backend that advertises CKM_DSA_SHA*.
+    // Every array and span overload takes the same on-token path; these drive the span ones directly, with
+    // arguments typed as ReadOnlySpan<byte>. ManagedSoftToken doesn't advertise the combined CKM_DSA_SHA*
+    // mechanisms unless a test asks it to (AdvertisesCombinedSignatureMechanisms), so these take the
+    // "hash managed-side, sign/verify raw CKM_DSA" branch; EveryDataOverload_InBothFormats_* covers both.
 
     [Theory(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
     [InlineData("SHA1")]
@@ -989,17 +983,16 @@ public sealed class DSAPkcs11Tests_Managed
         Assert.Equal(0, digests);
     }
 
-    // Without the token's CKM_SHA224 the base class hashes, and fails as it does for the BCL's own DSA. The
-    // adapter's TrySignData and VerifyData(span) fail with NotSupportedException instead, as they did before
-    // (TrySignData_Sha224_ThrowsNotSupported_ViaManagedFallbackHasher).
-    public static TheoryData<string> Sha224BaseClassCalls() =>
+    // Without the token's CKM_SHA224 the Stream overloads hash through the base class, and fail as it does for
+    // the BCL's own DSA.
+    public static TheoryData<string> Sha224StreamCalls() =>
     [
-        .. Sha224Signs.Keys.Where(name => name != "TrySignData(span)"),
-        .. Sha224Verifies.Keys.Where(name => name != "VerifyData(span)"),
+        .. Sha224Signs.Keys.Where(name => name.Contains("Stream", StringComparison.Ordinal)),
+        .. Sha224Verifies.Keys.Where(name => name.Contains("Stream", StringComparison.Ordinal)),
     ];
 
     [Theory(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
-    [MemberData(nameof(Sha224BaseClassCalls))]
+    [MemberData(nameof(Sha224StreamCalls))]
     public void Sha224_WithoutTheTokensDigest_FailsAsTheBclDoes(string call) => WithDsa((dsa, bcl, session) =>
     {
         using var policy = session.UsePolicy(CryptoPolicy.AllowInsecure);
@@ -1016,10 +1009,61 @@ public sealed class DSAPkcs11Tests_Managed
         Assert.Equal(expected.Message, actual.Message);
     });
 
-    [Fact(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
-    public void VerifyDataSpan_Sha224_WithoutTheTokensDigest_ThrowsNotSupported() => WithDsa((dsa, _, session) =>
+    // The array and span overloads go through the adapter's own path, which has neither CKM_DSA_SHA224 nor the
+    // token's CKM_SHA224 here and throws NotSupportedException, as TrySignData always did
+    // (TrySignData_Sha224_ThrowsNotSupported_ViaManagedFallbackHasher), whichever overload is called.
+    public static TheoryData<string> Sha224ArrayAndSpanCalls() =>
+    [
+        .. Sha224Signs.Keys.Where(name => !name.Contains("Stream", StringComparison.Ordinal)),
+        .. Sha224Verifies.Keys.Where(name => !name.Contains("Stream", StringComparison.Ordinal)),
+    ];
+
+    [Theory(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
+    [MemberData(nameof(Sha224ArrayAndSpanCalls))]
+    public void Sha224_WithoutTheTokensDigest_ThrowsNotSupported(string call) => WithDsa((dsa, _, session) =>
     {
         using var policy = session.UsePolicy(CryptoPolicy.AllowInsecure);
-        Assert.Throws<NotSupportedException>(() => Sha224Verifies["VerifyData(span)"](dsa, Data, new byte[64], P1363));
+        foreach (DSASignatureFormat format in (DSASignatureFormat[])[P1363, Der])
+        {
+            var ex = Sha224Signs.TryGetValue(call, out var sign)
+                ? Assert.Throws<NotSupportedException>(() => sign(dsa, Data, format))
+                : Assert.Throws<NotSupportedException>(() => Sha224Verifies[call](dsa, Data, new byte[64], format));
+            Assert.Contains("SHA224", ex.Message);
+        }
     });
+
+    // === Every data overload goes through one on-token path ===============
+
+    // Each overload reaches C_SignInit or C_VerifyInit once, with the combined CKM_DSA_SHA256 when the token lists
+    // it and with raw CKM_DSA over a host-computed digest when it does not; which overload a caller picks does not
+    // change the mechanism. Every signature verifies under the BCL key the token's key was imported from.
+    [Theory(SkipUnless = nameof(DsaSupported), Skip = "Requires " + nameof(DsaSupported))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EveryDataOverload_InBothFormats_UsesTheCombinedMechanismExactlyWhenTheTokenListsIt(bool listed)
+    {
+        var token = new ManagedSoftToken { AdvertisesCombinedSignatureMechanisms = listed };
+        CKM expected = listed ? CKM.CKM_DSA_SHA256 : CKM.CKM_DSA;
+        WithDsa((dsa, bcl, session) =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // every CKM_DSA* is gated
+            var hash = HashAlgorithmName.SHA256;
+            byte[] data = Encoding.UTF8.GetBytes("which mechanism reaches the token");
+
+            var signatures = DSAPkcs11TestCases.SignEveryWay(dsa, data, hash);
+            Assert.Equal(Enumerable.Repeat(expected, signatures.Count), token.SignInitMechanisms);
+
+            int verifications = 0;
+            foreach ((string overload, DSASignatureFormat format, byte[] signature) in signatures)
+            {
+                Assert.True(bcl.VerifyData(data, signature, hash, format), $"The BCL does not verify {overload}'s signature.");
+                foreach ((string verifier, bool verified) in DSAPkcs11TestCases.VerifyEveryWay(dsa, data, signature, hash, format))
+                {
+                    Assert.True(verified, $"{verifier} does not verify {overload}'s signature.");
+                    verifications++;
+                }
+            }
+            Assert.Equal(Enumerable.Repeat(expected, verifications), token.VerifyInitMechanisms);
+        }, token: token);
+    }
 }
