@@ -16,9 +16,6 @@ public sealed class KnownAnswerTests_Kryoptic(KryopticBackendFixture backend)
 {
     private readonly KryopticBackendFixture _backend = backend;
     public static bool KryopticAvailable => KryopticBackendFixture.KryopticAvailable;
-    public static bool KryopticSupportsChaCha20Poly1305 => KryopticBackendFixture.KryopticSupportsChaCha20Poly1305;
-    // xUnit v3's SkipUnless takes a single member, unlike v2's ConditionalFact(params string[]).
-    public static bool KryopticAvailableWithChaCha20Poly1305 => KryopticAvailable && KryopticSupportsChaCha20Poly1305;
 
     [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
     public void AesGcm_Kat() => KnownAnswerTestCases.Assert_AesGcm_Kat(_backend);
@@ -32,10 +29,10 @@ public sealed class KnownAnswerTests_Kryoptic(KryopticBackendFixture backend)
     [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
     public void Ed25519_Kat() => KnownAnswerTestCases.Assert_Ed25519_Kat(_backend);
 
-    [Fact(SkipUnless = nameof(KryopticAvailableWithChaCha20Poly1305), Skip = "Requires " + nameof(KryopticAvailableWithChaCha20Poly1305))]
+    [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
     public void ChaCha20Poly1305_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Kat(_backend);
 
-    [Fact(SkipUnless = nameof(KryopticAvailableWithChaCha20Poly1305), Skip = "Requires " + nameof(KryopticAvailableWithChaCha20Poly1305))]
+    [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
     public void ChaCha20Poly1305_Multipart_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Multipart_Kat(_backend);
 
     [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]

@@ -8,9 +8,6 @@ public sealed class KnownAnswerTests_SoftHsm(SoftHsmBackendFixture f)
 {
     private readonly SoftHsmBackendFixture _backend = f;
     public static bool SoftHsmAvailable => SoftHsmBackendFixture.SoftHsmAvailable;
-    public static bool SoftHsmSupportsChaCha20Poly1305 => SoftHsmBackendFixture.SoftHsmSupportsChaCha20Poly1305;
-    // xUnit v3's SkipUnless takes a single member, unlike v2's ConditionalFact(params string[]).
-    public static bool SoftHsmAvailableWithChaCha20Poly1305 => SoftHsmAvailable && SoftHsmSupportsChaCha20Poly1305;
 
     [Fact(SkipUnless = nameof(SoftHsmAvailable), Skip = "Requires " + nameof(SoftHsmAvailable))]
     public void AesGcm_Kat() => KnownAnswerTestCases.Assert_AesGcm_Kat(_backend);
@@ -24,7 +21,7 @@ public sealed class KnownAnswerTests_SoftHsm(SoftHsmBackendFixture f)
     [Fact(SkipUnless = nameof(SoftHsmAvailable), Skip = "Requires " + nameof(SoftHsmAvailable))]
     public void Ed25519_Kat() => KnownAnswerTestCases.Assert_Ed25519_Kat(_backend);
 
-    [Fact(SkipUnless = nameof(SoftHsmAvailableWithChaCha20Poly1305), Skip = "Requires " + nameof(SoftHsmAvailableWithChaCha20Poly1305))]
+    [Fact(SkipUnless = nameof(SoftHsmAvailable), Skip = "Requires " + nameof(SoftHsmAvailable))]
     public void ChaCha20Poly1305_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Kat(_backend,
         nonceLengthInBits: !SoftHsmBackendFixture.SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes);
 

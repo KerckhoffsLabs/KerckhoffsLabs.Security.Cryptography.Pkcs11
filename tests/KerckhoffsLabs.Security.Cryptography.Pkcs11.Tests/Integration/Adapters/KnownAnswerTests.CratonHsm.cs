@@ -18,7 +18,6 @@ public sealed class KnownAnswerTests_CratonHsm(CratonHsmBackendFixture backend)
     public static bool CratonHsmAvailable => CratonHsmBackendFixture.CratonHsmAvailable;
     // ChaCha20-Poly1305 support is not a build-time fact here: the assertion skips through
     // RequireMechanism when the token's mechanism list lacks it.
-    public static bool CratonHsmAvailableWithChaCha20Poly1305 => CratonHsmAvailable;
 
     [Fact(SkipUnless = nameof(CratonHsmAvailable), Skip = "Requires " + nameof(CratonHsmAvailable))]
     public void AesGcm_Kat() => KnownAnswerTestCases.Assert_AesGcm_Kat(_backend);
@@ -32,7 +31,7 @@ public sealed class KnownAnswerTests_CratonHsm(CratonHsmBackendFixture backend)
     [Fact(SkipUnless = nameof(CratonHsmAvailable), Skip = "Requires " + nameof(CratonHsmAvailable))]
     public void Ed25519_Kat() => KnownAnswerTestCases.Assert_Ed25519_Kat(_backend);
 
-    [Fact(SkipUnless = nameof(CratonHsmAvailableWithChaCha20Poly1305), Skip = "Requires " + nameof(CratonHsmAvailableWithChaCha20Poly1305))]
+    [Fact(SkipUnless = nameof(CratonHsmAvailable), Skip = "Requires " + nameof(CratonHsmAvailable))]
     public void ChaCha20Poly1305_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Kat(_backend);
 
     [Fact(SkipUnless = nameof(CratonHsmAvailable), Skip = "Requires " + nameof(CratonHsmAvailable))]

@@ -56,11 +56,6 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     public CKR? AeadAuthFailureCode(CKM mechanism) =>
         mechanism is CKM.CKM_AES_CCM or CKM.CKM_AES_GCM ? CKR.CKR_ENCRYPTED_DATA_INVALID : null;
 
-    /// <summary>True if the token supports <see cref="CKM.CKM_CHACHA20_POLY1305"/>. Added upstream
-    /// alongside <c>CKM_CHACHA20</c> — before that, Kryoptic had no ChaCha20 support of any kind and
-    /// NSS softoken was the only real backend for this mechanism family.</summary>
-    public static bool KryopticSupportsChaCha20Poly1305 => true;
-
     private const int SlotNumber = 0;
 
     // A second slot, with a token store of its own, which TokenAdministrationTestCases initialize at will.
