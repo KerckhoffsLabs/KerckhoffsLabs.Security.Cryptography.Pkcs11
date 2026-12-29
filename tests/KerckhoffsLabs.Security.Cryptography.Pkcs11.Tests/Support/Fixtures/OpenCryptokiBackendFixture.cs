@@ -294,6 +294,19 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// OpenCryptokiQuirkTests.HmacOfAnotherLengthVerify_QuirkStillPresent fails once it is fixed.</summary>
     public const bool OpenCryptokiChecksAnHmacLengthOnVerify = false;
 
+    /// <summary>False while <c>C_Verify</c> and <c>C_VerifyFinal</c> of <c>CKM_SHA256_HMAC</c> read past a MAC shorter than
+    /// 32 bytes, for the reason <see cref="OpenCryptokiChecksAnHmacLengthOnVerify"/> gives: given one 31 bytes long that
+    /// ends at a page the process may not read, the module faults and the process dies (SIGSEGV). Reported upstream
+    /// privately. The guarded-input probes leave the two calls out (<see cref="GuardedInputsItReadsPast"/>);
+    /// OpenCryptokiQuirkTests.ShortHmacReadPastItsEnd_QuirkStillPresent runs each alone in a child process and fails
+    /// once the child survives it.</summary>
+    public const bool OpenCryptokiReadsAShortHmacWithinItsLength = false;
+
+    /// <summary>Gate for the guarded-input probes (GuardedInputTestCases): the ones opencryptoki reads past, which its
+    /// wiring skips while <see cref="OpenCryptokiReadsAShortHmacWithinItsLength"/> is false.</summary>
+    internal static IReadOnlyCollection<string> GuardedInputsItReadsPast =>
+        OpenCryptokiReadsAShortHmacWithinItsLength ? [] : ["C_Verify/CKM_SHA256_HMAC/short", "C_VerifyFinal/CKM_SHA256_HMAC/short"];
+
     /// <summary>
     /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
     /// (y = 2), or is the small-order identity; a P-256 or P-521 point off the curve it refuses (with

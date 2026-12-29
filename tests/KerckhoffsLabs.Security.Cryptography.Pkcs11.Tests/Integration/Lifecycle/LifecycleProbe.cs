@@ -7,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Lifecycle;
@@ -45,6 +46,12 @@ internal enum ProbeScenario
     /// CKR_OK.
     /// </summary>
     HmacVerifyFinalOfNothing,
+
+    /// <summary>
+    /// The <see cref="GuardedInputProbes"/> of one <see cref="GuardedInputFamily"/>: the module's calls given inputs that
+    /// each end at a guard page, so a read past one kills the process in the call's step.
+    /// </summary>
+    GuardedInputs,
 }
 
 /// <summary>How a <see cref="LifecycleProbe"/> child process ended.</summary>
@@ -154,8 +161,15 @@ internal static class LifecycleProbe
     }
 
     /// <summary>Runs the child over the backend's module.</summary>
+    /// <param name="backend">The backend whose module the child loads.</param>
+    /// <param name="scenario">What the child does.</param>
+    /// <param name="moduleParameters">The module's C_Initialize parameters (NSS's configuration string).</param>
+    /// <param name="makesKeys">False for a token that cannot make a session AES key or EC key pair.</param>
+    /// <param name="environment">Variables the child gets on top of this process's environment.</param>
+    /// <param name="initializesToken">True for a module that keeps its tokens in memory (Craton HSM): the child's own
+    /// instance has no fixture token, so the child initializes the fixture's slot with its label, SO PIN and user PIN.</param>
     internal static ProbeOutcome Run(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters,
-        bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null)
+        bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null, bool initializesToken = false)
     {
         string resultPath = Path.Join(Path.GetTempPath(), $"lifecycle-probe-{Guid.NewGuid():N}.txt");
         var start = new ProcessStartInfo(DotnetHost())
@@ -187,6 +201,11 @@ internal static class LifecycleProbe
         start.Environment[LifecycleProbeChild.ResultVariable] = resultPath;
         if (moduleParameters is not null)
             start.Environment[LifecycleProbeChild.ParametersVariable] = moduleParameters;
+        if (initializesToken)
+        {
+            start.Environment[LifecycleProbeChild.InitializeTokenVariable] = "1";
+            start.Environment[LifecycleProbeChild.SlotVariable] = ((ulong)backend.SlotId).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
             start.Environment[name] = value;
 
@@ -199,6 +218,8 @@ internal static class LifecycleProbe
             // The PIN goes down a pipe, not through the environment, which other processes can read.
             if (backend.RequiresUserLogin)
                 child.StandardInput.WriteLine(Encoding.UTF8.GetString(backend.UserPin.Span));
+            if (initializesToken)
+                child.StandardInput.WriteLine(Encoding.UTF8.GetString(backend.SoPin.Span));
             child.StandardInput.Close();
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
@@ -254,6 +275,12 @@ public sealed class LifecycleProbeChild
     internal const string ScenarioVariable = "PKCS11_TEST_LIFECYCLE_PROBE_SCENARIO";
     internal const string ResultVariable = "PKCS11_TEST_LIFECYCLE_PROBE_RESULT";
     internal const string ParametersVariable = "PKCS11_TEST_LIFECYCLE_PROBE_PARAMETERS";
+    internal const string InitializeTokenVariable = "PKCS11_TEST_LIFECYCLE_PROBE_INITIALIZE_TOKEN";
+    internal const string SlotVariable = "PKCS11_TEST_LIFECYCLE_PROBE_SLOT";
+    internal const string GuardedFamilyVariable = "PKCS11_TEST_GUARDED_INPUT_FAMILY";
+    internal const string GuardedSkipVariable = "PKCS11_TEST_GUARDED_INPUT_SKIP";
+    internal const string GuardedOnlyVariable = "PKCS11_TEST_GUARDED_INPUT_ONLY";
+    internal const string GuardedChecksVariable = "PKCS11_TEST_GUARDED_INPUT_CHECKS";
 
     private const int Workers = 4;
 
@@ -263,6 +290,8 @@ public sealed class LifecycleProbeChild
     private bool _ecdsa;
     private string? _parameters;
     private byte[] _pin = [];
+    private byte[] _soPin = [];
+    private bool _initializeToken;
     private string _resultPath = string.Empty;
     private readonly List<string> _report = [];
 
@@ -283,6 +312,9 @@ public sealed class LifecycleProbeChild
         var scenario = Enum.Parse<ProbeScenario>(Environment.GetEnvironmentVariable(ScenarioVariable) ?? string.Empty);
         if (Environment.GetEnvironmentVariable(LoginVariable) == "1")
             _pin = Encoding.UTF8.GetBytes(Console.In.ReadLine() ?? string.Empty);
+        _initializeToken = Environment.GetEnvironmentVariable(InitializeTokenVariable) == "1";
+        if (_initializeToken)
+            _soPin = Encoding.UTF8.GetBytes(Console.In.ReadLine() ?? string.Empty);
 
         try
         {
@@ -303,6 +335,9 @@ public sealed class LifecycleProbeChild
                 case ProbeScenario.HmacVerifyFinalOfNothing:
                     VerifyTheHmacOfNothing();
                     break;
+                case ProbeScenario.GuardedInputs:
+                    GuardedInputs();
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "No such probe scenario.");
             }
@@ -310,6 +345,7 @@ public sealed class LifecycleProbeChild
         finally
         {
             CryptographicOperations.ZeroMemory(_pin);
+            CryptographicOperations.ZeroMemory(_soPin);
         }
 
         File.WriteAllLines(resultPath, [LifecycleProbe.Completed, .. _report]);
@@ -379,10 +415,45 @@ public sealed class LifecycleProbeChild
 
     private (Pkcs11Slot Slot, Pkcs11Login? Login) OpenToken(Pkcs11Library library)
     {
+        if (_initializeToken)
+            InitializeToken(library);
         Pkcs11Slot slot = library.GetSlotList().FirstOrDefault(s => s.GetTokenInfo().Label == _tokenLabel)
             ?? throw new Xunit.Sdk.XunitException($"The module has no token '{_tokenLabel}'.");
         Pkcs11Login? login = _pin.Length > 0 ? slot.ShareOrLogin(LoginCredential.FromPinSource(() => new SecurePin(_pin))) : null;
         return (slot, login);
+    }
+
+    // The token a module that keeps its tokens in memory has only in the fixture's process: the SO initializes the
+    // fixture's slot with its label, then sets the user PIN.
+    private void InitializeToken(Pkcs11Library library)
+    {
+        ulong slotId = ulong.Parse(Environment.GetEnvironmentVariable(SlotVariable) ?? string.Empty, System.Globalization.CultureInfo.InvariantCulture);
+        Pkcs11Slot slot = library.GetSlotList(tokenPresent: false).FirstOrDefault(s => s.SlotId.Value == slotId)
+            ?? throw new Xunit.Sdk.XunitException($"The module has no slot {slotId}.");
+        using (var soPin = new SecurePin(_soPin))
+            slot.InitTokenWithPin(soPin, _tokenLabel);
+        using var so = new SecurePin(_soPin);
+        using Pkcs11Login login = slot.Login(TokenUser.SecurityOfficer, so);
+        using var userPin = new SecurePin(_pin);
+        login.InitUserPinWithPin(userPin);
+    }
+
+    // The guarded-input probes of one family (GuardedInputTestCases), each in a session of its own over the token.
+    private void GuardedInputs()
+    {
+        var family = Enum.Parse<GuardedInputFamily>(Environment.GetEnvironmentVariable(GuardedFamilyVariable) ?? string.Empty);
+        HashSet<string> skip = [.. (Environment.GetEnvironmentVariable(GuardedSkipVariable) ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries)];
+        string? only = Environment.GetEnvironmentVariable(GuardedOnlyVariable) is { Length: > 0 } one ? one : null;
+        bool checksAnswers = Environment.GetEnvironmentVariable(GuardedChecksVariable) != "0";
+
+        using Pkcs11Library library = Load();
+        (Pkcs11Slot slot, Pkcs11Login? login) = OpenToken(library);
+        using (login)
+        {
+            var probes = new GuardedInputProbes(library.LowLevelLibrary!, slot,
+                () => login?.OpenSession(SessionAccess.ReadWrite) ?? slot.OpenSession(SessionAccess.ReadWrite), Step, Report, skip, only, checksAnswers);
+            probes.Run(family);
+        }
     }
 
     // A session, the RNG and, where the token has them, an AES key and an ECDSA key pair that signs: the key
