@@ -24,18 +24,17 @@ public sealed class InputsOnFailureTests
     public void ASkip_PassesThroughUnchanged()
     {
         // Caught by hand: Assert.Throws lets xUnit's skip exception through, which would skip this test.
-        SkipException? skip = null;
         try
         {
             InputsOnFailure.Run(() => Assert.Skip("not on this token"), ("iv", [0x01]));
         }
         catch (SkipException ex)
         {
-            skip = ex;
+            Assert.DoesNotContain("Inputs:", ex.Message);
+            return;
         }
 
-        Assert.NotNull(skip);
-        Assert.DoesNotContain("Inputs:", skip.Message);
+        Assert.Fail("The skip did not pass through.");
     }
 
     [Fact]
