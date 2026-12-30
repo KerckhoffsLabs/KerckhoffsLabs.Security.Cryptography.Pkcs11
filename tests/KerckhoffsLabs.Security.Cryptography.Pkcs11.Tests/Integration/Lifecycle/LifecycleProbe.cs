@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -172,70 +171,48 @@ internal static class LifecycleProbe
         bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null, bool initializesToken = false)
     {
         string resultPath = Path.Join(Path.GetTempPath(), $"lifecycle-probe-{Guid.NewGuid():N}.txt");
-        var start = new ProcessStartInfo(DotnetHost())
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        start.ArgumentList.Add(typeof(LifecycleProbeChild).Assembly.Location);
+        List<string> arguments = [typeof(LifecycleProbeChild).Assembly.Location];
         // The coverage leg builds the Microsoft.Testing.Platform entry point, whose options differ from the in-process
         // console runner's.
 #if MTP_RUNNER
-        start.ArgumentList.Add("--filter-method");
-        start.ArgumentList.Add($"{typeof(LifecycleProbeChild).FullName}.{nameof(LifecycleProbeChild.Run)}");
-        start.ArgumentList.Add("--no-ansi");
+        arguments.AddRange(["--filter-method", $"{typeof(LifecycleProbeChild).FullName}.{nameof(LifecycleProbeChild.Run)}", "--no-ansi"]);
 #else
-        start.ArgumentList.Add("-method");
-        start.ArgumentList.Add($"{typeof(LifecycleProbeChild).FullName}.{nameof(LifecycleProbeChild.Run)}");
-        start.ArgumentList.Add("-noColor");
+        arguments.AddRange(["-method", $"{typeof(LifecycleProbeChild).FullName}.{nameof(LifecycleProbeChild.Run)}", "-noColor"]);
 #endif
         // The child inherits the fixture's environment (the module's configuration), plus what it is to probe.
-        start.Environment[LifecycleProbeChild.LibraryVariable] = backend.LibraryPath;
-        start.Environment[LifecycleProbeChild.TokenVariable] = backend.TokenLabel;
-        start.Environment[LifecycleProbeChild.LoginVariable] = backend.RequiresUserLogin ? "1" : "0";
-        start.Environment[LifecycleProbeChild.AesVariable] = makesKeys && backend.Supports(CKM.CKM_AES_KEY_GEN) ? "1" : "0";
-        start.Environment[LifecycleProbeChild.EcdsaVariable] = makesKeys && backend.Supports(CKM.CKM_EC_KEY_PAIR_GEN) && backend.Supports(CKM.CKM_ECDSA) ? "1" : "0";
-        start.Environment[LifecycleProbeChild.ScenarioVariable] = scenario.ToString();
-        start.Environment[LifecycleProbeChild.ResultVariable] = resultPath;
+        var variables = new Dictionary<string, string>
+        {
+            [LifecycleProbeChild.LibraryVariable] = backend.LibraryPath,
+            [LifecycleProbeChild.TokenVariable] = backend.TokenLabel,
+            [LifecycleProbeChild.LoginVariable] = backend.RequiresUserLogin ? "1" : "0",
+            [LifecycleProbeChild.AesVariable] = makesKeys && backend.Supports(CKM.CKM_AES_KEY_GEN) ? "1" : "0",
+            [LifecycleProbeChild.EcdsaVariable] = makesKeys && backend.Supports(CKM.CKM_EC_KEY_PAIR_GEN) && backend.Supports(CKM.CKM_ECDSA) ? "1" : "0",
+            [LifecycleProbeChild.ScenarioVariable] = scenario.ToString(),
+            [LifecycleProbeChild.ResultVariable] = resultPath,
+        };
         if (moduleParameters is not null)
-            start.Environment[LifecycleProbeChild.ParametersVariable] = moduleParameters;
+            variables[LifecycleProbeChild.ParametersVariable] = moduleParameters;
         if (initializesToken)
         {
-            start.Environment[LifecycleProbeChild.InitializeTokenVariable] = "1";
-            start.Environment[LifecycleProbeChild.SlotVariable] = ((ulong)backend.SlotId).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            variables[LifecycleProbeChild.InitializeTokenVariable] = "1";
+            variables[LifecycleProbeChild.SlotVariable] = ((ulong)backend.SlotId).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
-            start.Environment[name] = value;
+            variables[name] = value;
 
+        byte[] input = [.. backend.RequiresUserLogin ? [.. backend.UserPin.Span, (byte)'\n'] : Array.Empty<byte>(),
+            .. initializesToken ? [.. backend.SoPin.Span, (byte)'\n'] : Array.Empty<byte>()];
         try
         {
-            using Process child = Process.Start(start) ?? throw new InvalidOperationException("The probe process did not start.");
-            var output = new StringBuilder();
-            child.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
-            child.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
-            // The PIN goes down a pipe, not through the environment, which other processes can read.
-            if (backend.RequiresUserLogin)
-                child.StandardInput.WriteLine(Encoding.UTF8.GetString(backend.UserPin.Span));
-            if (initializesToken)
-                child.StandardInput.WriteLine(Encoding.UTF8.GetString(backend.SoPin.Span));
-            child.StandardInput.Close();
-            child.BeginOutputReadLine();
-            child.BeginErrorReadLine();
-            if (!child.WaitForExit(TimeSpan.FromMinutes(2)))
-            {
-                child.Kill(entireProcessTree: true);
-                child.WaitForExit();
-                lock (output)
-                    return new ProbeOutcome(scenario, -1, ReadResult(resultPath), output.ToString());
-            }
-            child.WaitForExit(); // drains the redirected streams
-            lock (output)
-                return new ProbeOutcome(scenario, child.ExitCode, ReadResult(resultPath), output.ToString());
+            // The child inherits no handle but its pipes (ChildProcess): on Windows it would otherwise hold whatever file
+            // another backend's test had open at that moment, and that test's C_DestroyObject would fail. The PINs go
+            // down a pipe, one line each, not through the environment, which other processes can read.
+            ChildProcessResult child = ChildProcess.Run(DotnetHost(), arguments, variables, input, TimeSpan.FromMinutes(2));
+            return new ProbeOutcome(scenario, child.TimedOut ? -1 : child.ExitCode, ReadResult(resultPath), child.Output);
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(input);
             File.Delete(resultPath);
         }
     }
