@@ -12,6 +12,9 @@ The high-level API is **secure by default**:
   a key size, a parameter, a key template — throws `CryptoPolicyViolationException` (a
   `CryptographicException`) **before any call reaches the token**.
 - Keys the library generates are **sensitive and non-extractable**, and each is granted **one role**.
+  A secret or private key it generates, unwraps, derives or imports gets `CKA_SENSITIVE = true` and
+  `CKA_EXTRACTABLE = false` whenever its template leaves them out, so the token's own default for an
+  omitted attribute never decides.
 - Insecure choices visible at compile time are reported by `[Obsolete]` attributes and analyzers
   (`KLPKCS11001`–`KLPKCS11012`), so most mistakes surface in the build, not in production.
 - Secrets that pass through the library — PINs, passwords, key bytes, plaintext — are held in buffers
@@ -64,7 +67,7 @@ fact that the token did so. Choose a token whose enforcement you trust for the k
 |---|---|
 | Crypto policy check before every operation | `Pkcs11Session` (the library's policy, `Pkcs11LibraryOptions.Policy`, or a scoped `Pkcs11Session.UsePolicy` lease); `CryptoPolicy.Recommended`, `CryptoPolicy.NistApproved`, `CryptoPolicy.Cnsa20` |
 | Build-time warnings for insecure choices | `[Obsolete]` on legacy adapters, weak curves and the PBKDF2 constructors with weak defaults (`KLPKCS11001`–`KLPKCS11007`, `KLPKCS11011`); analyzers for insecure values (`KLPKCS11008`–`KLPKCS11010`); a warning at every key-material export opt-in (`KLPKCS11012`) |
-| Sensitive, non-extractable keys by default | `Pkcs11Session.GenerateAesKey`, `GenerateRsaSigningKeyPair`, … ; `SecretKeyTemplateBuilder` and `PrivateKeyTemplateBuilder` defaults |
+| Sensitive, non-extractable keys by default | `Pkcs11Session.GenerateAesKey`, `GenerateRsaSigningKeyPair`, … ; `SecretKeyTemplateBuilder` and `PrivateKeyTemplateBuilder` defaults; `CKA_SENSITIVE`/`CKA_EXTRACTABLE` supplied when omitted on every path that makes a secret or private key from a template (generate, unwrap, derive, encapsulate, decapsulate, `ImportKey`) |
 | One role per generated key | the `Pkcs11Session` key-generation helpers ([Key role separation](#key-role-separation)) |
 | Capability attributes default to `false` | `SecretKeyTemplateBuilder`, `PublicKeyTemplateBuilder`, `PrivateKeyTemplateBuilder` |
 | Wrap and unwrap hardening | `WrapWithTrusted`, `WrapTemplate`, `UnwrapTemplate`, `DeriveTemplate` on the template builders ([Wrap hardening](#wrap-hardening)) |

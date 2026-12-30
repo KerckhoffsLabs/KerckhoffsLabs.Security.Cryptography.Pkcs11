@@ -1046,6 +1046,14 @@ public sealed partial class Pkcs11Session : IDisposable
     /// <see cref="ObjectTemplate.ForSecretKey(CKK)"/> with <c>.Value(...)</c> for
     /// symmetric keys, or analogous templates for public/private RSA/EC keys.
     /// </summary>
+    /// <remarks>
+    /// A secret or private key gets the same secure defaults as a generated one: when the template leaves
+    /// <c>CKA_SENSITIVE</c> or <c>CKA_EXTRACTABLE</c> out, <c>CKA_SENSITIVE = true</c> and
+    /// <c>CKA_EXTRACTABLE = false</c> are sent with it, whatever builder made it (<see cref="ObjectTemplate.Empty"/>
+    /// included). The imported key's value then cannot be read back. To import a key whose value must stay
+    /// readable, say so in the template, with <c>CKA_SENSITIVE = false</c> under a policy that allows it
+    /// (<see cref="UsePolicy"/>). A public key is sent as written: it has neither attribute.
+    /// </remarks>
     /// <param name="template">A fully-built template. Will not be modified.</param>
     /// <returns>A new <see cref="Pkcs11Key"/> wrapping the created object.</returns>
     /// <exception cref="ObjectDisposedException">Thrown if the session has been disposed.</exception>

@@ -57,8 +57,14 @@ public sealed class AlgorithmConformanceTests_FreeHsm(FreeHsmBackendFixture back
     [MemberData(nameof(AlgorithmConformanceTestCases.EmptyDigestVectors), MemberType = typeof(AlgorithmConformanceTestCases))]
     public void Digest_OfNothing_KnownAnswer(CKM mechanism, string message, string expected) => AlgorithmConformanceTestCases.Assert_Digest_KnownAnswer(_backend, mechanism, message, expected);
 
+    // FreeHSM digests only a non-sensitive key, by design: C_DigestKey of a CKA_SENSITIVE = TRUE key answers
+    // CKR_KEY_INDIGESTIBLE (fhsm_pkcs11.c, C_DigestKey's sensitive-key gate), which §5.1.6 allows ("the token simply
+    // can't digest this kind of key"). The known answer is checked on a key imported readable.
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
-    public void DigestKey_IsTheDigestOfTheKeysValue() => AlgorithmConformanceTestCases.Assert_DigestKey_IsTheDigestOfTheKeysValue(_backend);
+    public void DigestKey_IsTheDigestOfTheKeysValue() => AlgorithmConformanceTestCases.Assert_DigestKey_IsTheDigestOfTheKeysValue(_backend, readable: true);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void DigestKey_OfASensitiveKey_IsKeyIndigestible() => AlgorithmConformanceTestCases.Assert_DigestKey_IsTheDigestOfTheKeysValue(_backend, refused: CKR.CKR_KEY_INDIGESTIBLE);
 
     // FreeHSM takes the X9.63 KDFs from 2.11.0; it refused CKD_SHA256_KDF with CKR_MECHANISM_PARAM_INVALID from 2.8.0
     // (CKR_ARGUMENTS_BAD before, afchine1337/freehsm#37 E2).

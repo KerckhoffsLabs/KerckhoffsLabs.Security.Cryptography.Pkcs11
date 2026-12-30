@@ -1181,13 +1181,15 @@ internal static class AlgorithmConformanceTestCases
 
     // C_DigestKey digests a secret key's value (PKCS#11 v3.2 §5.12): the digest of a key imported with a known
     // value is the SHA-256 of that value. refused records a module that will not digest the key, with its code.
-    internal static void Assert_DigestKey_IsTheDigestOfTheKeysValue(IPkcs11Backend backend, CKR? refused = null)
+    // The key is imported sensitive, the library's default; readable imports it CKA_SENSITIVE = FALSE instead,
+    // through the explicit opt-out, for a module that digests only a key whose value it could reveal anyway.
+    internal static void Assert_DigestKey_IsTheDigestOfTheKeysValue(IPkcs11Backend backend, CKR? refused = null, bool readable = false)
     {
         backend.RequireMechanism(CKM.CKM_SHA256);
         byte[] value = [.. Enumerable.Range(0, 32).Select(i => (byte)(0xA0 ^ i))];
         WithSession(backend, session =>
         {
-            ObjectHandle key = TestKeys.CreateGenericSecretKey(session, value);
+            ObjectHandle key = readable ? CreateReadableGenericSecretKey(session, value) : TestKeys.CreateGenericSecretKey(session, value);
             try
             {
                 if (refused is CKR refusal)
@@ -1197,6 +1199,17 @@ internal static class AlgorithmConformanceTestCases
             }
             finally { session.DestroyObject(key); }
         });
+    }
+
+    private static ObjectHandle CreateReadableGenericSecretKey(Pkcs11SessionCore session, byte[] value)
+    {
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+        return session.CreateObject([attrClass, attrKeyType, attrToken, attrSensitive, attrValue]);
     }
 
     // C_DigestKey digests a secret key's value only: an EC private key "cannot be digested" (CKR_KEY_INDIGESTIBLE,
