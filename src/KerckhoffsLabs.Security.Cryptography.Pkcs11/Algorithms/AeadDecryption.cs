@@ -36,7 +36,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// </remarks>
 internal static class AeadDecryption
 {
-    // Each method's operation argument, where it has one, names the operation in errors, e.g. "AES-GCM decrypt".
+    // Each method's algorithm argument, where it has one, names the algorithm in errors, e.g. "AES-GCM".
 
     /// <summary>
     /// Single-part <c>C_Decrypt</c> of <paramref name="ciphertext"/> followed by <paramref name="tag"/>,
@@ -46,7 +46,7 @@ internal static class AeadDecryption
     /// throw.
     /// </summary>
     public static void DecryptConcatenated(Pkcs11Key key, Mechanism mechanism, ReadOnlySpan<byte> ciphertext,
-        ReadOnlySpan<byte> tag, Span<byte> plaintext, string operation)
+        ReadOnlySpan<byte> tag, Span<byte> plaintext, string algorithm)
     {
         int length = ciphertext.Length + tag.Length;
         byte[] input = AeadBuffer.Rent(length);
@@ -67,11 +67,12 @@ internal static class AeadDecryption
             }
 
             if (!fits)
-                throw new InvalidOperationException($"{operation} returned more than {plaintext.Length} bytes.");
+                throw ModuleOutput.TooLong("C_Decrypt", $"{algorithm} plaintext", plaintext.Length);
             if (written != plaintext.Length)
             {
                 CryptographicOperations.ZeroMemory(plaintext);
-                throw new InvalidOperationException($"{operation} returned {written} bytes; expected {plaintext.Length}.");
+                throw ModuleOutput.WrongLength("C_Decrypt", $"{algorithm} plaintext",
+                    written, plaintext.Length);
             }
         }
         finally

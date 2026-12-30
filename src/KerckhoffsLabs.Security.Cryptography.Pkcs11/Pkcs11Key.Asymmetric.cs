@@ -76,7 +76,7 @@ public sealed partial class Pkcs11Key
         // is a valid source for a key without a public companion.
         using var attrs = GetAttributeValue(CKA.CKA_MODULUS, CKA.CKA_PUBLIC_EXPONENT);
         if (attrs[0].CannotBeRead || attrs[1].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Key.Export (CKA_MODULUS / CKA_PUBLIC_EXPONENT not readable from any available handle)");
         byte[] modulus = PublicKeySynthesis.RequirePublicInteger(attrs[0].GetValueAsByteArray(), CKA.CKA_MODULUS, ExportOperation);
         byte[] exponent = PublicKeySynthesis.RequirePublicInteger(attrs[1].GetValueAsByteArray(), CKA.CKA_PUBLIC_EXPONENT, ExportOperation);
@@ -90,7 +90,7 @@ public sealed partial class Pkcs11Key
         // Domain parameters are public on either half.
         using var domain = GetAttributeValue(CKA.CKA_PRIME, CKA.CKA_SUBPRIME, CKA.CKA_BASE);
         if (domain[0].CannotBeRead || domain[1].CannotBeRead || domain[2].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Key.Export (CKA_PRIME / CKA_SUBPRIME / CKA_BASE not readable from any available handle)");
         byte[] y = PublicKeySynthesis.RequirePublicInteger(ReadPublicValue(), CKA.CKA_VALUE, ExportOperation);
         if (!spki)
@@ -107,13 +107,13 @@ public sealed partial class Pkcs11Key
     {
         using var attrs = GetAttributeValue(CKA.CKA_EC_PARAMS, CKA.CKA_EC_POINT);
         if (attrs[0].CannotBeRead || attrs[1].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Key.Export (CKA_EC_PARAMS / CKA_EC_POINT not readable from any available handle)");
         Rfc8410Curve curve = Rfc8410Curves.Describe(_keyType, attrs[0].GetValueAsByteArray())
-            ?? throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
+            ?? throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
                 $"Pkcs11Key.Export (CKA_EC_PARAMS names no {_keyType} curve: Ed25519, Ed448, X25519 or X448)");
         byte[] key = EcPointEncoding.TryUnwrapRawKey(attrs[1].GetValueAsByteArray(), curve.KeyLength)
-            ?? throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
+            ?? throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
                 $"Pkcs11Key.Export (CKA_EC_POINT is not a {curve.KeyLength}-byte {curve.Name} key, raw or in an OCTET STRING)");
         return spki ? SubjectPublicKeyInfoEncoding.EncodeWithoutParameters(curve.Oid, key) : key;
     }
@@ -122,17 +122,17 @@ public sealed partial class Pkcs11Key
     {
         using var parameterSet = GetAttributeValue(CKA.CKA_PARAMETER_SET);
         if (parameterSet[0].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Key.Export (CKA_PARAMETER_SET not readable)");
         ulong set = parameterSet[0].GetValueAsUlong();
         (string oid, int length) = PostQuantumParameterSets.Describe(_keyType, set)
-            ?? throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
+            ?? throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
                 $"Pkcs11Key.Export (unrecognized {_keyType} parameter set 0x{set:X})");
 
         byte[] publicKey = ReadPublicValue();
         if (publicKey.Length != length)
-            throw Pkcs11Exception.Create(CKR.CKR_GENERAL_ERROR,
-                $"Pkcs11Key.Export (token returned a {publicKey.Length}-byte public key; parameter set 0x{set:X} has {length})");
+            throw Pkcs11ModuleContractException.WrongLength(Pkcs11Operations.OpGetAttributeValue,
+                $"public key (CKA_VALUE) for parameter set 0x{set:X}", publicKey.Length, length);
         return spki ? SubjectPublicKeyInfoEncoding.EncodeWithoutParameters(oid, publicKey) : publicKey;
     }
 
@@ -142,12 +142,12 @@ public sealed partial class Pkcs11Key
     private byte[] ReadPublicValue()
     {
         if (PublicHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.Export (no public-key object; the private key's CKA_VALUE is the private value)");
 
         using var attrs = _session.Core.GetAttributeValue(PublicHandle, [CKA.CKA_VALUE]);
         if (attrs[0].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Key.Export (public-key CKA_VALUE not readable)");
         return attrs[0].GetValueAsByteArray();
     }
@@ -230,9 +230,9 @@ public sealed partial class Pkcs11Key
     }
 
     private static readonly ReadBackFailures RawSecretFailures = new(
-        () => Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE, "Pkcs11Key.DeriveRawSecret (derived CKA_VALUE not readable)"),
-        (actual, expected) => new CryptographicException(
-            $"The token returned a {actual}-byte shared secret; this curve's is {expected} bytes."));
+        () => Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE, "Pkcs11Key.DeriveRawSecret (derived CKA_VALUE not readable)"),
+        (actual, expected) => Pkcs11ModuleContractException.WrongLength(Pkcs11Operations.OpGetAttributeValue,
+            "shared secret (CKA_VALUE of the derived key)", actual, expected));
 
     // RFC 7748 §6.1: a low-order peer gives an all-zero X25519 / X448 secret whatever the private key. The
     // validator refuses every low-order u-coordinate before the token sees it; this checks the token's answer
@@ -240,7 +240,7 @@ public sealed partial class Pkcs11Key
     private static void RefuseAllZeroSecret(byte[] secret)
     {
         if (MontgomeryPeerValidator.IsZero(secret))
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 "Pkcs11Key.DeriveRawSecret (peer public key is a low-order point: the shared secret is all zero)");
     }
 
@@ -353,7 +353,7 @@ public sealed partial class Pkcs11Key
         string? algorithm = SubjectPublicKeyInfoEncoding.TryReadAlgorithm(peerSubjectPublicKeyInfo)
             ?? throw new ArgumentException("Peer public key is not a DER SubjectPublicKeyInfo.", nameof(peerSubjectPublicKeyInfo));
         if (algorithm != Oids.KeyAlgorithms.EcPublicKey)
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer public key algorithm is {algorithm}, expected id-ecPublicKey)");
         if (!SubjectPublicKeyInfoEncoding.TryDecodeEc(peerSubjectPublicKeyInfo, out ECParameters ec))
             throw new ArgumentException(

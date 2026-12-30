@@ -79,7 +79,7 @@ internal static class MontgomeryPeerValidator
 
         Rfc8410Curve curve = localKey.ResolveMontgomeryCurve(operationName);
         if (!string.Equals(algorithm, curve.Oid, StringComparison.Ordinal))
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer public key algorithm is {algorithm}, expected {curve.Name} {curve.Oid})");
 
         if (hasParameters)
@@ -87,11 +87,11 @@ internal static class MontgomeryPeerValidator
                 $"Peer {curve.Name} public key must have no algorithm parameters (RFC 8410 §3).", peerParamName);
 
         if (u.Length != curve.KeyLength)
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer public key is {u.Length} bytes; {curve.Name} takes {curve.KeyLength})");
 
         if (IsLowOrder(u, curve))
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer public key is a low-order point: the shared secret would be all zero)");
 
         return new ValidatedMontgomeryPeer(u, curve.KeyLength);
@@ -132,11 +132,11 @@ internal static class MontgomeryPeerValidator
     {
         using var attrs = key.GetAttributeValue(CKA.CKA_EC_PARAMS);
         if (attrs.Count == 0 || attrs[0].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 $"{operationName} (local CKA_EC_PARAMS not readable — cannot tell X25519 from X448)");
 
         return Rfc8410Curves.Describe(CKK.CKK_EC_MONTGOMERY, attrs[0].GetValueAsByteArray())
-            ?? throw Pkcs11Exception.Create(CKR.CKR_CURVE_NOT_SUPPORTED,
+            ?? throw Pkcs11Exception.FromLibrary(CKR.CKR_CURVE_NOT_SUPPORTED,
                 $"{operationName} (local CKK_EC_MONTGOMERY key's CKA_EC_PARAMS names neither X25519 nor X448)");
     }
 }

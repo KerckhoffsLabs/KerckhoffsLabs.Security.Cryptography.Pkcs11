@@ -238,8 +238,9 @@ public sealed class SlhDsaPkcs11Tests_Managed
         using var slhdsa = new SlhDsaPkcs11(key);
         int expected = SlhDsaAlgorithm.SlhDsaSha2_128f.SignatureSizeInBytes;
 
-        var ex = Assert.Throws<CryptographicException>(() => slhdsa.SignData([1, 2, 3]));
-        Assert.Contains($"{expected + lengthDelta}-byte", ex.Message, StringComparison.Ordinal);
+        var ex = Assert.Throws<Pkcs11ModuleContractException>(() => slhdsa.SignData([1, 2, 3]));
+        Assert.Equal("C_Sign", ex.Method);
+        Assert.Contains($"{expected + lengthDelta}-byte SLH-DSA signature", ex.Message, StringComparison.Ordinal);
     }
 
     // === Private-key export is refused ===================================
@@ -350,7 +351,8 @@ public sealed class SlhDsaPkcs11Tests_Managed
             : (CKR.CKR_OK, new byte[1]), publicOnly: true);
         using var slhdsa = new SlhDsaPkcs11(key);
 
-        var ex = Assert.ThrowsAny<Pkcs11Exception>(() => slhdsa.ExportSlhDsaPublicKey());
-        Assert.Equal(CKR.CKR_GENERAL_ERROR, ex.ReturnValue);
+        var ex = Assert.Throws<Pkcs11ModuleContractException>(() => slhdsa.ExportSlhDsaPublicKey());
+        Assert.Equal(Pkcs11ErrorOrigin.Module, ex.Origin);
+        Assert.Contains("1-byte public key", ex.Message, StringComparison.Ordinal);
     }
 }

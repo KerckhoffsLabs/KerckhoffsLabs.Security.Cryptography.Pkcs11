@@ -274,7 +274,8 @@ internal sealed partial class TokenLoginRecord
         throw new Pkcs11AuthenticationException(CKR.CKR_USER_ANOTHER_ALREADY_LOGGED_IN, method,
             $"{method}: the token in slot {(ulong)_slotId} already has a {Describe(heldUser, heldUsername)} logged in " +
             "through this application, and a token holds one login at a time. Dispose every login and session that " +
-            "holds it before logging in as someone else.");
+            "holds it before logging in as someone else.")
+        { Origin = Pkcs11ErrorOrigin.Library };
     }
 
     // Under the transition semaphore. With a login held, once a probe of its anchor finds it still holding: refuses
@@ -332,7 +333,8 @@ internal sealed partial class TokenLoginRecord
             "this application, so the PIN was not sent: PKCS#11 cannot check a PIN against a login already made. Use " +
             "that login: Pkcs11Slot.ShareOrLogin, Pkcs11Login.Share() on a Pkcs11Login you were given, or " +
             "Pkcs11Slot.TryShareLogin for the login held on the slot; or dispose every login and session that holds it, " +
-            "then log in again.");
+            "then log in again.")
+        { Origin = Pkcs11ErrorOrigin.Library };
     }
 
     // Whether the anchor of the login of generation still holds it: C_GetSessionInfo on it. A loss code ends the login
@@ -548,7 +550,8 @@ internal sealed partial class TokenLoginRecord
         throw new Pkcs11AuthenticationException(CKR.CKR_USER_NOT_LOGGED_IN, method,
             $"{method}: the module accepted the login to the token in slot {(ulong)_slotId}, but its session still " +
             $"reports {reported}, not the {Describe(user, username: null)} logged in. The token may not need a login " +
-            "(TokenInfo.Flags without LoginRequired): use it without one.");
+            "(TokenInfo.Flags without LoginRequired): use it without one.")
+        { Origin = Pkcs11ErrorOrigin.Library };
     }
 
     // The token in the slot must still be the one the caller selected the slot by (a URI, a serial number, a label):
@@ -680,7 +683,7 @@ internal sealed partial class TokenLoginRecord
         int readOnly = _registry.Sessions(_slotId).ReadOnly;
         if (readOnly == 0)
             return;
-        throw Pkcs11Exception.Create(CKR.CKR_SESSION_READ_ONLY_EXISTS, method,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_SESSION_READ_ONLY_EXISTS, method,
             $"{method}: the Security Officer cannot log in to the token in slot {(ulong)_slotId} while this " +
             $"application has a read-only session open on it ({readOnly} open), as PKCS#11 forbids. Close the " +
             "read-only sessions first, or open read/write ones.");

@@ -555,7 +555,7 @@ public sealed class ContextAuthenticationTests : IDisposable
         Assert.NotEmpty(key.Sign(Ecdsa, "data"u8));
         _module.ClearCallLog();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => key.Sign(Ecdsa, "data"u8));
+        var ex = Assert.Throws<Pkcs11ContextAuthenticationException>(() => key.Sign(Ecdsa, "data"u8));
 
         Assert.Contains("disposed SecurePin", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("C_SignInit", _module.CallLog);
@@ -571,7 +571,7 @@ public sealed class ContextAuthenticationTests : IDisposable
         using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
         _module.ClearCallLog();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => key.Sign(Ecdsa, "data"u8));
+        var ex = Assert.Throws<Pkcs11ContextAuthenticationException>(() => key.Sign(Ecdsa, "data"u8));
 
         Assert.Contains("protected authentication path", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("C_SignInit", _module.CallLog);
@@ -622,9 +622,11 @@ public sealed class ContextAuthenticationTests : IDisposable
         using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
         _module.ClearCallLog();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => key.Sign(Ecdsa, "data"u8));
+        var ex = Assert.Throws<Pkcs11ContextAuthenticationException>(() => key.Sign(Ecdsa, "data"u8));
 
         Assert.Contains(nameof(ContextAuthentication), ex.Message);
+        Assert.Equal(Pkcs11ErrorOrigin.Library, ex.Origin);
+        Assert.Equal(CKR.CKR_USER_NOT_LOGGED_IN, ex.ReturnValue);
         Assert.DoesNotContain("C_SignInit", _module.CallLog);
         Assert.Empty(_module.CallLog);
     }
@@ -637,7 +639,7 @@ public sealed class ContextAuthenticationTests : IDisposable
         using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateRsa);
         _module.ClearCallLog();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => key.Decrypt(Oaep(), new byte[256]));
+        var ex = Assert.Throws<Pkcs11ContextAuthenticationException>(() => key.Decrypt(Oaep(), new byte[256]));
 
         Assert.Contains(nameof(ContextAuthentication), ex.Message);
         Assert.Empty(_module.CallLog);
@@ -746,7 +748,7 @@ public sealed class ContextAuthenticationTests : IDisposable
         using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
         _module.ClearCallLog();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => key.Sign(Ecdsa, "data"u8));
+        var ex = Assert.Throws<Pkcs11ContextAuthenticationException>(() => key.Sign(Ecdsa, "data"u8));
 
         Assert.Contains(nameof(ContextAuthentication), ex.Message);
         Assert.DoesNotContain(LoginTokenModule.ContextLogin, _module.CallLog);
@@ -845,8 +847,8 @@ public sealed class ContextAuthenticationTests : IDisposable
         Assert.NotEmpty(again.Sign(Ecdsa, "data"u8));
     }
 
-    // Each BCL-shaped adapter turns a context login that cannot be made into a CryptographicException, in every signing
-    // or decrypting method.
+    // Each BCL-shaped adapter lets a context login that cannot be made through as Pkcs11ContextAuthenticationException, a
+    // CryptographicException, in every signing or decrypting method: not wrapped, so the caller can tell it apart.
     [Fact]
     public void Adapters_NoSource_EveryMethodThrowsCryptographicException()
     {
@@ -864,7 +866,7 @@ public sealed class ContextAuthenticationTests : IDisposable
         AssertWrapped(() => rsa.Decrypt(new byte[256], RSAEncryptionPadding.OaepSHA256));
         AssertWrapped(() => ecdsa.SignHash(hash));
         using Pkcs11Key dsaKey = session.OpenKey(AlwaysAuthenticateDsa);
-#pragma warning disable KLPKCS11006 // DSA, for interop with existing keys: its adapter wraps the refusal too
+#pragma warning disable KLPKCS11006 // DSA, for interop with existing keys: its adapter lets the refusal through too
         using DSA dsa = new DSAPkcs11(dsaKey);
 #pragma warning restore KLPKCS11006
         AssertWrapped(() => dsa.CreateSignature(new byte[20]));
@@ -879,13 +881,14 @@ public sealed class ContextAuthenticationTests : IDisposable
 
         static void AssertWrapped(Action call)
         {
-            var ex = Assert.Throws<CryptographicException>(call);
-            Assert.IsType<InvalidOperationException>(ex.InnerException);
+            var ex = Assert.ThrowsAny<CryptographicException>(call);
+            Assert.IsType<Pkcs11ContextAuthenticationException>(ex);
+            Assert.Null(ex.InnerException);
         }
     }
 
     // Code written against RSA catches CryptographicException: a context login that cannot be made (here, no source)
-    // reaches it as one, with the library's own InvalidOperationException inside; the key's own methods keep theirs.
+    // reaches it as one, the same type the key's own methods throw, and says it is the caller's configuration.
     [Fact]
     public void Adapter_NoSource_ThrowsCryptographicException()
     {
@@ -894,12 +897,79 @@ public sealed class ContextAuthenticationTests : IDisposable
         using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateRsa);
         using RSA rsa = new RSAPkcs11(key);
 
-        var ex = Assert.Throws<CryptographicException>(
+        var ex = Assert.ThrowsAny<CryptographicException>(
             () => rsa.SignData([1, 2, 3], HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
 
-        Assert.IsType<InvalidOperationException>(ex.InnerException);
+        var refusal = Assert.IsType<Pkcs11ContextAuthenticationException>(ex);
+        Assert.Equal(Pkcs11ErrorTraits.CallerError, refusal.Traits);
+        Assert.True(login.IsActive);
         using Pkcs11Key ec = session.OpenKey(AlwaysAuthenticateEc);
-        Assert.Throws<InvalidOperationException>(() => ec.Sign(Ecdsa, "data"u8));
+        Assert.Throws<Pkcs11ContextAuthenticationException>(() => ec.Sign(Ecdsa, "data"u8));
+    }
+
+    // A PIN callback's own exception reaches a caller of the adapter unchanged, as it does a caller of the key.
+    [Fact]
+    public void Adapter_SourceThrows_ItsExceptionReachesTheCaller()
+    {
+        var boom = new InvalidOperationException("secret store unavailable");
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        using Pkcs11Session session = login.OpenSession();
+        session.ContextAuthentication = ContextAuthentication.FromPinSource(_ => throw boom);
+        using Pkcs11Key key = session.OpenKey(AlwaysAuthenticateEc);
+        using ECDsa ecdsa = new ECDsaPkcs11(key);
+
+        Assert.Same(boom, Assert.Throws<InvalidOperationException>(() => ecdsa.SignHash(SHA256.HashData([1, 2, 3]))));
+    }
+
+    // The session's guard against a second operation from another thread is the BCL's misuse-of-state exception, and
+    // reaches a caller holding the adapter as RSA or ECDsa as one: not turned into a CryptographicException, which would
+    // read as a token failure. Here the key needs a context login, configured, so the refusal comes after it is fetched.
+    [Fact]
+    public void Adapter_SessionBusyOnAnotherThread_ThrowsInvalidOperationException()
+    {
+        using Pkcs11Login login = Slot.Login(TokenUser.User, _pin);
+        using Pkcs11Session session = login.OpenSession();
+        session.ContextAuthentication = RightPin();
+        using Pkcs11Key rsaKey = session.OpenKey(AlwaysAuthenticateRsa);
+        using Pkcs11Key ecKey = session.OpenKey(OrdinaryEc);
+        using RSA rsa = new RSAPkcs11(rsaKey);
+        using ECDsa ecdsa = new ECDsaPkcs11(ecKey);
+        byte[] hash = SHA256.HashData([1, 2, 3]);
+
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using (session.Core.AcquireExclusive())
+            {
+                held.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+        });
+        holder.Start();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken), "the lease was never taken");
+        _module.ClearCallLog();
+        try
+        {
+            AssertBusy(() => rsa.SignHash(hash, HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+            AssertBusy(() => rsa.Decrypt(new byte[256], RSAEncryptionPadding.OaepSHA256));
+            AssertBusy(() => ecdsa.SignHash(hash));
+            Assert.Empty(_module.CallLog);
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(holder.Join(TimeSpan.FromSeconds(30)), "the holder did not finish");
+        }
+
+        // Once the other thread is done, the same adapter signs.
+        Assert.NotEmpty(ecdsa.SignHash(hash));
+
+        static void AssertBusy(Action call)
+        {
+            var ex = Assert.Throws<InvalidOperationException>(call);
+            Assert.Contains("Concurrent access", ex.Message, StringComparison.Ordinal);
+        }
     }
 
     // A PIN the caller keeps: used for every operation and never disposed by the library.

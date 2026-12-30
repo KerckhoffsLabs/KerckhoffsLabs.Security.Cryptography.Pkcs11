@@ -118,7 +118,7 @@ internal sealed partial class Pkcs11SessionCore
             // CKR_BUFFER_TOO_SMALL maps to Pkcs11ArgumentException, which says so. Callers that know
             // the size pass expectedCiphertextLen and never reach this path.
             if (ctLen == (NativeCULong)0)
-                throw Pkcs11Exception.Create(CKR.CKR_BUFFER_TOO_SMALL,
+                throw Pkcs11Exception.FromLibrary(CKR.CKR_BUFFER_TOO_SMALL,
                     "C_EncapsulateKey (length probe reported no size — pass expectedCiphertextLen)");
 
             ct = new byte[ReportedLength.ForAllocation(ctLen, OpEncapsulateKey)];

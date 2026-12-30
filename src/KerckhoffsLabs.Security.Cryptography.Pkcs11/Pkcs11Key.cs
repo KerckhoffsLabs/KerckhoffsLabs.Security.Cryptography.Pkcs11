@@ -395,7 +395,7 @@ public sealed partial class Pkcs11Key : IDisposable
             : PrivateHandle;
 
         if (handle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.GetAttributeValue (no readable handle)");
 
         return _session.Core.GetAttributeValue(handle, types);
@@ -434,7 +434,7 @@ public sealed partial class Pkcs11Key : IDisposable
         };
 
         if (handle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 part == KeyHandlePart.Private
                     ? "Pkcs11Key.GetAttributeValue (the key has no private-key or secret-key object)"
                     : "Pkcs11Key.GetAttributeValue (the key has no public-key object)");
@@ -791,7 +791,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ObjectDisposedException">Thrown if the key has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> is <see langword="null"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
-    /// <exception cref="InvalidOperationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
+    /// <exception cref="Pkcs11ContextAuthenticationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
     /// and its session has no <see cref="Pkcs11Session.ContextAuthentication"/>, or has the pinpad on a token without
     /// a protected authentication path, or its PIN callback returned no PIN or a disposed one: refused before
     /// <c>C_SignInit</c>.</exception>
@@ -810,7 +810,7 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(mechanism);
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.Sign (no private handle)");
 
         return _session.Core.Sign(mechanism, PrivateHandle, data, context);
@@ -845,7 +845,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="destination"/> overlaps <paramref name="data"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
-    /// <exception cref="InvalidOperationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
+    /// <exception cref="Pkcs11ContextAuthenticationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
     /// and its session has no <see cref="Pkcs11Session.ContextAuthentication"/>, or has the pinpad on a token without
     /// a protected authentication path, or its PIN callback returned no PIN or a disposed one: refused before
     /// <c>C_SignInit</c>.</exception>
@@ -864,7 +864,7 @@ public sealed partial class Pkcs11Key : IDisposable
         using var use = Use();
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.TrySign (no private handle)");
 
         bool written = _session.Core.TrySign(mechanism, PrivateHandle, data, destination, context, out bytesWritten);
@@ -928,7 +928,7 @@ public sealed partial class Pkcs11Key : IDisposable
                 return VerifyEcInManaged(mechanism, ecParams.Value, data, signature);
         }
 
-        throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
             "Pkcs11Key.Verify (no public handle and synthesis unavailable)");
     }
 
@@ -950,7 +950,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="NotSupportedException"><paramref name="hash"/> is none of the hashes above.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException"><paramref name="digest"/> is not the length of a <paramref name="hash"/> digest.</exception>
     /// <exception cref="CryptoPolicyViolationException">The session's <see cref="Pkcs11Session.Policy"/> refuses the combined mechanism.</exception>
-    /// <exception cref="InvalidOperationException">As for <see cref="Sign"/>: a <c>CKA_ALWAYS_AUTHENTICATE</c> key whose
+    /// <exception cref="Pkcs11ContextAuthenticationException">As for <see cref="Sign"/>: a <c>CKA_ALWAYS_AUTHENTICATE</c> key whose
     /// context login cannot be made.</exception>
     /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when the key carries no private handle; otherwise propagated from the underlying <c>C_Sign</c> call.</exception>
     public byte[] SignPkcs1Digest(System.Security.Cryptography.HashAlgorithmName hash, ReadOnlySpan<byte> digest)
@@ -959,7 +959,7 @@ public sealed partial class Pkcs11Key : IDisposable
         using var use = Use();
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.SignPkcs1Digest (no private handle)");
 
         return _session.Core.SignPkcs1Digest(hash, PrivateHandle, digest, context);
@@ -998,7 +998,7 @@ public sealed partial class Pkcs11Key : IDisposable
             return rsa.VerifyHash(digest, signature, hash, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
         }
 
-        throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
             "Pkcs11Key.VerifyPkcs1Digest (no public handle and synthesis unavailable)");
     }
 
@@ -1079,7 +1079,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> is <see langword="null"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">Thrown, with an RSA PKCS#1 v1.5 or OAEP mechanism, if <paramref name="ciphertext"/> is not the length of the key's modulus, or its value is not less than the modulus.</exception>
-    /// <exception cref="InvalidOperationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
+    /// <exception cref="Pkcs11ContextAuthenticationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
     /// and its session has no <see cref="Pkcs11Session.ContextAuthentication"/>, or has the pinpad on a token without
     /// a protected authentication path, or its PIN callback returned no PIN or a disposed one: refused before
     /// <c>C_DecryptInit</c>.</exception>
@@ -1127,7 +1127,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ArgumentException">Thrown if <paramref name="destination"/> overlaps <paramref name="ciphertext"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">Thrown, with an RSA PKCS#1 v1.5 or OAEP mechanism, if <paramref name="ciphertext"/> is not the length of the key's modulus, or its value is not less than the modulus.</exception>
-    /// <exception cref="InvalidOperationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
+    /// <exception cref="Pkcs11ContextAuthenticationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
     /// and its session has no <see cref="Pkcs11Session.ContextAuthentication"/>, or has the pinpad on a token without
     /// a protected authentication path, or its PIN callback returned no PIN or a disposed one: refused before
     /// <c>C_DecryptInit</c>.</exception>
@@ -1157,7 +1157,7 @@ public sealed partial class Pkcs11Key : IDisposable
     {
         ObjectHandle handle = IsAsymmetricKeyType(_keyType) ? PublicHandle : PrivateHandle;
         if (handle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID, $"{operation} (handle unavailable)");
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID, $"{operation} (handle unavailable)");
         return handle;
     }
 
@@ -1165,7 +1165,7 @@ public sealed partial class Pkcs11Key : IDisposable
     private ObjectHandle DecryptingHandle(string operation)
     {
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID, $"{operation} (no private handle)");
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID, $"{operation} (no private handle)");
         return PrivateHandle;
     }
 
@@ -1219,7 +1219,7 @@ public sealed partial class Pkcs11Key : IDisposable
 
         ObjectHandle handle = IsAsymmetricKeyType(_keyType) ? PublicHandle : PrivateHandle;
         if (handle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.MessageEncrypt (handle unavailable)");
 
         return _session.Core.MessageEncrypt(mechanism, handle, messageParams, associatedData, plaintext);
@@ -1232,7 +1232,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ObjectDisposedException">Thrown if the key has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> or <paramref name="messageParams"/> is <see langword="null"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
-    /// <exception cref="InvalidOperationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
+    /// <exception cref="Pkcs11ContextAuthenticationException">The key has <c>CKA_ALWAYS_AUTHENTICATE</c> (<see cref="AlwaysAuthenticate"/>)
     /// and its session has no <see cref="Pkcs11Session.ContextAuthentication"/>, or has the pinpad on a token without
     /// a protected authentication path, or its PIN callback returned no PIN or a disposed one: refused before
     /// <c>C_MessageDecryptInit</c>.</exception>
@@ -1257,7 +1257,7 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(messageParams);
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.MessageDecrypt (no private handle)");
 
         return _session.Core.MessageDecrypt(mechanism, PrivateHandle, messageParams, associatedData, ciphertext, context);
@@ -1287,7 +1287,7 @@ public sealed partial class Pkcs11Key : IDisposable
 
         ObjectHandle wrapHandle = IsAsymmetricKeyType(_keyType) ? PublicHandle : PrivateHandle;
         if (wrapHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.Wrap (wrapping-key handle unavailable)");
 
         // The target's half goes in this call too: its accessor refuses it once its login has ended.
@@ -1295,7 +1295,7 @@ public sealed partial class Pkcs11Key : IDisposable
             ? targetKey.PublicHandle
             : targetKey.PrivateHandle;
         if (targetHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.Wrap (target-key handle unavailable)");
 
         return _session.Core.WrapKey(mechanism, wrapHandle, targetHandle);
@@ -1325,7 +1325,7 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(template);
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.Unwrap (no private handle)");
 
         ObjectHandle resulting = _session.Core.UnwrapKey(
@@ -1380,7 +1380,7 @@ public sealed partial class Pkcs11Key : IDisposable
         {
             if (!attrs[0].CannotBeRead)
                 return KeepRsaModulus(attrs[0].GetValueAsByteArray())
-                    ?? throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_VALUE_INVALID, "Pkcs11Key.Decrypt (RSA modulus is zero)");
+                    ?? throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_VALUE_INVALID, "Pkcs11Key.Decrypt (RSA modulus is zero)");
         }
 
         RsaModulus fromSize = KeySize is int bits ? new(null, (bits + 7) / 8) : RsaModulus.Unknown;
@@ -1437,7 +1437,7 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(sharedSecretTemplate);
 
         if (PublicHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.EncapsulateKey (no public handle)");
 
         var (ct, sharedHandle) = _session.Core.EncapsulateKey(
@@ -1473,7 +1473,7 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(sharedSecretTemplate);
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.DecapsulateKey (no private handle)");
 
         ObjectHandle sharedHandle = _session.Core.DecapsulateKey(
@@ -1605,7 +1605,7 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(template);
 
         if (PrivateHandle.IsInvalid)
-            throw Pkcs11Exception.Create(CKR.CKR_OBJECT_HANDLE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_OBJECT_HANDLE_INVALID,
                 "Pkcs11Key.Derive (no private handle)");
 
         ObjectHandle resulting = _session.Core.DeriveKey(
@@ -1714,7 +1714,7 @@ public sealed partial class Pkcs11Key : IDisposable
             && p.HashAlg == hashAlg && p.Mgf == mgf && p.SaltLength == saltLength)
             return;
 
-        throw Pkcs11Exception.Create(CKR.CKR_MECHANISM_PARAM_INVALID,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_MECHANISM_PARAM_INVALID,
             $"Pkcs11Key.Verify (managed verify of {mechanism.Type} requires CkmRsaPkcsPssParams({hashAlg}, {mgf}, {saltLength}); " +
             "provide a CKO_PUBLIC_KEY companion on the token to verify under other parameters)");
     }

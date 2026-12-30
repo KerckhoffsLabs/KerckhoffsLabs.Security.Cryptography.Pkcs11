@@ -514,9 +514,9 @@ public sealed class Pkcs11KeyAsymmetricTests
         using var alice = session.GenerateEcKeyAgreementKeyPair(Pkcs11ECCurve.CreateFromValue(P256));
         using var bob = ECDiffieHellman.Create(BclECCurve.NamedCurves.nistP256);
 
-        var ex = Assert.Throws<CryptographicException>(() => alice.DeriveRawSecret(bob.ExportSubjectPublicKeyInfo()));
+        var ex = Assert.Throws<Pkcs11ModuleContractException>(() => alice.DeriveRawSecret(bob.ExportSubjectPublicKeyInfo()));
 
-        Assert.Contains("31-byte", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("31-byte shared secret", ex.Message, StringComparison.Ordinal);
     }
 
     // The export check runs before the peer is looked at: even garbage gets the policy refusal.

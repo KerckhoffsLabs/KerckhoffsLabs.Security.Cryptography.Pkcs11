@@ -93,7 +93,7 @@ public sealed class SlotTokenDispatchTests
         using var module = new SlotModule { OverReports = true };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetSlotList(true, new NativeCULong[4], out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetSlotList(true, new NativeCULong[4], out _));
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class SlotTokenDispatchTests
         using var module = new SlotModule { OverReports = true };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetMechanismList((NativeCULong)Slot, new CKM[4], out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetMechanismList((NativeCULong)Slot, new CKM[4], out _));
     }
 
     [Fact]
@@ -111,8 +111,8 @@ public sealed class SlotTokenDispatchTests
         using var module = new SlotModule { QueryReports = NativeCULong.MaxValue };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetSlotList(true, [], out _));
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetMechanismList((NativeCULong)Slot, [], out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetSlotList(true, [], out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetMechanismList((NativeCULong)Slot, [], out _));
     }
 
     // An info struct reaches the module zeroed, every time, so a module that ORs its flags into the caller's struct

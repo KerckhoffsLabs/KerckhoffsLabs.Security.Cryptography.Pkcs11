@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
@@ -74,7 +75,7 @@ public sealed class TokenHashFinalTests
         byte[] destination = new byte[64];
         destination.AsSpan().Fill(0xCC);
 
-        Assert.Throws<CryptographicException>(() => algorithm.TryComputeHash(Data, destination, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => algorithm.TryComputeHash(Data, destination, out _));
 
         Assert.All(destination.AsSpan(0, 32).ToArray(), b => Assert.Equal(0, b));
     }

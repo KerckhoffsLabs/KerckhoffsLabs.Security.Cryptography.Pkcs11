@@ -952,7 +952,8 @@ public sealed class Pkcs11Library : IDisposable
             0 => throw new Pkcs11TokenException(
                 CKR.CKR_TOKEN_NOT_PRESENT,
                 Pkcs11Operations.OpGetTokenInfo,
-                $"No present token has {what}."),
+                $"No present token has {what}.")
+            { Origin = Pkcs11ErrorOrigin.Library },
             _ => throw new Pkcs11AmbiguousTokenException(
                 Pkcs11Operations.OpGetTokenInfo,
                 $"More than one token has {what}: slots {string.Join(", ", matches.Select(m => m.Slot.SlotId))}. "

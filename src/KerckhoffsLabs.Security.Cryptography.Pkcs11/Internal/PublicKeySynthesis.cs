@@ -49,7 +49,7 @@ internal static class PublicKeySynthesis
     {
         if (value.AsSpan().ContainsAnyExcept((byte)0))
             return value;
-        throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
             $"{operation} (the token returned {(value.Length == 0 ? "an empty" : "a zero")} {attribute})");
     }
 

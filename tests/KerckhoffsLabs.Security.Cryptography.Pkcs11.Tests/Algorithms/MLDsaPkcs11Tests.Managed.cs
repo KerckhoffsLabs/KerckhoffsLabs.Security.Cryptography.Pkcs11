@@ -299,8 +299,9 @@ public sealed class MLDsaPkcs11Tests_Managed
         using var mldsa = new MLDsaPkcs11(key);
         int expected = MLDsaAlgorithm.MLDsa44.SignatureSizeInBytes;
 
-        var ex = Assert.Throws<CryptographicException>(() => mldsa.SignData([1, 2, 3]));
-        Assert.Contains($"{expected + lengthDelta}-byte", ex.Message, StringComparison.Ordinal);
+        var ex = Assert.Throws<Pkcs11ModuleContractException>(() => mldsa.SignData([1, 2, 3]));
+        Assert.Equal("C_Sign", ex.Method);
+        Assert.Contains($"{expected + lengthDelta}-byte ML-DSA signature", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact(SkipUnless = nameof(MLDsa.IsSupported), SkipType = typeof(MLDsa), Skip = "Requires " + nameof(MLDsa.IsSupported))]
@@ -313,7 +314,8 @@ public sealed class MLDsaPkcs11Tests_Managed
             : (CKR.CKR_OK, new byte[1]), publicOnly: true);
         using var mldsa = new MLDsaPkcs11(key);
 
-        var ex = Assert.ThrowsAny<Pkcs11Exception>(() => mldsa.ExportMLDsaPublicKey());
-        Assert.Equal(CKR.CKR_GENERAL_ERROR, ex.ReturnValue);
+        var ex = Assert.Throws<Pkcs11ModuleContractException>(() => mldsa.ExportMLDsaPublicKey());
+        Assert.Equal(Pkcs11ErrorOrigin.Module, ex.Origin);
+        Assert.Contains("1-byte public key", ex.Message, StringComparison.Ordinal);
     }
 }

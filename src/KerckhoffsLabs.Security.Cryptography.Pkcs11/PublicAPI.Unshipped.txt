@@ -2422,3 +2422,11 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Session.GenerateBytes(Kerckhof
 KerckhoffsLabs.Security.Cryptography.Pkcs11.SecurePassword.SecurePassword(System.ReadOnlySpan<char> password, System.Text.Encoding! encoding) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key.TrySign(KerckhoffsLabs.Security.Cryptography.Pkcs11.Mechanism! mechanism, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Session.TryDigest(KerckhoffsLabs.Security.Cryptography.Pkcs11.Mechanism! mechanism, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorOrigin
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorOrigin.Module = 0 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorOrigin
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorOrigin.Library = 1 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorOrigin
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11Exception.Origin.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorOrigin
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ContextAuthenticationException
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ContextAuthenticationException.Pkcs11ContextAuthenticationException(string! method, string? message) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ModuleContractException
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ModuleContractException.Pkcs11ModuleContractException(string! method, string? message) -> void

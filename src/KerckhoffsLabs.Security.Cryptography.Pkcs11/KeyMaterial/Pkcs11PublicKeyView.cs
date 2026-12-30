@@ -26,11 +26,11 @@ internal static class Pkcs11PublicKeyView
     {
         using var attrs = key.GetAttributeValue(CKA.CKA_EC_POINT, CKA.CKA_EC_PARAMS);
         if (attrs[0].CannotBeRead || attrs[1].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 $"{operationName} (CKA_EC_POINT / CKA_EC_PARAMS not readable from any available handle)");
 
         if (!EcPointEncoding.TryParsePublicKey(attrs[0].GetValueAsByteArray(), attrs[1].GetValueAsByteArray(), out ECParameters ec))
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_VALUE_INVALID,
                 $"{operationName} (CKA_EC_POINT / CKA_EC_PARAMS could not be parsed as a named-curve uncompressed point)");
         return ec;
     }

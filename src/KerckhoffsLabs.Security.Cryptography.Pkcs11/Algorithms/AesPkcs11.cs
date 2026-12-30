@@ -127,7 +127,7 @@ public sealed class AesPkcs11 : Aes
 
         byte[] wrapped = _key.Encrypt(new Mechanism(CKM.CKM_AES_KEY_WRAP_KWP), source);
         if (wrapped.Length != destination.Length)
-            throw new CryptographicException($"The token returned a {wrapped.Length}-byte key wrap; expected {destination.Length} bytes.");
+            throw ModuleOutput.WrongLength("C_Encrypt", "AES key wrap", wrapped.Length, destination.Length);
         wrapped.CopyTo(destination);
     }
 
@@ -168,7 +168,7 @@ public sealed class AesPkcs11 : Aes
         try
         {
             if (unwrapped.Length > destination.Length)
-                throw new CryptographicException($"The token returned a {unwrapped.Length}-byte key; at most {destination.Length} bytes fit.");
+                throw ModuleOutput.Exceeds("C_Decrypt", "unwrapped key", unwrapped.Length, destination.Length);
             unwrapped.CopyTo(destination);
             return unwrapped.Length;
         }
@@ -208,7 +208,8 @@ public sealed class AesPkcs11 : Aes
                 // length of a single-part CFB C_Encrypt as the caller passed it, the size of the buffer, so a
                 // longer reported length counts only the input's; a shorter one is an output CFB cannot give.
                 if (length < input.Length)
-                    throw new CryptographicException($"The token returned {length} bytes of CFB output for {input.Length} bytes of input.");
+                    throw ModuleOutput.WrongLength(encrypt ? "C_Encrypt" : "C_Decrypt",
+                        "CFB output", length, input.Length);
                 length = input.Length;
             }
             if (length > destination.Length)

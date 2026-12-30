@@ -66,7 +66,7 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
     {
         var mechanism = new Mechanism(CKM.CKM_CHACHA20_POLY1305,
             new CkmSalsa20ChaCha20Poly1305Params(nonce, associatedData, nonceLengthInBits));
-        AeadEncryption.EncryptConcatenated(_key, mechanism, plaintext, ciphertext, tag, "ChaCha20-Poly1305 encrypt");
+        AeadEncryption.EncryptConcatenated(_key, mechanism, plaintext, ciphertext, tag, "ChaCha20-Poly1305");
     }
 
     private void DecryptClassic(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
@@ -74,7 +74,7 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
     {
         var mechanism = new Mechanism(CKM.CKM_CHACHA20_POLY1305,
             new CkmSalsa20ChaCha20Poly1305Params(nonce, associatedData, nonceLengthInBits));
-        AeadDecryption.DecryptConcatenated(_key, mechanism, ciphertext, tag, plaintext, "ChaCha20-Poly1305 decrypt");
+        AeadDecryption.DecryptConcatenated(_key, mechanism, ciphertext, tag, plaintext, "ChaCha20-Poly1305");
     }
 
     private static void ValidateNonceAndTag(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> tag)
@@ -159,8 +159,8 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         var mech = new Mechanism(CKM.CKM_CHACHA20_POLY1305);
         byte[] ct = _key.MessageEncrypt(mech, msgParams, associatedData, plaintext);
         if (ct.Length != plaintext.Length)
-            throw new InvalidOperationException(
-                $"ChaCha20-Poly1305 message encrypt returned {ct.Length} bytes; expected {plaintext.Length}.");
+            throw ModuleOutput.WrongLength("C_EncryptMessage", "ChaCha20-Poly1305 ciphertext",
+                ct.Length, plaintext.Length);
         ct.CopyTo(ciphertext);
         msgParams.CopyTagTo(tag);
     }
@@ -241,8 +241,8 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         try
         {
             if (pt.Length != plaintext.Length)
-                throw new InvalidOperationException(
-                    $"ChaCha20-Poly1305 message decrypt returned {pt.Length} bytes; expected {plaintext.Length}.");
+                throw ModuleOutput.WrongLength("C_DecryptMessage", "ChaCha20-Poly1305 plaintext",
+                    pt.Length, plaintext.Length);
             pt.CopyTo(plaintext);
         }
         finally

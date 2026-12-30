@@ -67,7 +67,7 @@ internal static class EcdhPeerValidator
     {
         using var attrs = key.GetAttributeValue(CKA.CKA_EC_PARAMS);
         if (attrs.Count == 0 || attrs[0].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 $"{operationName} (local CKA_EC_PARAMS not readable — cannot validate the peer's curve)");
         return key.Session.Library.CurveCatalog.Resolve(Pkcs11ECCurve.FromEcParams(attrs[0].GetValueAsByteArray()));
     }
@@ -77,7 +77,7 @@ internal static class EcdhPeerValidator
     {
         string? peerOid = peer.Curve.Oid?.Value;
         if (peerOid is null || !string.Equals(peerOid, localCurve.Oid, StringComparison.Ordinal))
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer public key is on curve {peer.Curve.Oid?.FriendlyName ?? peerOid ?? "unknown"}, expected {localCurve.FriendlyName ?? localCurve.Oid})");
     }
 
@@ -104,7 +104,7 @@ internal static class EcdhPeerValidator
     private static void CheckCoordinateLength(int fieldSizeBytes, byte[] x, byte[] y, string operationName)
     {
         if (x.Length != fieldSizeBytes || y.Length != fieldSizeBytes)
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer coordinate length {x.Length}/{y.Length} bytes does not match the curve's {fieldSizeBytes}-byte field size)");
     }
 
@@ -123,7 +123,7 @@ internal static class EcdhPeerValidator
         }
         catch (Exception ex) when (ex is CryptographicException or PlatformNotSupportedException)
         {
-            throw Pkcs11Exception.Create(CKR.CKR_ARGUMENTS_BAD,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ARGUMENTS_BAD,
                 $"{operationName} (peer public key point does not satisfy the curve equation)");
         }
     }

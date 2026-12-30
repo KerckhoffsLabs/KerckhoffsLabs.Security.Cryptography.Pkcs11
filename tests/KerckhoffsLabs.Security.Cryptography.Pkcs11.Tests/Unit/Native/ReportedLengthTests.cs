@@ -24,7 +24,7 @@ public sealed class ReportedLengthTests
     {
         using var fake = new LyingFake { Length = 64, FillReports = (NativeCULong)65UL };
 
-        var e = Assert.Throws<Pkcs11UnclassifiedException>(() => Session(fake).Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
+        var e = Assert.Throws<Pkcs11ModuleContractException>(() => Session(fake).Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
 
         Assert.Equal("C_Sign", e.Method);
     }
@@ -34,7 +34,7 @@ public sealed class ReportedLengthTests
     {
         using var fake = new LyingFake { ProbeReports = Unavailable };
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => Session(fake).Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
+        Assert.Throws<Pkcs11ModuleContractException>(() => Session(fake).Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
         Assert.Equal(1, fake.SignCalls);
     }
 
@@ -43,7 +43,7 @@ public sealed class ReportedLengthTests
     {
         using var fake = new LyingFake { ProbeReports = (NativeCULong)((ulong)Array.MaxLength + 1) };
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => Session(fake).Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
+        Assert.Throws<Pkcs11ModuleContractException>(() => Session(fake).Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
     }
 
     /// <summary>
@@ -76,7 +76,7 @@ public sealed class ReportedLengthTests
     {
         using var fake = new LyingFake { FillReports = (NativeCULong)4096UL };
 
-        var e = Assert.Throws<Pkcs11UnclassifiedException>(() => Session(fake).Decrypt(Gcm(), new ObjectHandle(1), new byte[32]));
+        var e = Assert.Throws<Pkcs11ModuleContractException>(() => Session(fake).Decrypt(Gcm(), new ObjectHandle(1), new byte[32]));
 
         Assert.Equal("C_Decrypt", e.Method);
     }
@@ -86,7 +86,7 @@ public sealed class ReportedLengthTests
     {
         using var fake = new LyingFake { FillReports = (NativeCULong)4096UL };
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => Session(fake).Encrypt(Gcm(), new ObjectHandle(1), new byte[32]));
+        Assert.Throws<Pkcs11ModuleContractException>(() => Session(fake).Encrypt(Gcm(), new ObjectHandle(1), new byte[32]));
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class ReportedLengthTests
         using var fake = new LyingFake { FillReports = (NativeCULong)5UL };
         var session = Session(fake);
 
-        var e = Assert.Throws<Pkcs11UnclassifiedException>(() => session.FindObjects(2));
+        var e = Assert.Throws<Pkcs11ModuleContractException>(() => session.FindObjects(2));
 
         Assert.Equal("C_FindObjects", e.Method);
     }
@@ -107,7 +107,7 @@ public sealed class ReportedLengthTests
         var slot = new Pkcs11Slot(fake.Library, 0);
 
         // Padding used to add CKM 0, CKM_RSA_PKCS_KEY_PAIR_GEN, a mechanism the module never listed.
-        Assert.Throws<Pkcs11UnclassifiedException>(() => slot.GetMechanismList());
+        Assert.Throws<Pkcs11ModuleContractException>(() => slot.GetMechanismList());
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ReportedLengthTests
     {
         using var fake = new LyingFake { ProbeReports = Unavailable };
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => new Pkcs11Slot(fake.Library, 0).GetMechanismList());
+        Assert.Throws<Pkcs11ModuleContractException>(() => new Pkcs11Slot(fake.Library, 0).GetMechanismList());
     }
 
     private static Pkcs11SessionCore Session(LyingFake fake) => fake.OpenSessionCore();

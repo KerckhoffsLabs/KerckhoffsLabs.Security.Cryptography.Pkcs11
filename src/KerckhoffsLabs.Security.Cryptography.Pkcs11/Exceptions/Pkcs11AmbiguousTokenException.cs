@@ -14,15 +14,23 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 /// </para>
 /// <para>
 /// Raised by the library itself, as <see cref="Pkcs11AmbiguousObjectException"/> is for objects: every call succeeded,
-/// so <see cref="Pkcs11Exception.ReturnValue"/> is <see cref="CKR.CKR_OK"/>.
+/// so <see cref="Pkcs11Exception.Origin"/> is <see cref="Pkcs11ErrorOrigin.Library"/> and
+/// <see cref="Pkcs11Exception.ReturnValue"/> is <see cref="CKR.CKR_OK"/>.
 /// </para>
 /// </remarks>
-/// <param name="method">Name of the PKCS#11 function whose answers matched more than one token.</param>
-/// <param name="message">Optional explanatory message.</param>
-/// <param name="slotIds">The slots holding a matching token.</param>
-public sealed class Pkcs11AmbiguousTokenException(string method, string? message, IReadOnlyList<SlotId> slotIds)
-    : Pkcs11Exception(CKR.CKR_OK, method, message)
+public sealed class Pkcs11AmbiguousTokenException : Pkcs11Exception
 {
+    /// <summary>Initializes a new instance for a lookup that matched more than one token.</summary>
+    /// <param name="method">Name of the PKCS#11 function whose answers matched more than one token.</param>
+    /// <param name="message">Optional explanatory message.</param>
+    /// <param name="slotIds">The slots holding a matching token.</param>
+    public Pkcs11AmbiguousTokenException(string method, string? message, IReadOnlyList<SlotId> slotIds)
+        : base(CKR.CKR_OK, method, message)
+    {
+        SlotIds = slotIds ?? [];
+        Origin = Pkcs11ErrorOrigin.Library;
+    }
+
     /// <summary>The slots holding a matching token.</summary>
-    public IReadOnlyList<SlotId> SlotIds { get; } = slotIds ?? [];
+    public IReadOnlyList<SlotId> SlotIds { get; }
 }

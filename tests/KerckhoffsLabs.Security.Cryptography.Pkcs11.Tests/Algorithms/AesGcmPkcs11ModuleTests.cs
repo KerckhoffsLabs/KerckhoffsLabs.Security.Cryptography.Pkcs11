@@ -1,5 +1,6 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
@@ -32,22 +33,22 @@ public sealed class AesGcmPkcs11ModuleTests
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void SinglePart_Encrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertEncryptRefused(new IdentityAeadModule { Delta = delta }, "AES-GCM encrypt returned");
+        AssertEncryptRefused(new IdentityAeadModule { Delta = delta }, "C_Encrypt");
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void MessageApi_Encrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertEncryptRefused(new IdentityAeadMessageModule { Delta = delta }, "AES-GCM message encrypt returned");
+        AssertEncryptRefused(new IdentityAeadMessageModule { Delta = delta }, "C_EncryptMessage");
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void SinglePart_Decrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertDecryptRefused(new IdentityAeadModule { Delta = delta }, "AES-GCM decrypt returned", cleared: true);
+        AssertDecryptRefused(new IdentityAeadModule { Delta = delta }, "C_Decrypt", cleared: true);
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void MessageApi_Decrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertDecryptRefused(new IdentityAeadMessageModule { Delta = delta }, "AES-GCM message decrypt returned", cleared: false);
+        AssertDecryptRefused(new IdentityAeadMessageModule { Delta = delta }, "C_DecryptMessage", cleared: false);
 
     private static void AssertRoundTrips(IdentityAeadModule module)
     {
@@ -67,7 +68,7 @@ public sealed class AesGcmPkcs11ModuleTests
         }
     }
 
-    private static void AssertEncryptRefused(IdentityAeadModule module, string message)
+    private static void AssertEncryptRefused(IdentityAeadModule module, string method)
     {
         using (module)
         {
@@ -75,9 +76,9 @@ public sealed class AesGcmPkcs11ModuleTests
             {
                 byte[] ciphertext = Filled(Payload.Length);
                 byte[] tag = Filled(TagSize);
-                var ex = Assert.Throws<InvalidOperationException>(() =>
+                var ex = Assert.Throws<Pkcs11ModuleContractException>(() =>
                     aesGcm.Encrypt(Nonce, Payload, ciphertext, tag));
-                Assert.StartsWith(message, ex.Message, StringComparison.Ordinal);
+                Assert.Equal(method, ex.Method);
                 Assert.Equal(Filled(Payload.Length), ciphertext);
                 Assert.Equal(Filled(TagSize), tag);
             });
@@ -85,16 +86,16 @@ public sealed class AesGcmPkcs11ModuleTests
     }
 
     // The plaintext buffer after the refusal: cleared, or untouched.
-    private static void AssertDecryptRefused(IdentityAeadModule module, string message, bool cleared)
+    private static void AssertDecryptRefused(IdentityAeadModule module, string method, bool cleared)
     {
         using (module)
         {
             WithAdapter(module, aesGcm =>
             {
                 byte[] plaintext = Filled(Payload.Length);
-                var ex = Assert.Throws<InvalidOperationException>(() =>
+                var ex = Assert.Throws<Pkcs11ModuleContractException>(() =>
                     aesGcm.Decrypt(Nonce, Payload, new byte[TagSize], plaintext));
-                Assert.StartsWith(message, ex.Message, StringComparison.Ordinal);
+                Assert.Equal(method, ex.Method);
                 Assert.Equal(cleared ? new byte[Payload.Length] : Filled(Payload.Length), plaintext);
             });
         }

@@ -349,7 +349,8 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
                     $"{Pkcs11Operations.OpInitToken}: the token in slot {(ulong)_slotId} refused this Security Officer " +
                     "PIN before, so it was not sent again: each wrong PIN costs one of the PIN's retries, and repeating " +
                     "it would lock the PIN. Fix the PIN's source. If the token's SO PIN was changed outside this library, " +
-                    "call ForgetRefusedPins().");
+                    "call ForgetRefusedPins().")
+                { Origin = Pkcs11ErrorOrigin.Library };
             }
             CKR answer = _pkcs11Library.C_InitToken(_slotId, soPin.Pin, tokenLabel);
             // CKR_PIN_INCORRECT: not the SO PIN of a token initialized before (a retry spent). CKR_PIN_INVALID and
@@ -513,7 +514,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
         if (access != SessionAccess.ReadWrite || core.IsReadWrite)
             return core;
         core.Dispose();
-        throw Pkcs11Exception.Create(CKR.CKR_TOKEN_WRITE_PROTECTED, Pkcs11Operations.OpOpenSession,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_TOKEN_WRITE_PROTECTED, Pkcs11Operations.OpOpenSession,
             $"{Pkcs11Operations.OpOpenSession}: asked for a read/write session, the module opened a read-only one on slot " +
             $"{(ulong)_slotId} (the token or slot allows no writes). Open a read-only session (SessionAccess.ReadOnly).");
     }
@@ -835,7 +836,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
         (int readOnly, int readWrite) = TokenLoginRegistry.Of(_pkcs11Library.Module).Sessions(_slotId);
         if (readOnly + readWrite == 0)
             return;
-        throw Pkcs11Exception.Create(CKR.CKR_SESSION_EXISTS, Pkcs11Operations.OpInitToken,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_SESSION_EXISTS, Pkcs11Operations.OpInitToken,
             $"{Pkcs11Operations.OpInitToken}: this application has {readOnly + readWrite} session(s) open on the token " +
             $"in slot {(ulong)_slotId} (a login keeps one of its own). Dispose every session and login on it first.");
     }
@@ -874,7 +875,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
         // logged in. Known from the login record; an SO login made outside the library is left to the module.
         if (!readWrite && LoginRecord.User == TokenUser.SecurityOfficer)
         {
-            throw Pkcs11Exception.Create(CKR.CKR_SESSION_READ_WRITE_SO_EXISTS, Pkcs11Operations.OpOpenSession,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_SESSION_READ_WRITE_SO_EXISTS, Pkcs11Operations.OpOpenSession,
                 $"{Pkcs11Operations.OpOpenSession}: the Security Officer is logged in to the token in slot {(ulong)_slotId} " +
                 "through this application, and PKCS#11 allows no read-only session then. Open a read/write session, or " +
                 "dispose the SO login first.");

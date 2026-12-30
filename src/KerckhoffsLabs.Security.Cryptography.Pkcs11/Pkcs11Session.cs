@@ -987,7 +987,7 @@ public sealed partial class Pkcs11Session : IDisposable
     {
         using var attrs = _core.GetAttributeValue(handle, [CKA.CKA_VALUE, CKA.CKA_LABEL, CKA.CKA_ID, CKA.CKA_PRIVATE]);
         if (attrs[0].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Certificate (CKA_VALUE unreadable)");
 
         var certificate = X509CertificateLoader.LoadCertificate(attrs[0].GetValueAsByteArray());
@@ -1425,7 +1425,7 @@ public sealed partial class Pkcs11Session : IDisposable
     {
         if (Access != SessionAccess.ReadOnly)
             return;
-        throw Pkcs11Exception.Create(CKR.CKR_SESSION_READ_ONLY, Pkcs11Operations.OpSetPIN,
+        throw Pkcs11Exception.FromLibrary(CKR.CKR_SESSION_READ_ONLY, Pkcs11Operations.OpSetPIN,
             $"{Pkcs11Operations.OpSetPIN}: this is a read-only session, and PKCS#11 changes a PIN only in a read/write " +
             "one. Open a read/write session to change it.");
     }

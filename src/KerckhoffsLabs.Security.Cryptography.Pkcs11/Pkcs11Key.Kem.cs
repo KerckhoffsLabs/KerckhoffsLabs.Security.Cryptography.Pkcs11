@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.KeyMaterial;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 
@@ -199,14 +200,14 @@ public sealed partial class Pkcs11Key
             throw new ArgumentException("The shared-secret buffer is empty.", nameof(sharedSecret));
     }
 
-    // How a KEM shared-secret read-back fails. These are the library's findings, not codes the module returned, so
-    // they are CryptographicExceptions (what code written against MLKem catches); a failed destroy wraps the module's
-    // Pkcs11Exception, as it leaves an extractable copy of the secret on the token.
+    // How a KEM shared-secret read-back fails: CryptographicExceptions (what code written against MLKem catches). A
+    // secret of the wrong length is the module's broken contract (Pkcs11ModuleContractException); a failed destroy wraps
+    // the module's Pkcs11Exception, as it leaves an extractable copy of the secret on the token.
     private static readonly ReadBackFailures KemSecretFailures = new(
         () => new CryptographicException(
             "The KEM shared secret's CKA_VALUE is unreadable; the token rejected the extractable template."),
-        (actual, expected) => new CryptographicException(
-            $"Token returned {actual}-byte shared secret; expected {expected} bytes."),
+        (actual, expected) => Pkcs11ModuleContractException.WrongLength(Pkcs11Operations.OpGetAttributeValue,
+            "KEM shared secret (CKA_VALUE)", actual, expected),
         ex => new CryptographicException(
             "C_DestroyObject failed for the extracted KEM shared-secret object — an extractable copy of the " +
             "shared secret may remain on-token and must be destroyed manually.", ex));
@@ -214,8 +215,7 @@ public sealed partial class Pkcs11Key
     private static void RequireCiphertextLength(byte[] ciphertext, int expectedLength)
     {
         if (ciphertext.Length != expectedLength)
-            throw new CryptographicException(
-                $"Token returned {ciphertext.Length}-byte buffer; expected {expectedLength} bytes for this parameter set.");
+            throw Pkcs11ModuleContractException.WrongLength(Pkcs11Operations.OpEncapsulateKey, "KEM ciphertext", ciphertext.Length, expectedLength);
     }
 
     // Copies the read-back value into the caller's span and zeroes the managed copy.

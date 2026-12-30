@@ -71,7 +71,7 @@ public sealed class GetSlotListTests
         using var library = fake.Load();
 
         // Padding used to add slot 0, a slot the module never listed.
-        Assert.Throws<Pkcs11UnclassifiedException>(() => library.GetSlotList());
+        Assert.Throws<Pkcs11ModuleContractException>(() => library.GetSlotList());
     }
 
     [Fact]
@@ -80,6 +80,6 @@ public sealed class GetSlotListTests
         using var fake = new SlotListFake { ProbeCount = NativeCULong.MaxValue };
         using var library = fake.Load();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => library.GetSlotList());
+        Assert.Throws<Pkcs11ModuleContractException>(() => library.GetSlotList());
     }
 }
