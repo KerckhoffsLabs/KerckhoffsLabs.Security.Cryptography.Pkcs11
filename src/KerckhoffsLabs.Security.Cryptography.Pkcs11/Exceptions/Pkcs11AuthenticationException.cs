@@ -3,7 +3,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 
 /// <summary>
 /// Raised when a PKCS#11 call fails with a PIN- or user-related return value
-/// (CKR_PIN_*, CKR_USER_*).
+/// (<see cref="Pkcs11ErrorCategory.Authentication"/>): CKR_PIN_*, CKR_USER_*, and the one-time-password answers
+/// CKR_NEW_PIN_MODE and CKR_NEXT_OTP.
 /// </summary>
 /// <remarks>
 /// Not sealed so that <see cref="Pkcs11LoginEndedException"/> (a login that has ended) and

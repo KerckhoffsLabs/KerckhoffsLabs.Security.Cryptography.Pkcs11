@@ -934,8 +934,8 @@ public sealed class Pkcs11Library : IDisposable
                 token = slot.GetTokenInfo();
                 slotInfo = readSlotInfo ? slot.GetSlotInfo() : null;
             }
-            catch (Pkcs11Exception ex) when (ex.ReturnValue is CKR.CKR_TOKEN_NOT_PRESENT or CKR.CKR_DEVICE_REMOVED
-                                                 or CKR.CKR_TOKEN_NOT_RECOGNIZED or CKR.CKR_SLOT_ID_INVALID)
+            catch (Pkcs11Exception ex) when (ex.Traits.HasFlag(Pkcs11ErrorTraits.TokenGone)
+                                                 || ex.ReturnValue is CKR.CKR_TOKEN_NOT_RECOGNIZED or CKR.CKR_SLOT_ID_INVALID)
             {
                 continue;
             }

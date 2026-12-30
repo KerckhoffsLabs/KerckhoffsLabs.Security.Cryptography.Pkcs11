@@ -133,8 +133,10 @@ code that has never heard of PKCS#11, catches token failures where it already ca
 something narrower when you need more:
 
 - **`Pkcs11Exception`** is a failed PKCS#11 call. `ReturnValue` is the raw `CKR` code, and `Method` names
-  the function that returned it. Its subclasses group the codes by cause, such as
-  `Pkcs11AuthenticationException`, `Pkcs11SessionException` and `Pkcs11MechanismException`.
+  the function that returned it. `Category` says what the code is about, and `Traits` whether to retry, open a new
+  session or log in again. Its subclasses stand for the categories most often caught, such as
+  `Pkcs11AuthenticationException`, `Pkcs11SessionException`, `Pkcs11KeyException` and `Pkcs11TemplateException`;
+  [Handling errors](error-handling.md) lists them all.
   Three are raised by the library itself, for the login model and token lookups:
   - `Pkcs11LoginEndedException` (`CKR_USER_NOT_LOGGED_IN`): the login a session, key or handle was used under
     has ended. Log in again and open the object again.

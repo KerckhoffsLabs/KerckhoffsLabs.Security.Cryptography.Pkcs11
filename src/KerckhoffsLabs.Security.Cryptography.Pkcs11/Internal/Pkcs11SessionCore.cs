@@ -1244,7 +1244,8 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     internal CKR LostTo => _lostTo;
 
     /// <summary>
-    /// Whether <paramref name="rv"/> says this session no longer exists on the module:
+    /// Whether <paramref name="rv"/> says this session no longer exists on the module: a code with
+    /// <see cref="Pkcs11ErrorTraits.InvalidatesSession"/> in <see cref="ExceptionMapper.Table"/>, which are
     /// <c>CKR_SESSION_CLOSED</c> or <c>CKR_SESSION_HANDLE_INVALID</c> (this session is closed),
     /// <c>CKR_DEVICE_REMOVED</c> or <c>CKR_TOKEN_NOT_PRESENT</c> (its token is gone), or
     /// <c>CKR_CRYPTOKI_NOT_INITIALIZED</c> (the module was finalized under it, by another component of the process that
@@ -1255,8 +1256,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// them, leave the session as it was: it may still be open and logged in, and treating it as lost would
     /// leave it so until <c>C_Finalize</c>.
     /// </remarks>
-    internal static bool IsSessionLoss(CKR rv) => rv is CKR.CKR_SESSION_CLOSED or CKR.CKR_SESSION_HANDLE_INVALID
-        or CKR.CKR_DEVICE_REMOVED or CKR.CKR_TOKEN_NOT_PRESENT or CKR.CKR_CRYPTOKI_NOT_INITIALIZED;
+    internal static bool IsSessionLoss(CKR rv) => ExceptionMapper.Has(rv, Pkcs11ErrorTraits.InvalidatesSession);
 
     /// <summary>
     /// The session's own guard-clause: records a loss (<see cref="ObserveSessionLoss"/>) before throwing, so the
@@ -1323,7 +1323,9 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
             return;
 
         _lostTo = rv;
-        if (rv is CKR.CKR_SESSION_CLOSED or CKR.CKR_SESSION_HANDLE_INVALID or CKR.CKR_CRYPTOKI_NOT_INITIALIZED)
+        // A loss that is not the token's going (CKR_SESSION_CLOSED, CKR_SESSION_HANDLE_INVALID,
+        // CKR_CRYPTOKI_NOT_INITIALIZED) says the session is closed already.
+        if (!ExceptionMapper.Has(rv, Pkcs11ErrorTraits.TokenGone))
         {
             Log.SessionClosedByModule(_logger, (ulong)_sessionId, method, rv);
             _sessionHandle.MarkClosedByModule();
@@ -1365,7 +1367,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
                 "failed, which the module could not cancel (it has no C_SessionCancel) and which must not be finished " +
                 "unauthenticated. Open a new session."
             : $"{method}: this session was lost ({_lostTo}) and can no longer be used. Open a new session.";
-        throw _lostTo is CKR.CKR_DEVICE_REMOVED or CKR.CKR_TOKEN_NOT_PRESENT
+        throw ExceptionMapper.Has(_lostTo, Pkcs11ErrorTraits.TokenGone)
             ? new Pkcs11TokenException(_lostTo, method, message)
             : new Pkcs11SessionException(_lostTo, method, message);
     }
