@@ -1,4 +1,5 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
@@ -101,10 +102,15 @@ internal static class SharedTokenTestCases
         return session.FindAllObjects([attrLabel]).Count;
     }
 
+    // Cleanup, in a finally: a module that still lists an object another process destroyed may refuse to destroy it,
+    // and that refusal must not hide the assertion that failed.
     private static void DestroyAll(Pkcs11SessionCore session, string label)
     {
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
         foreach (ObjectHandle handle in session.FindAllObjects([attrLabel]))
-            session.DestroyObject(handle);
+        {
+            try { session.DestroyObject(handle); }
+            catch (Pkcs11Exception) { }
+        }
     }
 }

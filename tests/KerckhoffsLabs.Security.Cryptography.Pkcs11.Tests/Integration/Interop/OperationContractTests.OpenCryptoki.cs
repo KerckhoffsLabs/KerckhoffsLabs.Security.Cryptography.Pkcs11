@@ -70,5 +70,10 @@ public sealed class OperationContractTests_OpenCryptoki(OpenCryptokiBackendFixtu
 
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(OperationContractTestCases.InOneBufferBlockModes), MemberType = typeof(OperationContractTestCases))]
-    public void Update_InOneBuffer_MatchesBcl(CKM mode) => OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, mode);
+    public void Update_InOneBuffer_MatchesBcl(CKM mode)
+    {
+        if (mode is CKM.CKM_AES_CBC_PAD or CKM.CKM_DES3_CBC_PAD && !OpenCryptokiBackendFixture.OpenCryptokiEncryptsACbcPadPartInPlace)
+            Assert.Skip("opencryptoki writes a wrong CBC-PAD ciphertext into the part's own buffer");
+        OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, mode);
+    }
 }
