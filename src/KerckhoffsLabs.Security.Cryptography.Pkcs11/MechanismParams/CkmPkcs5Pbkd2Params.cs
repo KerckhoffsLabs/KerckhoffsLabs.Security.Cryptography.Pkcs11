@@ -16,7 +16,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 /// specify, whose <c>ulPasswordLen</c> is a value. A module that reads the original v2.40
 /// <see cref="CK_PKCS5_PBKD2_PARAMS"/>, whose <c>ulPasswordLen</c> is a <c>CK_ULONG_PTR</c>, gets that
 /// instead: one detected as such, directly or behind a proxy, or any module when
-/// <see cref="Pkcs11LibraryOptions.Pbkdf2ParametersLayout"/> says so. Sent the wrong one, such a module
+/// <see cref="Pkcs11ModuleBehavior.Pbkdf2ParametersLayout"/> says so. Sent the wrong one, such a module
 /// dereferences the length as an address and crashes the process (see
 /// <see cref="Pkcs11.Pbkdf2ParametersLayout"/>).
 /// </para>

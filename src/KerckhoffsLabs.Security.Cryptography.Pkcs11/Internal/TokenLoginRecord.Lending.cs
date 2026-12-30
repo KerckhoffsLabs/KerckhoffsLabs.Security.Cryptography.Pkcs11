@@ -46,7 +46,7 @@ internal sealed partial class TokenLoginRecord
         try
         {
             loan = new AnchorLoan(anchor, owner, generation, anchor.SessionId);
-            borrower = Pkcs11SessionCore.Borrow(anchor, loan, borrowerLogger, policy);
+            borrower = Pkcs11SessionCore.Borrow(anchor, loan, borrowerLogger, policy, owner.Behavior);
         }
         catch (ObjectDisposedException) when (!IsCurrent(generation))
         {

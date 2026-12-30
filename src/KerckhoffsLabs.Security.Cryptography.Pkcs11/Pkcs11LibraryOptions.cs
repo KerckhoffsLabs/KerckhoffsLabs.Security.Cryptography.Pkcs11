@@ -36,7 +36,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11;
 public sealed class Pkcs11LibraryOptions
 {
     private readonly string? _moduleParameters;
-    private readonly Pbkdf2ParametersLayout _pbkdf2ParametersLayout;
+    private readonly Pkcs11ModuleBehavior _moduleBehavior = Pkcs11ModuleBehavior.Default;
 
     /// <summary>
     /// Logger factory for the library and every <see cref="Pkcs11Slot"/>, session and login it
@@ -158,38 +158,49 @@ public sealed class Pkcs11LibraryOptions
     }
 
     /// <summary>
-    /// Which structure <c>CKM_PKCS5_PBKD2</c> sends the module. Defaults to
-    /// <see cref="Pkcs11.Pbkdf2ParametersLayout.Detect"/>.
+    /// How the library talks to a module that departs from the standard: the explicit layer of each vendor workaround,
+    /// for a module whose documentation or observed behaviour calls for it. Defaults to
+    /// <see cref="Pkcs11ModuleBehavior.Default"/>, which detects or learns every fact.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The default sends the corrected <c>CK_PKCS5_PBKD2_PARAMS2</c> that v2.40 Errata 01 and v3.0
-    /// specify, except to a module known to read the original <c>CK_PKCS5_PBKD2_PARAMS</c>: one that
-    /// implements a Cryptoki version before 2.40, which predates the corrected structure, or NSS softoken
-    /// before 3.114. From v2.40 on, neither the Cryptoki version a module reports nor the function list
-    /// it was bound through says which one it reads: NSS softoken implements v3.0 from 3.52 yet reads the
-    /// original structure until 3.114.
-    /// </para>
-    /// <para>
-    /// Set it only for a module whose documentation or behaviour calls for it. A module given the
-    /// structure it does not read crashes the process or derives from the wrong password length; see
-    /// <see cref="Pkcs11.Pbkdf2ParametersLayout"/>. Detection recognizes NSS by the manufacturer and
-    /// hardware version each of its slots reports in <c>C_GetSlotInfo</c>, which a proxy such as
-    /// p11-kit's passes on. An NSS that reports another manufacturer, including one given
-    /// <c>manufacturerID=</c> in <see cref="ModuleParameters"/>, needs this set explicitly, as does a
-    /// proxy reporting a Cryptoki version before 2.40 in front of later modules. The setting applies to
-    /// every slot of the module.
-    /// </para>
+    /// <see cref="Pbkdf2ParametersLayout"/> and <see cref="MaximumInterfaceVersion"/> are shorthands for the same
+    /// properties of this record: either form can be set, in any order, and both forms of one fact must agree.
     /// </remarks>
-    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined <see cref="Pkcs11.Pbkdf2ParametersLayout"/>.</exception>
-    public Pbkdf2ParametersLayout Pbkdf2ParametersLayout
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The value sets <see cref="Pkcs11ModuleBehavior.Pbkdf2ParametersLayout"/> or
+    /// <see cref="Pkcs11ModuleBehavior.MaximumInterfaceVersion"/> otherwise than its shorthand on these options already does.</exception>
+    public Pkcs11ModuleBehavior ModuleBehavior
     {
-        get => _pbkdf2ParametersLayout;
+        get => _moduleBehavior;
         init
         {
-            if (!Enum.IsDefined(value))
-                throw new ArgumentOutOfRangeException(nameof(Pbkdf2ParametersLayout), value, "Not a defined PBKDF2 parameters layout.");
-            _pbkdf2ParametersLayout = value;
+            ArgumentNullException.ThrowIfNull(value);
+            Pbkdf2ParametersLayout layout = Agree(value.Pbkdf2ParametersLayout, _moduleBehavior.Pbkdf2ParametersLayout,
+                Pkcs11.Pbkdf2ParametersLayout.Detect, nameof(Pbkdf2ParametersLayout));
+            Version? maximum = Agree(value.MaximumInterfaceVersion, _moduleBehavior.MaximumInterfaceVersion,
+                null, nameof(MaximumInterfaceVersion));
+            _moduleBehavior = value with { Pbkdf2ParametersLayout = layout, MaximumInterfaceVersion = maximum };
+        }
+    }
+
+    /// <summary>
+    /// Which structure <c>CKM_PKCS5_PBKD2</c> sends the module: shorthand for
+    /// <see cref="Pkcs11ModuleBehavior.Pbkdf2ParametersLayout"/> of <see cref="ModuleBehavior"/>, which says when to
+    /// set it. Defaults to <see cref="Pkcs11.Pbkdf2ParametersLayout.Detect"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined <see cref="Pkcs11.Pbkdf2ParametersLayout"/>.</exception>
+    /// <exception cref="ArgumentException"><see cref="ModuleBehavior"/> already sets another layout.</exception>
+    public Pbkdf2ParametersLayout Pbkdf2ParametersLayout
+    {
+        get => _moduleBehavior.Pbkdf2ParametersLayout;
+        init
+        {
+            var behavior = new Pkcs11ModuleBehavior { Pbkdf2ParametersLayout = value };
+            _moduleBehavior = _moduleBehavior with
+            {
+                Pbkdf2ParametersLayout = Agree(behavior.Pbkdf2ParametersLayout, _moduleBehavior.Pbkdf2ParametersLayout,
+                    Pkcs11.Pbkdf2ParametersLayout.Detect, nameof(Pbkdf2ParametersLayout)),
+            };
         }
     }
 
@@ -243,55 +254,38 @@ public sealed class Pkcs11LibraryOptions
 
     /// <summary>
     /// The newest PKCS#11 interface the library binds the module through, or <see langword="null"/> (the default) for
-    /// the newest the module offers that the library knows (v3.2). See <see cref="Pkcs11Library.InterfaceVersion"/>.
+    /// the newest the module offers that the library knows (v3.2): shorthand for
+    /// <see cref="Pkcs11ModuleBehavior.MaximumInterfaceVersion"/> of <see cref="ModuleBehavior"/>, which says what a
+    /// lower cap takes away. See <see cref="Pkcs11Library.InterfaceVersion"/>.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A workaround for a module whose newer function table is broken: the library asks <c>C_GetInterface</c> for
-    /// v3.2, v3.1 and v3.0 in turn, skipping any newer than this, and binds the first the module hands back at the
-    /// version asked for. Below 3.0 (pass <c>new Version(2, 40)</c>) it does not call <c>C_GetInterface</c>, and binds
-    /// the v2.40 table from <c>C_GetFunctionList</c>, as it also does when the module offers no interface at or below
-    /// the cap. Pass versions as the headers define them: v3.1 is <c>new Version(3, 1)</c>.
-    /// </para>
-    /// <para>
-    /// What a lower cap takes away: below 3.2, key encapsulation (ML-KEM), authenticated wrapping, signature-first
-    /// verification and session validation flags; below 3.0, also the message API (the AEAD wrappers then use only
-    /// the single-part <c>C_Encrypt</c>/<c>C_Decrypt</c> path), <c>C_SessionCancel</c> (an operation an exception
-    /// abandons is then ended the v2.40 way where there is one), <c>C_LoginUser</c> and
-    /// <see cref="Pkcs11Library.GetInterfaces"/>. A call that needs one of them throws
-    /// <see cref="Exceptions.Pkcs11NotSupportedException"/> before reaching the module; <see cref="Pkcs11Library.ApiSet"/>
-    /// says which groups remain. The cap applies to this <see cref="Pkcs11Library"/> only: another load of the same
-    /// module binds as its own options say, and shares the module's sessions and logins all the same.
-    /// </para>
-    /// <para>
-    /// This is a module-behaviour setting, as <see cref="Pbkdf2ParametersLayout"/> is.
-    /// </para>
-    /// </remarks>
-    /// <exception cref="ArgumentException">The value sets a build or revision number, which <c>CK_VERSION</c> does not have.</exception>
+    /// <exception cref="ArgumentException">The value sets a build or revision number, which <c>CK_VERSION</c> does not
+    /// have; or <see cref="ModuleBehavior"/> already sets another cap.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The value is below 2.40, the oldest interface the library binds.</exception>
     public Version? MaximumInterfaceVersion
     {
-        get => _maximumInterfaceVersion;
+        get => _moduleBehavior.MaximumInterfaceVersion;
         init
         {
-            if (value is not null)
+            var behavior = new Pkcs11ModuleBehavior { MaximumInterfaceVersion = value };
+            _moduleBehavior = _moduleBehavior with
             {
-                if (value.Build != -1 || value.Revision != -1)
-                    throw new ArgumentException(
-                        "CK_VERSION has only a major and a minor number; pass new Version(major, minor).", nameof(MaximumInterfaceVersion));
-                if (value < MinimumInterfaceVersion)
-                    throw new ArgumentOutOfRangeException(nameof(MaximumInterfaceVersion), value,
-                        "The oldest interface the library binds is v2.40.");
-            }
-            _maximumInterfaceVersion = value;
+                MaximumInterfaceVersion = Agree(behavior.MaximumInterfaceVersion, _moduleBehavior.MaximumInterfaceVersion,
+                    null, nameof(MaximumInterfaceVersion)),
+            };
         }
     }
 
-    // Module-behaviour settings (this one, Pbkdf2ParametersLayout) are expected to move together into a record of
-    // their own; until then they live here.
-    private readonly Version? _maximumInterfaceVersion;
-
-    private static readonly Version MinimumInterfaceVersion = new(2, 40);
+    // The value a fact settable both through ModuleBehavior and through its shorthand takes: whichever form sets it,
+    // so the order of the two in an initializer does not matter; both, only when they agree.
+    private static T Agree<T>(T incoming, T current, T unset, string name)
+    {
+        if (EqualityComparer<T>.Default.Equals(incoming, unset))
+            return current;
+        if (!EqualityComparer<T>.Default.Equals(current, unset) && !EqualityComparer<T>.Default.Equals(current, incoming))
+            throw new ArgumentException(
+                $"{name} is set both through {nameof(ModuleBehavior)} and through its shorthand, to different values.", name);
+        return incoming;
+    }
 
     // Strict UTF-8: a lone surrogate is refused rather than silently replaced with U+FFFD, which would
     // hand the module a configuration string different from the one the caller wrote.

@@ -43,5 +43,5 @@ public sealed class MLKemPkcs11Tests_SoftHsm(SoftHsmBackendFixture backend)
     // read-only there; SoftHSM 2.5 has no ML-KEM.)
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void Decapsulate_CachesValueLenQuirkPerLibrary() =>
-        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, expectedOmitsValueLen: false);
+        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, SoftHsmBackendFixture.ExpectedModuleBehavior);
 }

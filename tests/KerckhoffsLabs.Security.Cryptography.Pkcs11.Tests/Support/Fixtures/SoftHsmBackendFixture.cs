@@ -81,18 +81,46 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // AES-CCM and the SP800-108 counter KDF are not implemented by SoftHSM. ChaCha20-Poly1305 (upstream
     // #899) and SLH-DSA (#862, when built against OpenSSL 3.5+) are, since 3b019dd.
 
-
     /// <summary>
-    /// False while <c>C_EncryptInit</c> and <c>C_DecryptInit(CKM_CHACHA20_POLY1305)</c> read
-    /// <c>CK_SALSA20_CHACHA20_POLY1305_PARAMS.ulNonceLen</c> in bits (64 or 96, <c>SymEncryptInit</c> in
-    /// <c>src/lib/SoftHSM.cpp</c>, whose header names the field <c>nonce_bits</c>) and refuse a length in bytes with
-    /// <c>CKR_MECHANISM_PARAM_INVALID</c>. The v3.2 text has bits ("the length of the nonce in bits"); NSS, Kryoptic and
-    /// FreeHSM take bytes. <c>ChaCha20Poly1305Pkcs11</c> tries bytes first and, on that refusal from the Init, bits, and
-    /// remembers the form per module, so the adapter works
-    /// here either way. A caller building <c>CkmSalsa20ChaCha20Poly1305Params</c> itself chooses with <c>nonceLengthInBits</c>.
-    /// KnownAnswerTests_SoftHsm runs the RFC 8439 vector with the length in bits and fails once SoftHSM takes bytes.
+    /// What the library detects and learns about the vendored SoftHSM, declared as a <see cref="Pkcs11ModuleBehavior"/>:
+    /// <c>ModuleBehaviorTests_SoftHsm</c> makes the calls that resolve each fact and fails when
+    /// <see cref="Pkcs11Library.EffectiveModuleBehavior"/> differs, so a vendor fix trips it; the declaration also
+    /// renders SoftHSM's row of <c>docs/guide/module-behavior.md</c>. <see langword="null"/> marks a fact the module
+    /// leaves unresolved.
     /// </summary>
-    public const bool SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes = false;
+    /// <remarks>
+    /// <para>
+    /// <see cref="Pkcs11ModuleBehavior.ChaCha20Poly1305NonceLengthInBits"/>: <c>C_EncryptInit</c> and
+    /// <c>C_DecryptInit(CKM_CHACHA20_POLY1305)</c> read <c>CK_SALSA20_CHACHA20_POLY1305_PARAMS.ulNonceLen</c> in bits
+    /// (64 or 96, <c>SymEncryptInit</c> in <c>src/lib/SoftHSM.cpp</c>, whose header names the field <c>nonce_bits</c>)
+    /// and refuse a length in bytes with <c>CKR_MECHANISM_PARAM_INVALID</c>. The v3.2 text has bits ("the length of the
+    /// nonce in bits"); NSS, Kryoptic and FreeHSM take bytes. <c>ChaCha20Poly1305Pkcs11</c> tries bytes first and, on
+    /// that refusal from the Init, bits, and remembers the form per library, so the adapter works here either way. A
+    /// caller building <c>CkmSalsa20ChaCha20Poly1305Params</c> itself chooses with <c>nonceLengthInBits</c>, as
+    /// KnownAnswerTests_SoftHsm does from this declaration.
+    /// </para>
+    /// <para>
+    /// <see cref="Pkcs11ModuleBehavior.DecryptWantsInputSizedOutput"/>: SoftHSM's AEAD <c>C_Decrypt</c> answers
+    /// <c>CKR_BUFFER_TOO_SMALL</c> for a buffer that holds the plaintext but not the ciphertext and tag.
+    /// </para>
+    /// </remarks>
+    public static Pkcs11ModuleBehavior DeclaredModuleBehavior { get; } = new()
+    {
+        GcmSendsIvBits = true,
+        ChaCha20Poly1305NonceLengthInBits = true,
+        MlKemDecapsulateTemplateIncludesValueLen = true,
+        DecryptWantsInputSizedOutput = true,
+    };
+
+    /// <summary>What the library resolves on the SoftHSM 2.5 leg, a v2.40 module (see <see cref="DeclaredModuleBehavior"/>).</summary>
+    public static Pkcs11ModuleBehavior DeclaredModuleBehaviorOnV240Leg { get; } = new()
+    {
+        GcmSendsIvBits = false,
+        DecryptWantsInputSizedOutput = true,
+    };
+
+    /// <summary>The declaration for the leg this run loads.</summary>
+    public static Pkcs11ModuleBehavior ExpectedModuleBehavior => IsV240Leg ? DeclaredModuleBehaviorOnV240Leg : DeclaredModuleBehavior;
 
     /// <summary>True if the token accepts SHA-256 (and modern hashes) as the OAEP <c>hashAlg</c>.
     /// Older SoftHSM hardcoded <c>hashAlg == CKM_SHA_1</c> in <c>SoftHSM.cpp:MechParamCheckRSAPKCSOAEP</c>;

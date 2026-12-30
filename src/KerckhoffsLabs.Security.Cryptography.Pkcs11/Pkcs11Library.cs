@@ -108,13 +108,10 @@ public sealed class Pkcs11Library : IDisposable
         => loggerFactory?.CreateLogger(LogCategory) ?? NullLogger.Instance;
 
     /// <summary>
-    /// Cached per-token quirk for ML-KEM decapsulation: whether the shared-secret template must
-    /// omit <c>CKA_VALUE_LEN</c>. Tokens disagree on the unwrap-created key — SoftHSM rejects
-    /// <c>CKA_VALUE_LEN</c> as read-only, opencryptoki requires it — and PKCS#11 offers no way to
-    /// query this, so it is learned the first time <see cref="Pkcs11Key.DecapsulateSecret"/> decapsulates
-    /// against this token and reused thereafter. <see langword="null"/> until probed; constant for a given module.
+    /// The module-behaviour facts of this load (<see cref="ModuleBehaviorState"/>), handed to every session opened
+    /// through it: the one place the library's vendor workarounds read and record what they know about the module.
     /// </summary>
-    internal bool? MlKemDecapsulateOmitsValueLen { get; set; }
+    internal ModuleBehaviorState Behavior { get; }
 
     /// <summary>
     /// Loads and initializes the PKCS#11 library at <paramref name="libraryPath"/>.
@@ -169,7 +166,7 @@ public sealed class Pkcs11Library : IDisposable
                 path = Path.GetFullPath(libraryPath);
                 Log.LoadingModuleFromRelativePath(logger, libraryPath, path);
             }
-            return new LowLevelPkcs11Library(path, options?.MaximumInterfaceVersion);
+            return new LowLevelPkcs11Library(path, options?.ModuleBehavior.MaximumInterfaceVersion);
         }, options);
 
     /// <summary>
@@ -230,7 +227,7 @@ public sealed class Pkcs11Library : IDisposable
     /// </exception>
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Initialize</c> call.</exception>
     public static Pkcs11Library LoadStaticallyLinked(Pkcs11LibraryOptions? options = null)
-        => new(libraryPath: "<statically-linked>", _ => new LowLevelPkcs11Library(options?.MaximumInterfaceVersion), options);
+        => new(libraryPath: "<statically-linked>", _ => new LowLevelPkcs11Library(options?.ModuleBehavior.MaximumInterfaceVersion), options);
 
     /// <summary>
     /// Test seam: binds to a module whose exports come from <paramref name="resolveExport"/> (a fake
@@ -239,7 +236,7 @@ public sealed class Pkcs11Library : IDisposable
     /// pinning and struct packing.
     /// </summary>
     internal Pkcs11Library(Func<string, IntPtr> resolveExport, Pkcs11LibraryOptions? options = null)
-        : this(libraryPath: "<fake module>", _ => new LowLevelPkcs11Library(resolveExport, options?.MaximumInterfaceVersion), options)
+        : this(libraryPath: "<fake module>", _ => new LowLevelPkcs11Library(resolveExport, options?.ModuleBehavior.MaximumInterfaceVersion), options)
     {
     }
 
@@ -255,17 +252,13 @@ public sealed class Pkcs11Library : IDisposable
         Log.LibraryTrace(_logger, libraryPath, "ctor");
 
         _libraryPath = libraryPath;
+        Behavior = new ModuleBehaviorState(options?.ModuleBehavior ?? Pkcs11ModuleBehavior.Default, _logger);
 
         try
         {
             Log.LoadingLibrary(_logger, _libraryPath);
             _pkcs11Library = load(_logger);
-            _pkcs11Library.Pbkdf2PasswordLengthByReference = options?.Pbkdf2ParametersLayout switch
-            {
-                Pbkdf2ParametersLayout.PasswordLengthByReference => true,
-                Pbkdf2ParametersLayout.PasswordLengthByValue => false,
-                _ => null,
-            };
+            Behavior.WarnOfRiskyOverrides();
             Initialize(options);
 
             // After C_Initialize, so it joins the event stream of the module as now initialized.
@@ -413,7 +406,7 @@ public sealed class Pkcs11Library : IDisposable
     /// through: that is <see cref="InterfaceVersion"/>, and the two can differ. A proxy such as p11-kit reports its
     /// own version whatever the module behind it binds; a module may report 3.0 and offer no
     /// <c>C_GetInterface</c>, so it is bound through its v2.40 table; and
-    /// <see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/> lowers the interface bound without changing what
+    /// <see cref="Pkcs11ModuleBehavior.MaximumInterfaceVersion"/> lowers the interface bound without changing what
     /// the module reports. To decide whether a v3.x function can be called, read <see cref="ApiSet"/>. Pass the version
     /// as the PKCS#11 headers define it (<c>CRYPTOKI_VERSION_MAJOR</c>, <c>CRYPTOKI_VERSION_MINOR</c>):
     /// v2.40 is <c>new Version(2, 40)</c>, but v3.0, v3.1 and v3.2 are <c>new Version(3, 0)</c>,
@@ -450,7 +443,7 @@ public sealed class Pkcs11Library : IDisposable
     /// <remarks>
     /// <para>
     /// The library asks <c>C_GetInterface</c> for the "PKCS 11" interface at v3.2, v3.1 and v3.0 in turn (up to
-    /// <see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/>), takes the first table whose own version header is
+    /// <see cref="Pkcs11ModuleBehavior.MaximumInterfaceVersion"/>), takes the first table whose own version header is
     /// the one asked for, and failing that the module's default interface if it is a 3.x table; a module with no
     /// <c>C_GetInterface</c>, or no usable 3.x table, is bound through <c>C_GetFunctionList</c>. A default interface
     /// newer than v3.2 is bound as its v3.0 part, and reported as 3.0. The v2.40 table is reported as 2.40 whatever
@@ -468,6 +461,25 @@ public sealed class Pkcs11Library : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             return LowLevel.InterfaceVersion;
+        }
+    }
+
+    /// <summary>
+    /// What each <see cref="Pkcs11ModuleBehavior"/> fact has resolved to so far for this library, and whether it was
+    /// set (<see cref="Pkcs11LibraryOptions.ModuleBehavior"/>), detected or learned: a snapshot.
+    /// </summary>
+    /// <remarks>
+    /// A fact the library learns from a call stays unresolved until that call has been made; one decided per slot,
+    /// until a session on the slot has needed it. Each learned fact is also logged once, at
+    /// <see cref="LogLevel.Information"/>.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if the library has been disposed.</exception>
+    public Pkcs11EffectiveModuleBehavior EffectiveModuleBehavior
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return Behavior.Snapshot(LowLevel.IsBoundThroughV3Interface);
         }
     }
 

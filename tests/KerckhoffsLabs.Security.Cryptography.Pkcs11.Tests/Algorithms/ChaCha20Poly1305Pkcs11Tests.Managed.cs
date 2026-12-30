@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Quirks;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Algorithms;
 
@@ -326,9 +328,10 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_Managed
     // === ulNonceLen in bits (SoftHSM2) =====================================================
 
     // Imports a known key on the given token and runs the body with its library and a wrapper over the key.
-    private static void WithChaChaOn(ManagedSoftToken token, byte[] key, Action<Pkcs11Library, ChaCha20Poly1305Pkcs11> body)
+    private static void WithChaChaOn(ManagedSoftToken token, byte[] key, Action<Pkcs11Library, ChaCha20Poly1305Pkcs11> body,
+        Pkcs11LibraryOptions? options = null)
     {
-        using var library = token.Load();
+        using var library = token.Load(options);
         using var session = ManagedToken.OpenSession(library);
         using var tpl = ObjectTemplate.ForSecretKey(CKK.CKK_CHACHA20)
             .Label("chacha").Value(key).Encrypt().Decrypt().Build();
@@ -360,14 +363,14 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_Managed
         var token = new ManagedSoftToken { ChaCha20Poly1305NonceLengthInBits = true };
         WithChaChaOn(token, key, (library, chacha) =>
         {
-            Assert.Null(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.Null(library.ChaCha20NonceLengthInBits());
 
             byte[] ct = new byte[pt.Length];
             byte[] tag = new byte[16];
             chacha.Encrypt(nonce, pt, ct, tag, aad);
             Assert.Equal(bclCt, ct);
             Assert.Equal(bclTag, tag);
-            Assert.True(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.True(library.ChaCha20NonceLengthInBits());
             Assert.Equal(2, token.EncryptInitCallCount);
 
             byte[] nonce2 = RandomNumberGenerator.GetBytes(12);
@@ -392,7 +395,7 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_Managed
             byte[] dec = new byte[pt.Length];
             chacha.Decrypt(nonce, ct, tag, dec, aad);
             Assert.Equal(pt, dec);
-            Assert.True(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.True(library.ChaCha20NonceLengthInBits());
             Assert.Equal(2, token.DecryptInitCallCount);
 
             chacha.Decrypt(nonce, ct, tag, dec, aad);
@@ -413,7 +416,7 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_Managed
             chacha.Encrypt(nonce, pt, ct, tag, aad);
             Assert.Equal(bclCt, ct);
             Assert.Equal(bclTag, tag);
-            Assert.False(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.False(library.ChaCha20NonceLengthInBits());
             Assert.Equal(1, token.EncryptInitCallCount);
         });
     }
@@ -431,7 +434,47 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_Managed
             byte[] dec = new byte[pt.Length];
             AssertAuthFailure(() => chacha.Decrypt(nonce, ct, tag, dec, aad));
             Assert.Equal(2, token.DecryptInitCallCount);
-            Assert.Null(ChaCha20Poly1305NonceLength.InBits(library));
+            Assert.Null(library.ChaCha20NonceLengthInBits());
         });
+    }
+
+    // Set explicitly, the unit is used as given: no probe, no failed Init, and the snapshot says so.
+    [Fact(SkipUnless = nameof(ChaCha20Poly1305.IsSupported), SkipType = typeof(ChaCha20Poly1305), Skip = "Requires " + nameof(ChaCha20Poly1305.IsSupported))]
+    public void Encrypt_NonceLengthInBitsSetExplicitly_IsNotProbed()
+    {
+        var (key, nonce, aad, pt, bclCt, bclTag) = BclSealed();
+        var token = new ManagedSoftToken { ChaCha20Poly1305NonceLengthInBits = true };
+        var options = new Pkcs11LibraryOptions { ModuleBehavior = new() { ChaCha20Poly1305NonceLengthInBits = true } };
+        WithChaChaOn(token, key, (library, chacha) =>
+        {
+            Assert.Equal(new Pkcs11ModuleFact<bool>(true, Pkcs11ModuleBehaviorSource.Explicit),
+                library.EffectiveModuleBehavior.ChaCha20Poly1305NonceLengthInBits);
+
+            byte[] ct = new byte[pt.Length];
+            byte[] tag = new byte[16];
+            chacha.Encrypt(nonce, pt, ct, tag, aad);
+            Assert.Equal(bclCt, ct);
+            Assert.Equal(bclTag, tag);
+            Assert.Equal(1, token.EncryptInitCallCount);
+        }, options);
+    }
+
+    // The explicit layer wins even where it is wrong: bytes sent to a module that reads bits are refused, and not
+    // retried in bits, since the operator said bytes.
+    [Fact(SkipUnless = nameof(ChaCha20Poly1305.IsSupported), SkipType = typeof(ChaCha20Poly1305), Skip = "Requires " + nameof(ChaCha20Poly1305.IsSupported))]
+    public void Encrypt_NonceLengthInBytesSetExplicitly_OnAModuleThatReadsBits_IsRefusedAndNotRetried()
+    {
+        var (key, nonce, aad, pt, _, _) = BclSealed();
+        var token = new ManagedSoftToken { ChaCha20Poly1305NonceLengthInBits = true };
+        var options = new Pkcs11LibraryOptions { ModuleBehavior = new() { ChaCha20Poly1305NonceLengthInBits = false } };
+        WithChaChaOn(token, key, (library, chacha) =>
+        {
+            byte[] ct = new byte[pt.Length];
+            byte[] tag = new byte[16];
+            var ex = Assert.ThrowsAny<Pkcs11Exception>(() => chacha.Encrypt(nonce, pt, ct, tag, aad));
+            Assert.Equal(CKR.CKR_MECHANISM_PARAM_INVALID, ex.ReturnValue);
+            Assert.Equal(1, token.EncryptInitCallCount);
+            Assert.Equal(Pkcs11ModuleBehaviorSource.Explicit, library.EffectiveModuleBehavior.ChaCha20Poly1305NonceLengthInBits.Source);
+        }, options);
     }
 }

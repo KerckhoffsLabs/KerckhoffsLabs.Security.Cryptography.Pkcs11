@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
@@ -57,7 +56,6 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     {
         _module = load._module;
         _underOpenSession = true;
-        Pbkdf2PasswordLengthByReference = load.Pbkdf2PasswordLengthByReference;
     }
 
     /// <summary>What has happened to a requested <c>C_Finalize</c> so far.</summary>
@@ -72,7 +70,7 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// <see cref="ModulePath"/>.
     /// </param>
     /// <param name="maximumInterfaceVersion">
-    /// The newest interface to bind (<see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/>), or
+    /// The newest interface to bind (<see cref="Pkcs11ModuleBehavior.MaximumInterfaceVersion"/>), or
     /// <see langword="null"/> for the newest the module offers.
     /// </param>
     public LowLevelPkcs11Library(string libraryPath, Version? maximumInterfaceVersion = null)
@@ -179,30 +177,6 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// </summary>
     public unsafe bool IsBoundThroughV3Interface => _module.Table.C_GetInterface is not null;
 
-    /// <summary>
-    /// Whether <c>CKM_PKCS5_PBKD2</c> sends every slot of this module <c>CK_PKCS5_PBKD2_PARAMS</c>, whose
-    /// <c>ulPasswordLen</c> is a pointer, rather than <c>CK_PKCS5_PBKD2_PARAMS2</c>, as configured;
-    /// <see langword="null"/> to decide slot by slot (<see cref="Pbkdf2PasswordLengthByReferenceBySlot"/>).
-    /// Set once, before any session exists.
-    /// </summary>
-    internal bool? Pbkdf2PasswordLengthByReference { get; set; }
-
-    /// <summary>
-    /// Per slot ID, whether <c>CKM_PKCS5_PBKD2</c> sends that slot <c>CK_PKCS5_PBKD2_PARAMS</c>. A cache
-    /// only: a session decides the first time it derives on its slot and stores the answer here, so it
-    /// is decided once per slot of a module binding.
-    /// </summary>
-    internal ConcurrentDictionary<ulong, bool> Pbkdf2PasswordLengthByReferenceBySlot { get; } = new();
-
-    /// <summary>
-    /// The (slot ID, mechanism) pairs whose single-part <c>C_Decrypt</c> has answered
-    /// <c>CKR_BUFFER_TOO_SMALL</c> for a destination that then held the whole result: the module wants
-    /// a buffer the size of the input, not of the output (SoftHSM 2.7's AEAD decrypt does). Once a pair
-    /// is here, a destination shorter than the input goes straight to a scratch buffer, so the decrypt
-    /// takes one call instead of two. Only ever added to: a wrong entry costs one pooled copy, not a
-    /// wrong result. Keyed by slot because one library can front several modules (p11-kit).
-    /// </summary>
-    internal ConcurrentDictionary<(ulong Slot, CKM Mechanism), bool> DecryptWantsInputSizedOutput { get; } = new();
 
     /// <summary>
     /// True when the loaded PKCS#11 library exposes the v3.2 surface (ML-KEM

@@ -104,6 +104,12 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// </summary>
     private readonly LowLevelPkcs11Library _pkcs11Library;
 
+    // The module-behaviour facts of the library this session was opened through (see ModuleBehaviorState).
+    private readonly ModuleBehaviorState _behavior;
+
+    /// <summary>The module-behaviour facts this session reads and records: its library's, or a lent anchor's.</summary>
+    internal ModuleBehaviorState Behavior => _behavior;
+
     /// <summary>
     /// SafeHandle wrapping the PKCS#11 session handle. Owns the session lifetime and
     /// calls <c>C_CloseSession</c> on release via its <c>ReleaseHandle</c> override.
@@ -922,7 +928,7 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// handle is disposed and the session closed, so it can never be left open with no owner.
     /// </summary>
     internal Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle, ILoggerFactory? loggerFactory = null, ICryptoPolicy? policy = null)
-        : this(pkcs11Library, slotId, sessionHandle, Pkcs11Library.LoggerFrom(loggerFactory), policy, lockState: null, loan: null)
+        : this(pkcs11Library, slotId, sessionHandle, Pkcs11Library.LoggerFrom(loggerFactory), policy, new ModuleBehaviorState(), lockState: null, loan: null)
     {
     }
 
@@ -930,15 +936,17 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// Takes ownership of an open session's <paramref name="sessionHandle"/>, logging to the library's
     /// <paramref name="logger"/>: if construction throws, the handle is disposed and the session closed.
     /// </summary>
-    internal Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle, ILogger logger, ICryptoPolicy? policy)
-        : this(pkcs11Library, slotId, sessionHandle, logger, policy, lockState: null, loan: null)
+    internal Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle, ILogger logger, ICryptoPolicy? policy,
+        ModuleBehaviorState behavior)
+        : this(pkcs11Library, slotId, sessionHandle, logger, policy, behavior, lockState: null, loan: null)
     {
     }
 
     // Owns the handle unless loan is set (a borrower), and then shares lockState, the anchor's.
     private Pkcs11SessionCore(LowLevelPkcs11Library pkcs11Library, NativeCULong slotId, Pkcs11SessionHandle sessionHandle,
-        ILogger logger, ICryptoPolicy? policy, LockState? lockState, AnchorLoan? loan)
+        ILogger logger, ICryptoPolicy? policy, ModuleBehaviorState behavior, LockState? lockState, AnchorLoan? loan)
     {
+        _behavior = behavior;
         ArgumentNullException.ThrowIfNull(sessionHandle);
         _sessionHandle = sessionHandle;
         _isAnchorSide = sessionHandle.IsAnchor;

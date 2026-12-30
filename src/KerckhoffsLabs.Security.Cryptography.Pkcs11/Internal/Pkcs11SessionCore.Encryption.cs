@@ -1,5 +1,4 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
@@ -149,15 +148,15 @@ internal sealed partial class Pkcs11SessionCore
 
     /// <summary>
     /// Whether <c>CK_GCM_PARAMS</c> sent to this session's module carries the IV length in
-    /// <c>ulIvBits</c>, rather than 0: when the module was bound through a v3.x interface. See
-    /// <see cref="CkmAesGcmParams"/>.
+    /// <c>ulIvBits</c>, rather than 0: as <see cref="Pkcs11ModuleBehavior.GcmSendsIvBits"/> sets it, or else when
+    /// the module was bound through a v3.x interface. See <see cref="CkmAesGcmParams"/>.
     /// </summary>
-    internal bool SendsGcmIvBits => _pkcs11Library.IsBoundThroughV3Interface;
+    internal bool SendsGcmIvBits => _behavior.GcmSendsIvBits(_pkcs11Library.IsBoundThroughV3Interface);
 
     /// <summary>
     /// Whether <c>CKM_PKCS5_PBKD2</c> must send this session's slot the original
     /// <c>CK_PKCS5_PBKD2_PARAMS</c>, whose <c>ulPasswordLen</c> is a pointer: as
-    /// <see cref="Pkcs11LibraryOptions.Pbkdf2ParametersLayout"/> configured it, or else as detected the
+    /// <see cref="Pkcs11ModuleBehavior.Pbkdf2ParametersLayout"/> configured it, or else as detected the
     /// first time a session on this slot asks (<see cref="DetectPbkdf2PasswordLengthByReference"/>).
     /// </summary>
     /// <remarks>
@@ -167,17 +166,14 @@ internal sealed partial class Pkcs11SessionCore
     /// <exception cref="Pkcs11Exception"><c>C_GetSlotInfo</c> or <c>C_GetInfo</c> failed.</exception>
     internal bool ResolvePbkdf2PasswordLengthByReference()
     {
-        if (_pkcs11Library.Pbkdf2PasswordLengthByReference is { } configured)
-            return configured;
-
-        ConcurrentDictionary<ulong, bool> bySlot = _pkcs11Library.Pbkdf2PasswordLengthByReferenceBySlot;
-        if (bySlot.TryGetValue((ulong)_slotId, out bool known))
+        ModuleBehaviorState behavior = _behavior;
+        if (behavior.Pbkdf2PasswordLengthByReference((ulong)_slotId) is bool known)
             return known;
 
         bool byReference = DetectPbkdf2PasswordLengthByReference(_slotId, out string reason);
         Log.Pbkdf2Layout(_logger, (ulong)_sessionId,
             byReference ? "CK_PKCS5_PBKD2_PARAMS" : "CK_PKCS5_PBKD2_PARAMS2", (ulong)_slotId, reason);
-        return bySlot.GetOrAdd((ulong)_slotId, byReference);
+        return behavior.DetectPbkdf2PasswordLengthByReference((ulong)_slotId, byReference);
     }
 
     /// <summary>
@@ -568,6 +564,12 @@ internal sealed partial class Pkcs11SessionCore
         }
         operation.Completed();
 
+        // A ChaCha20-Poly1305 call the module completed shows the unit it reads ulNonceLen in: the two cannot be
+        // confused, since no nonce length in bytes (8, 12) is one in bits (64, 96). Learned here rather than by the
+        // adapter that probes for it, which reaches the library only through its public surface.
+        if (mechanism.Type == CKM.CKM_CHACHA20_POLY1305 && mechanism.Parameters is CkmSalsa20ChaCha20Poly1305Params chaCha)
+            _behavior.LearnChaCha20Poly1305NonceLengthInBits(chaCha.NonceLengthInBits);
+
         // Inside the scope's lifetime: the parameter block the token may have written into (an AEAD
         // IV, say) is still allocated. After `scope` is disposed the bytes are zeroized and freed.
         mechanism.AbsorbOutput(mechParams);
@@ -583,9 +585,9 @@ internal sealed partial class Pkcs11SessionCore
     /// </summary>
     private bool TransformSinglePart(SinglePart call, Span<byte> destination, bool growIfNeeded, out int written, out byte[]? grown)
     {
-        var quirkKey = ((ulong)_slotId, call.MechanismType);
+        ModuleBehaviorState behavior = _behavior;
         if (!call.Encrypt && destination.Length < call.Input.Length
-            && _pkcs11Library.DecryptWantsInputSizedOutput.ContainsKey(quirkKey))
+            && behavior.DecryptWantsInputSizedOutput((ulong)_slotId, call.MechanismType))
         {
             byte[] scratch = FinishSinglePartInScratch(call, call.Input.Length, out written);
             return DeliverFromScratch(scratch, written, destination, growIfNeeded, out grown);
@@ -620,7 +622,7 @@ internal sealed partial class Pkcs11SessionCore
         // the operation is finished in a buffer of that size and the result itself decides.
         byte[] sized = FinishSinglePartInScratch(call, ReportedLength.ForAllocation(length, call.Function), out written);
         if (!call.Encrypt && written <= destination.Length)
-            _pkcs11Library.DecryptWantsInputSizedOutput.TryAdd(quirkKey, true);
+            behavior.LearnDecryptWantsInputSizedOutput((ulong)_slotId, call.MechanismType);
         return DeliverFromScratch(sized, written, destination, growIfNeeded, out grown);
     }
 

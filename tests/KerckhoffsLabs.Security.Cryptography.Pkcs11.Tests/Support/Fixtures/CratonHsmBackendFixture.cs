@@ -27,6 +27,18 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 /// </summary>
 public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 {
+    /// <summary>
+    /// What the library detects and learns about this module, declared as a <see cref="Pkcs11ModuleBehavior"/>:
+    /// <c>ModuleBehaviorTests_CratonHsm</c> makes the calls that resolve each fact and fails when
+    /// <see cref="Pkcs11Library.EffectiveModuleBehavior"/> differs, so a vendor fix trips it; the declaration also
+    /// renders this backend's row of <c>docs/guide/module-behavior.md</c>. <see langword="null"/> marks a fact the module
+    /// leaves unresolved. Craton HSM is bound through <c>C_GetFunctionList</c>, so <c>ulIvBits</c> is 0.
+    /// </summary>
+    public static Pkcs11ModuleBehavior DeclaredModuleBehavior { get; } = new()
+    {
+        GcmSendsIvBits = false,
+    };
+
     public string LibraryPath { get; }
     public Pkcs11Library Library { get; } = null!;
     public NativeCULong SlotId { get; }

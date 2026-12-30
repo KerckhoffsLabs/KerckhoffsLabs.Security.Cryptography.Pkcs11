@@ -43,5 +43,5 @@ public sealed class MLKemPkcs11Tests_OpenCryptoki(OpenCryptokiBackendFixture bac
     // without it), so the conventional first-try form succeeds and nothing is omitted.
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     public void Decapsulate_CachesValueLenQuirkPerLibrary() =>
-        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, expectedOmitsValueLen: false);
+        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, OpenCryptokiBackendFixture.DeclaredModuleBehavior);
 }

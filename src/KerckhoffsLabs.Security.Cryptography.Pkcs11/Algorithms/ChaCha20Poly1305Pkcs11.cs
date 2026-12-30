@@ -119,8 +119,7 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         // expects ciphertext || tag concatenated.
         try
         {
-            Pkcs11Library library = _key.Session.Library;
-            if (ChaCha20Poly1305NonceLength.InBits(library) is bool known)
+            if (_key.Session.Library.EffectiveModuleBehavior.ChaCha20Poly1305NonceLengthInBits is { IsResolved: true, Value: bool known })
             {
                 EncryptClassic(nonce, plaintext, ciphertext, tag, associatedData, nonceLengthInBits: known);
                 return;
@@ -143,10 +142,8 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
                     // Neither form taken: the module's answer to the conventional one is the one to report.
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex);
                 }
-                ChaCha20Poly1305NonceLength.Record(library, inBits: true);
                 return;
             }
-            ChaCha20Poly1305NonceLength.Record(library, inBits: false);
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
@@ -202,8 +199,7 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
         // expects ciphertext || tag concatenated.
         try
         {
-            Pkcs11Library library = _key.Session.Library;
-            if (ChaCha20Poly1305NonceLength.InBits(library) is bool known)
+            if (_key.Session.Library.EffectiveModuleBehavior.ChaCha20Poly1305NonceLengthInBits is { IsResolved: true, Value: bool known })
             {
                 DecryptClassic(nonce, ciphertext, tag, plaintext, associatedData, nonceLengthInBits: known);
                 return;
@@ -223,10 +219,8 @@ public sealed class ChaCha20Poly1305Pkcs11 : IDisposable
                 {
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex);
                 }
-                ChaCha20Poly1305NonceLength.Record(library, inBits: true);
                 return;
             }
-            ChaCha20Poly1305NonceLength.Record(library, inBits: false);
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))

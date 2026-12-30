@@ -7,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Quirks;
 using Microsoft.Extensions.Logging;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.MechanismParams;
@@ -197,7 +198,7 @@ public sealed class Pkcs5Pbkd2ParamsLayoutTests
         Assert.False(module.SentByReference);
         Assert.Equal(1, module.GetSlotInfoCalls);
         Assert.Equal(1, module.GetInfoCalls);
-        Assert.False(module.Library.LowLevelLibrary!.Pbkdf2PasswordLengthByReferenceBySlot[1]);
+        Assert.False(module.Library.Pbkdf2PasswordLengthByReference(1));
     }
 
     /// <summary>
@@ -218,7 +219,7 @@ public sealed class Pkcs5Pbkd2ParamsLayoutTests
         var ex = Assert.ThrowsAny<Pkcs11Exception>(() => GenerateKey(session, "correct horse"u8));
         Assert.Equal(error, ex.ReturnValue);
         Assert.Null(module.SentByReference);
-        Assert.Empty(module.Library.LowLevelLibrary!.Pbkdf2PasswordLengthByReferenceBySlot);
+        Assert.Null(module.Library.Pbkdf2PasswordLengthByReference(1));
 
         GenerateKey(session, "correct horse"u8);
         Assert.True(module.SentByReference);
@@ -236,7 +237,7 @@ public sealed class Pkcs5Pbkd2ParamsLayoutTests
         var ex = Assert.ThrowsAny<Pkcs11Exception>(() => GenerateKey(session, "correct horse"u8));
         Assert.Equal(CKR.CKR_DEVICE_ERROR, ex.ReturnValue);
         Assert.Null(module.SentByReference);
-        Assert.Empty(module.Library.LowLevelLibrary!.Pbkdf2PasswordLengthByReferenceBySlot);
+        Assert.Null(module.Library.Pbkdf2PasswordLengthByReference(1));
 
         GenerateKey(session, "correct horse"u8);
         Assert.True(module.SentByReference);
@@ -270,8 +271,11 @@ public sealed class Pkcs5Pbkd2ParamsLayoutTests
     {
         using var module = new Pbkd2Module(P11Kit, cryptokiMajor: 2, cryptokiMinor: 20);
         module.Slots[1] = (slotManufacturer, 3, 51);
-        module.Library.LowLevelLibrary!.Pbkdf2PasswordLengthByReference = byReference;
-        using var session = module.OpenSession(slot: 1);
+        using var library = module.Load(new Pkcs11LibraryOptions
+        {
+            Pbkdf2ParametersLayout = byReference ? Pbkdf2ParametersLayout.PasswordLengthByReference : Pbkdf2ParametersLayout.PasswordLengthByValue,
+        });
+        using var session = module.OpenSession(slot: 1, library: library);
 
         GenerateKey(session, "correct horse"u8);
 
@@ -349,7 +353,7 @@ public sealed class Pkcs5Pbkd2ParamsLayoutTests
 
         using var library = module.Load(new Pkcs11LibraryOptions { Pbkdf2ParametersLayout = layout });
 
-        Assert.Equal(byReference, library.LowLevelLibrary!.Pbkdf2PasswordLengthByReference);
+        Assert.Equal(byReference, library.Behavior.Pbkdf2PasswordLengthByReference(1));
     }
 
     [Fact]
@@ -392,8 +396,8 @@ public sealed class Pkcs5Pbkd2ParamsLayoutTests
         public ulong Iterations { get; private set; }
 
         /// <summary>A session on <paramref name="slot"/>, opened through <see cref="Pkcs11Slot"/> as an application does.</summary>
-        public Pkcs11SessionCore OpenSession(ulong slot, ILoggerFactory? loggerFactory = null)
-            => new Pkcs11Slot(Library, slot, loggerFactory).OpenSessionCore(policy: CryptoPolicy.AllowInsecure);
+        public Pkcs11SessionCore OpenSession(ulong slot, ILoggerFactory? loggerFactory = null, Pkcs11Library? library = null)
+            => new Pkcs11Slot(library ?? Library, slot, loggerFactory).OpenSessionCore(policy: CryptoPolicy.AllowInsecure);
 
         protected override CKR C_OpenSession(NativeCULong slotId, NativeCULong flags, IntPtr application, IntPtr notify, ref NativeCULong session)
         {

@@ -129,6 +129,17 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Debug, Message = "Session({SessionId}): CKM_PKCS5_PBKD2 sends {Structure} to slot {SlotId} ({Reason})")]
     public static partial void Pbkdf2Layout(ILogger logger, ulong sessionId, string structure, ulong slotId, string reason);
 
+    // Once per load, for an explicit module-behaviour fact that, set wrongly, crashes the process or has the module
+    // use other values than the caller's: the only trace of the choice when it goes wrong.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Module behaviour {Fact} is set explicitly to {Value}: the library neither detects nor learns it, and a module that does not behave so may crash the process or compute with other values than the caller's")]
+    public static partial void ModuleBehaviorOverridden(ILogger logger, string fact, string value);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Module behaviour learned: {Fact} is {Value}")]
+    public static partial void ModuleBehaviorLearned(ILogger logger, string fact, string value);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Module behaviour learned: {Fact} for {Mechanism} on slot {SlotId}")]
+    public static partial void ModuleBehaviorLearnedForSlot(ILogger logger, string fact, string mechanism, ulong slotId);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session({SessionId}): policy override {FromPolicy} -> {ToPolicy}")]
     public static partial void PolicyOverridden(ILogger logger, ulong sessionId, string fromPolicy, string toPolicy);
 

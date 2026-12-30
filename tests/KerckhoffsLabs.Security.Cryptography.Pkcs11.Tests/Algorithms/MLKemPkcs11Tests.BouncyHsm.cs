@@ -43,5 +43,5 @@ public sealed class MLKemPkcs11Tests_BouncyHsm(BouncyHsmBackendFixture backend)
     // Kryoptic and opencryptoki do, so nothing is omitted.
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     public void Decapsulate_CachesValueLenQuirkPerLibrary() =>
-        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, expectedOmitsValueLen: false);
+        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, BouncyHsmBackendFixture.DeclaredModuleBehavior);
 }
