@@ -606,7 +606,14 @@ internal static class DSAPkcs11TestCases
         }
         finally
         {
-            try { key.Destroy(); } catch { /* best-effort */ }
+            try
+            {
+                key.Destroy();
+            }
+            catch (Pkcs11Exception ex)
+            {
+                TestContext.Current.SendDiagnosticMessage($"Cleanup could not destroy the key pair: {ex.Message}");
+            }
         }
     }
 }

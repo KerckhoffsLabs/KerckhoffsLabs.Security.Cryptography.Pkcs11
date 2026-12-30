@@ -1003,7 +1003,14 @@ internal static class ECDsaPkcs11TestCases
         }
         finally
         {
-            try { key.Destroy(); } catch { /* best-effort cleanup */ }
+            try
+            {
+                key.Destroy();
+            }
+            catch (Pkcs11Exception ex)
+            {
+                TestContext.Current.SendDiagnosticMessage($"Cleanup could not destroy the key pair: {ex.Message}");
+            }
         }
     }
 }
