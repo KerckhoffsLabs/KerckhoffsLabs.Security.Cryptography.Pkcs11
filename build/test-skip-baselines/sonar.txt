@@ -1,5 +1,5 @@
-# The tests the CI job "sonar" skips, checked by build/test-skips.py. Do not edit by hand:
-# refresh it from a CI run (build/test-skip-baselines/README.md).
+# The skipped tests of the CI job "sonar" by method, checked by build/test-skips.py. Do not edit
+# by hand: refresh it from a CI run (build/test-skip-baselines/README.md).
 # executed: 11893
 Algorithms.AesCcmPkcs11Tests_CratonHsm.Ctor_NonAesKey_Throws 1
 Algorithms.AesCcmPkcs11Tests_CratonHsm.Decrypt_AfterDispose_Throws 1

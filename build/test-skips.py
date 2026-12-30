@@ -4,7 +4,7 @@
     test-skips.py [--update] [--write-current <dir>] <job> <report.xml or directory> [...]
 
 About half the suite is gated on what the backend advertises, so a backend that comes up degraded (an empty
-mechanism list, a quirk gate that flips) skips hundreds of tests with every one of them green. This makes such a
+mechanism list, a quirk gate that flips) skips hundreds of tests with the job still green. This makes such a
 run fail. The baseline, build/test-skip-baselines/<slug>.txt (the slug is the job's name in lowercase, with each
 run of other characters turned into one hyphen), holds the number of tests the job executed and, for each test
 method with a skipped test, how many of its tests skip: `<Class>.<Method> <count>`, sorted, the namespace prefix
@@ -17,10 +17,10 @@ The step fails (exit 1) when
 A skipped test that now runs, or more tests executed, is reported and never fails the step: refresh the baseline in
 the change that makes the difference, so the floor keeps up.
 
-A job whose skips genuinely vary from run to run (a theory row named after random data, a probe that answers
-differently on a busy runner) lists the tests that may vary in build/test-skip-baselines/<slug>.allow, one
-fnmatch pattern a line (`#` starts a comment; write a literal `[` as `[[]`). A test matching a pattern is left out of
-the comparison and out of the executed count, whichever way it went. Prefer making the test deterministic.
+A job whose skips genuinely vary from run to run (a probe that answers differently on a busy runner, say) lists
+the tests that may vary in build/test-skip-baselines/<slug>.allow, one fnmatch pattern a line, matched against the
+full display name (`#` starts a comment; write a literal `[` as `[[]`). A test matching a pattern is left out of the
+comparison and out of the executed count, whichever way it went. Prefer making the test deterministic.
 
 --update writes the baseline from the report instead of checking it. --write-current <dir> also writes the
 report's would-be baseline to <dir>/<slug>.txt, which CI uploads, so a baseline can be refreshed from a CI run
@@ -151,13 +151,13 @@ def check(job, skipped, executed):
         failed.append(f"{count(sum(new.values()), 'test')} skipped that the baseline does not list")
         lines += listing("**Newly skipped** (fails the step)", new, baseline, skipped)
     if executed < floor:
-        failed.append(f"{count(floor - executed, 'test')} fewer executed than the baseline's {floor:,}")
+        failed.append(f"{count(floor - executed, 'fewer test')} executed than the baseline's {floor:,}")
         lines += ["", f"**Fewer tests executed** than the baseline (fails the step): {executed:,}, "
                       f"baseline {floor:,}."]
     if gone:
         lines += listing("No longer skipped: now run, or removed (refresh the baseline)", gone, baseline, skipped)
     if executed > floor:
-        lines += ["", f"{count(executed - floor, 'test')} more executed than the baseline: refresh it so the floor keeps up."]
+        lines += ["", f"{count(executed - floor, 'more test')} executed than the baseline: refresh it so the floor keeps up."]
 
     if failed:
         lines += ["", "If the change is intended, refresh the baseline in the same change "

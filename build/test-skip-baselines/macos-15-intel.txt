@@ -1,5 +1,5 @@
-# The tests the CI job "macos-15-intel" skips, checked by build/test-skips.py. Do not edit by hand:
-# refresh it from a CI run (build/test-skip-baselines/README.md).
+# The skipped tests of the CI job "macos-15-intel" by method, checked by build/test-skips.py. Do not edit
+# by hand: refresh it from a CI run (build/test-skip-baselines/README.md).
 # executed: 7987
 Algorithms.AesCcmPkcs11Tests_BouncyHsm.ByteArrayOverloads_MatchBcl 1
 Algorithms.AesCcmPkcs11Tests_BouncyHsm.ByteArrayOverloads_NullArguments_FailAsBcl 1

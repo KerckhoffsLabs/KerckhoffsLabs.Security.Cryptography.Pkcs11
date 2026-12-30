@@ -1,5 +1,5 @@
-# The tests the CI job "tpm2-pkcs11 (fwtpm-v185, fapi)" skips, checked by build/test-skips.py. Do not edit by hand:
-# refresh it from a CI run (build/test-skip-baselines/README.md).
+# The skipped tests of the CI job "tpm2-pkcs11 (fwtpm-v185, fapi)" by method, checked by build/test-skips.py. Do not edit
+# by hand: refresh it from a CI run (build/test-skip-baselines/README.md).
 # executed: 518
 Algorithms.AesCcmPkcs11Tests_Tpm2Pkcs11.Ctor_NonAesKey_Throws 1
 Algorithms.AesCcmPkcs11Tests_Tpm2Pkcs11.Decrypt_TamperedCiphertext_Throws 1

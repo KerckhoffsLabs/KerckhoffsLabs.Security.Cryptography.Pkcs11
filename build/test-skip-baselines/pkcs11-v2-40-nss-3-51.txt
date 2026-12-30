@@ -1,5 +1,5 @@
-# The tests the CI job "PKCS11 v2.40 (NSS 3.51)" skips, checked by build/test-skips.py. Do not edit by hand:
-# refresh it from a CI run (build/test-skip-baselines/README.md).
+# The skipped tests of the CI job "PKCS11 v2.40 (NSS 3.51)" by method, checked by build/test-skips.py. Do not edit
+# by hand: refresh it from a CI run (build/test-skip-baselines/README.md).
 # executed: 866
 Algorithms.AesGcmPkcs11Tests_Nss.ByteArrayOverloads_MatchBcl 1
 Algorithms.AesGcmPkcs11Tests_Nss.Decrypt_TamperedCiphertext_Throws 1

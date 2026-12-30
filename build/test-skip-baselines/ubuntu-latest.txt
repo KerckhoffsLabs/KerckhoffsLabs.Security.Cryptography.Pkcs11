@@ -1,5 +1,5 @@
-# The tests the CI job "ubuntu-latest" skips, checked by build/test-skips.py. Do not edit by hand:
-# refresh it from a CI run (build/test-skip-baselines/README.md).
+# The skipped tests of the CI job "ubuntu-latest" by method, checked by build/test-skips.py. Do not edit
+# by hand: refresh it from a CI run (build/test-skip-baselines/README.md).
 # executed: 18596
 Algorithms.AesCcmPkcs11Tests_CratonHsm.Ctor_NonAesKey_Throws 1
 Algorithms.AesCcmPkcs11Tests_CratonHsm.Decrypt_TamperedCiphertext_Throws 1
