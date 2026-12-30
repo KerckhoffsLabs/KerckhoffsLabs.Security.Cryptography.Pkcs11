@@ -33,9 +33,14 @@ public sealed class ObjectConformanceTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture b
     public void CopyObject_Loosening_AnswersAsRecorded(string change) =>
         ObjectConformanceTestCases.Assert_CopyObject_Loosening_AnswersAsRecorded(_backend, change, refused: change == "CKA_DECRYPT to true");
 
+    // See Tpm2Pkcs11BackendFixture.Tpm2Pkcs11RefusesAPublicAlwaysAuthenticateCopy.
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
-    public void CopyObject_AlwaysAuthenticateToPublic_IsRefused() =>
+    public void CopyObject_AlwaysAuthenticateToPublic_IsRefused()
+    {
+        if (!Tpm2Pkcs11BackendFixture.Tpm2Pkcs11RefusesAPublicAlwaysAuthenticateCopy)
+            Assert.Skip("tpm2-pkcs11 makes a public, always-authenticate copy (Tpm2Pkcs11BackendFixture.Tpm2Pkcs11RefusesAPublicAlwaysAuthenticateCopy).");
         ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(_backend);
+    }
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]

@@ -634,6 +634,20 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool Tpm2Pkcs11SeesAnotherProcessesTokenObjects = false;
 
+    /// <summary>
+    /// False while <c>C_CopyObject</c> of a private key with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c>, with the template
+    /// <c>{ CKA_PRIVATE = FALSE }</c>, answers <c>CKR_OK</c> and makes a public, always-authenticate copy:
+    /// <c>object_copy</c> runs <c>check_attr_change</c> (<c>src/lib/object.c</c>) on each template
+    /// attribute alone: <c>CKA_PRIVATE</c> may change in a copy, and nothing weighs it against <c>CKA_ALWAYS_AUTHENTICATE</c>.
+    /// Seen on every TPM and backend leg.
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c> "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a
+    /// copy template value "incompatible with other existing attributes of the object" fails with
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c>, creating nothing (§5.7.2)
+    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Not yet reported upstream.
+    /// Tpm2Pkcs11QuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool Tpm2Pkcs11RefusesAPublicAlwaysAuthenticateCopy = false;
+
     /// <summary>Gate for the two-process cases: see <see cref="Tpm2Pkcs11SeesAnotherProcessesTokenObjects"/>.</summary>
     public static bool SharedTokenAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11SeesAnotherProcessesTokenObjects;
 }

@@ -490,6 +490,22 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// right. The data encrypted that way cannot be recovered.
     /// </summary>
     public const bool OpenCryptokiEncryptsACbcPadPartInPlace = false;
+
+    /// <summary>
+    /// False while <c>C_CopyObject</c> of a private key with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c>, with the template
+    /// <c>{ CKA_PRIVATE = FALSE }</c>, answers <c>CKR_OK</c> and makes a public, always-authenticate copy:
+    /// <c>object_copy</c> (<c>usr/lib/common/object.c</c>) validates the template attribute by
+    /// attribute, and <c>priv_key_validate_attribute</c> (<c>usr/lib/common/key.c</c>) checks the pair only for a
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c> entry, not for a <c>CKA_PRIVATE</c> one. The copy reads back
+    /// <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c>, though <c>key_object_is_always_authenticate</c> takes a public key as not
+    /// always-authenticate, so the module would not ask for a context login to use it.
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c> "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a
+    /// copy template value "incompatible with other existing attributes of the object" fails with
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c>, creating nothing (§5.7.2)
+    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Not yet reported upstream.
+    /// OpenCryptokiQuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiRefusesAPublicAlwaysAuthenticateCopy = false;
 }
 
 /// <summary>xUnit collection definition for the opencryptoki backend.</summary>
