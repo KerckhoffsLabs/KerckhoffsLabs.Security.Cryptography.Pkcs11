@@ -15,7 +15,7 @@ The examples use the namespaces `KerckhoffsLabs.Security.Cryptography.Pkcs11`, `
 | `Method` | The PKCS#11 function that returned it, such as `C_SignInit`. |
 | `Category` | What the code is about (`Pkcs11ErrorCategory`): the key, the template, the session, the token, and so on. |
 | `Traits` | What the code implies for your next step (`Pkcs11ErrorTraits`): retry, open a new session, log in again. |
-| `Message` | The function, the code and what the code means, such as `PKCS#11 method C_SignInit returned CKR_KEY_TYPE_INCONSISTENT: the key's type is not one the mechanism accepts.` |
+| `Message` | The function, the code and, where the code's name does not say it all, a likely cause or what to do, such as `PKCS#11 method C_SignInit returned CKR_KEY_TYPE_INCONSISTENT: the key's type is not one the mechanism accepts.` |
 
 Every code PKCS#11 v3.2 defines has a category and traits. A vendor-defined code, or one newer than the library, is
 `Pkcs11ErrorCategory.Unclassified` with no trait, and its message gives the code in hex, the form vendor

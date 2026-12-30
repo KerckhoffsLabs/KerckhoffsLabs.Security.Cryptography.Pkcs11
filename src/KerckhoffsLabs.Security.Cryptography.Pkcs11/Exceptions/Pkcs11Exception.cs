@@ -76,8 +76,8 @@ public abstract class Pkcs11Exception : CryptographicException
     public Pkcs11ErrorTraits Traits => ExceptionMapper.Classify(ReturnValue).Traits;
 
     // The runtime's convention for a native failure (CryptoThrowHelper, the OpenSSL error string): a message that says
-    // what failed. Here: the method, the code, and what the code means. Never a secret: the table's descriptions name
-    // none, and a caller's message is checked by its call site.
+    // what failed. Here: the method, the code, and what its name does not say. Never a secret: the table's descriptions
+    // name none, and a caller's message is checked by its call site.
     private static string BuildMessage(string method, CKR returnValue, string? message)
     {
         ArgumentNullException.ThrowIfNull(method);

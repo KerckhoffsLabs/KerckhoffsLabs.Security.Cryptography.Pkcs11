@@ -35,17 +35,25 @@ public sealed class ExceptionMapperTests
 
     [Theory]
     [MemberData(nameof(AllErrorCodes))]
-    public void Table_EveryEntryHasACategoryAndADescription(CKR rv)
+    public void Table_EveryEntryHasACategory_AndAWellFormedDescription(CKR rv)
     {
         CkrInfo info = ExceptionMapper.Table[rv];
 
         Assert.NotEqual(Pkcs11ErrorCategory.Unclassified, info.Category);
         Assert.True(Enum.IsDefined(info.Category));
-        Assert.False(string.IsNullOrWhiteSpace(info.Description));
-        // The description ends a sentence the message starts: lower case, no final period.
+        // Empty where the code's name says it all; otherwise it ends a sentence the message starts: lower case, no
+        // final period, no surrounding space.
+        if (info.Description.Length == 0)
+            return;
         Assert.True(char.IsLower(info.Description[0]), info.Description);
         Assert.False(info.Description.EndsWith('.'), info.Description);
+        Assert.Equal(info.Description.Trim(), info.Description);
     }
+
+    [Fact]
+    public void Map_DefaultMessage_WithNoDescription_EndsAtTheCode()
+        => Assert.Equal("PKCS#11 method C_GenerateRandom returned CKR_RANDOM_NO_RNG.",
+            ExceptionMapper.Map(CKR.CKR_RANDOM_NO_RNG, "C_GenerateRandom").Message);
 
     // Each code's exception type is its category's, or Pkcs11UnclassifiedException for a category with no type.
     [Theory]
