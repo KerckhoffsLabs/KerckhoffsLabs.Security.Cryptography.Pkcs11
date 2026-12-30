@@ -181,37 +181,19 @@ public sealed class AesPkcs11 : Aes
 
     private bool RunBlock(Mechanism mechanism, bool encrypt, ReadOnlySpan<byte> input, Span<byte> destination, out int bytesWritten)
     {
-        // Empty input skips the token (some reject an empty C_Encrypt / C_Decrypt buffer), but ONLY when the
-        // policy permits this mechanism, so a refused one still throws from the session's policy check.
-        // Unpadded, it is a no-op: 0 bytes in, 0 bytes out. Padded encryption (CKM_AES_CBC_PAD) must emit a full
-        // padding block, so it goes to the token. Padded decryption of nothing is refused as the BCL refuses it:
-        // a padded ciphertext holds at least one block. Tokens disagree here (NSS answers
-        // CKR_ENCRYPTED_DATA_LEN_RANGE), and returning empty would accept a ciphertext with no padding.
-        if (input.IsEmpty && _key.Session.IsAllowedByPolicy(new MechanismUseRequest(mechanism, encrypt ? CryptoOperation.Encrypt : CryptoOperation.Decrypt)))
+        // Empty input skips the token where it can (some reject an empty C_Encrypt / C_Decrypt buffer). Tokens
+        // disagree on padded decryption of nothing (NSS answers CKR_ENCRYPTED_DATA_LEN_RANGE), and returning empty
+        // would accept a ciphertext with no padding, hence the refusal in EmptyInputNeedsNoToken.
+        if (input.IsEmpty && EmptyInputNeedsNoToken(mechanism, encrypt))
         {
-            if (mechanism.Type != CKM.CKM_AES_CBC_PAD)
-            {
-                bytesWritten = 0;
-                return true;
-            }
-            if (!encrypt)
-                throw new CryptographicException("Padding is invalid and cannot be removed: the ciphertext is empty.");
+            bytesWritten = 0;
+            return true;
         }
 
         byte[] output = encrypt ? _key.Encrypt(mechanism, input) : _key.Decrypt(mechanism, input);
         try
         {
-            int length = output.Length;
-            if (mechanism.Type is CKM.CKM_AES_CFB8 or CKM.CKM_AES_CFB128)
-            {
-                // CFB's output is exactly as long as its input. Some tokens (opencryptoki) leave the output
-                // length of a single-part CFB C_Encrypt as the caller passed it, the size of the buffer, so a
-                // longer reported length counts only the input's; a shorter one is an output CFB cannot give.
-                if (length < input.Length)
-                    throw ModuleOutput.WrongLength(encrypt ? "C_Encrypt" : "C_Decrypt",
-                        "CFB output", length, input.Length);
-                length = input.Length;
-            }
+            int length = OutputLength(mechanism, encrypt, output.Length, input.Length);
             if (length > destination.Length)
             {
                 bytesWritten = 0;
@@ -228,6 +210,33 @@ public sealed class AesPkcs11 : Aes
             if (!encrypt)
                 CryptographicOperations.ZeroMemory(output);
         }
+    }
+
+    // Whether an empty input is answered here, with no output, rather than sent to the token. Only when the policy
+    // permits the mechanism, so a refused one still throws from the session's policy check. Unpadded, it is a no-op.
+    // Padded encryption must emit a full padding block, so it goes to the token (false). Padded decryption of nothing
+    // is refused as the BCL refuses it: a padded ciphertext holds at least one block.
+    private bool EmptyInputNeedsNoToken(Mechanism mechanism, bool encrypt)
+    {
+        if (!_key.Session.IsAllowedByPolicy(new MechanismUseRequest(mechanism, encrypt ? CryptoOperation.Encrypt : CryptoOperation.Decrypt)))
+            return false;
+        if (mechanism.Type != CKM.CKM_AES_CBC_PAD)
+            return true;
+        if (!encrypt)
+            throw new CryptographicException("Padding is invalid and cannot be removed: the ciphertext is empty.");
+        return false;
+    }
+
+    // The length of the token's output to keep. CFB's output is exactly as long as its input. Some tokens
+    // (opencryptoki) leave the output length of a single-part CFB C_Encrypt as the caller passed it, the size of the
+    // buffer, so a longer reported length counts only the input's; a shorter one is an output CFB cannot give.
+    private static int OutputLength(Mechanism mechanism, bool encrypt, int reported, int inputLength)
+    {
+        if (mechanism.Type is not (CKM.CKM_AES_CFB8 or CKM.CKM_AES_CFB128))
+            return reported;
+        if (reported < inputLength)
+            throw ModuleOutput.WrongLength(encrypt ? "C_Encrypt" : "C_Decrypt", "CFB output", reported, inputLength);
+        return inputLength;
     }
 
     private static Mechanism CbcMechanism(ReadOnlySpan<byte> iv, PaddingMode paddingMode) => paddingMode switch
