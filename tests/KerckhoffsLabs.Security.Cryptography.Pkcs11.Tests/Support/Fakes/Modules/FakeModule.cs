@@ -113,6 +113,12 @@ internal abstract unsafe partial class FakeModule : IDisposable
         return copy;
     }
 
+    /// <summary>
+    /// The module's export resolver, for a test that binds it through a copy of the library loaded in another
+    /// <see cref="System.Runtime.Loader.AssemblyLoadContext"/>, where <see cref="Load"/>'s types are not that copy's.
+    /// </summary>
+    public Func<string, IntPtr> Exports => ResolveExport;
+
     /// <summary>Binds this module through the real loader without initializing it.</summary>
     public LowLevelPkcs11Library LoadLowLevel() => new(ResolveExport);
 

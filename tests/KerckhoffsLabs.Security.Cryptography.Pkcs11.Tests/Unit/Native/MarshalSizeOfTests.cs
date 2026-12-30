@@ -19,8 +19,8 @@ public sealed class MarshalSizeOfTests
 {
     public static bool IsUnix => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
-    // Windows x64: the narrow CK_ULONG (uint) runtime asset resolves here, which is what the
-    // Pack=1 sibling sizes in WindowsSiblingStructSize assume. On Unix the siblings are never used
+    // Windows x64: NativeCULong is 4 bytes here (it wraps the BCL's CULong, a uint on Windows), which
+    // is what the Pack=1 sibling sizes in WindowsSiblingStructSize assume. On Unix the siblings are never used
     // at all — the unified path handles marshalling — so that theory is skipped there.
     public static bool IsWindows64 => OperatingSystem.IsWindows() && Environment.Is64BitProcess;
 
@@ -150,10 +150,9 @@ public sealed class MarshalSizeOfTests
     /// Pins the Pack=1 layout emitted by the source generator for Windows-bound siblings.
     /// Values are the OASIS pkcs11.h Windows ABI on a 64-bit pointer: CK_ULONG = 4 bytes
     /// (LLP64 <c>unsigned long</c>), pointer = 8, <c>#pragma pack(1)</c>. Runs only on 64-bit
-    /// Windows, where NativeCULong resolves to the 4-byte (uint) runtime asset these sizes assume;
-    /// elsewhere the siblings are nuint-wide and never used (the unified path handles Unix), so the
-    /// theory is skipped. The check is on the live <see cref="Marshal.SizeOf(System.Type)"/>, i.e.
-    /// the loaded per-RID build, not the compile-time reference.
+    /// Windows, where NativeCULong is the 4 bytes these sizes assume; elsewhere the siblings are
+    /// nuint-wide and never used (the unified path handles Unix), so the theory is skipped. The check
+    /// is on the live <see cref="Marshal.SizeOf(System.Type)"/>, i.e. the layout the runtime loaded.
     /// </summary>
     [Theory(SkipUnless = nameof(IsWindows64), Skip = "Requires " + nameof(IsWindows64))]
     // BEGIN Windows InlineData — OASIS Windows x64 ABI (CK_ULONG=4, ptr=8, pack=1)

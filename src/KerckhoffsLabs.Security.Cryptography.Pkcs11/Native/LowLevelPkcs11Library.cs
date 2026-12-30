@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
@@ -74,7 +73,6 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// </param>
     public LowLevelPkcs11Library(string libraryPath)
     {
-        EnsureCkUlongWidthMatchesPlatform();
         ArgumentException.ThrowIfNullOrEmpty(libraryPath);
         _module = Pkcs11ModuleHandle.Load(libraryPath);
     }
@@ -106,47 +104,7 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     // module is identified by the object whose method resolves its exports.
     private LowLevelPkcs11Library(Func<CryptokiTable> bind, object identity)
     {
-        EnsureCkUlongWidthMatchesPlatform();
         _module = Pkcs11ModuleHandle.Bind(bind, identity);
-    }
-
-    /// <summary>
-    /// Verifies the resolved build's CK_ULONG width (<see cref="NativeCULong"/>) matches the
-    /// host's native CK_ULONG: 4 bytes on Windows (LLP64), the pointer width on Unix (LP64/ILP32).
-    /// KerckhoffsLabs.Runtime.InteropServices ships <see cref="NativeCULong"/> as <see langword="nuint"/> in its
-    /// <c>lib/net10.0</c> assembly and as <see langword="uint"/> in its <c>runtimes/win-x64</c> and
-    /// <c>runtimes/win-arm64</c> assets, so 64-bit Windows running the <c>lib</c> assembly (8 bytes)
-    /// would silently mis-marshal every CK_ULONG-bearing struct. Fail loudly instead: the
-    /// runtime-specific asset was not resolved.
-    /// </summary>
-    private static void EnsureCkUlongWidthMatchesPlatform()
-    {
-        int expected = OperatingSystem.IsWindows() ? sizeof(uint) : IntPtr.Size;
-        // Unsafe.SizeOf, not Marshal.SizeOf: what can mis-marshal is the by-value CK_ULONG in the
-        // delegate* unmanaged[Cdecl] signatures, and [assembly: DisableRuntimeMarshalling] makes those
-        // use the blittable layout. NativeCULong wraps a single primitive so the two sizes agree, but
-        // this guard should measure the layout that actually crosses the boundary.
-        int actual = Unsafe.SizeOf<NativeCULong>();
-        ThrowIfWidthMismatch(actual, expected);
-    }
-
-    /// <summary>
-    /// The actual throw condition behind <see cref="EnsureCkUlongWidthMatchesPlatform"/>, split out
-    /// as a pure function so the mismatch branch is testable without an actually-mismatched build:
-    /// a correctly-built test run can never observe <paramref name="actual"/> != <paramref name="expected"/>
-    /// from <see cref="EnsureCkUlongWidthMatchesPlatform"/> itself.
-    /// </summary>
-    internal static void ThrowIfWidthMismatch(int actual, int expected)
-    {
-        if (actual != expected)
-        {
-            throw new PlatformNotSupportedException(
-                $"CK_ULONG width mismatch: NativeCULong is {actual} bytes but the native CK_ULONG on " +
-                $"this platform is {expected} bytes. The runtime-specific KerckhoffsLabs.Runtime.InteropServices " +
-                "assembly for this platform was not loaded. Deploy the application's .deps.json with it, or " +
-                "restore and publish with a RuntimeIdentifier, and check that no version of " +
-                "KerckhoffsLabs.Runtime.InteropServices older than 1.2.0 is referenced or overrides it.");
-        }
     }
 
     /// <summary>

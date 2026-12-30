@@ -53,8 +53,8 @@
       },
       "KerckhoffsLabs.Runtime.InteropServices": {
         "type": "Transitive",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
+        "resolved": "1.7.0",
+        "contentHash": "cSFqWjR2sgkhiTMFA5Zt2HFDM+9plDM4szrwAHC7G+eAKx3YokUOQcJuNvpfa3DxWf3Zi4R98u2VTg8+7HpkLA=="
       },
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "Transitive",
@@ -177,7 +177,7 @@
       "kerckhoffslabs.security.cryptography.pkcs11": {
         "type": "Project",
         "dependencies": {
-          "KerckhoffsLabs.Runtime.InteropServices": "[1.6.0, )",
+          "KerckhoffsLabs.Runtime.InteropServices": "[1.7.0, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )"
         }
       }
