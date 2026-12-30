@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -388,14 +387,8 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
             "objectstore.backend = file\n" +
             "log.level = ERROR\n");
 
-        RunUtil("--init-token --free " +
-                $"--label \"{TokenLabel}\" " +
-                $"--so-pin \"{Settings.SoPin}\" " +
-                $"--pin \"{Settings.UserPin}\"");
-        RunUtil("--init-token --free " +
-                $"--label \"{ScratchTokenLabel}\" " +
-                $"--so-pin \"{Settings.ScratchSoPin}\" " +
-                $"--pin \"{Settings.UserPin}\"");
+        RunUtil(["--init-token", "--free", "--label", TokenLabel, "--so-pin", Settings.SoPin, "--pin", Settings.UserPin]);
+        RunUtil(["--init-token", "--free", "--label", ScratchTokenLabel, "--so-pin", Settings.ScratchSoPin, "--pin", Settings.UserPin]);
 
         // libsofthsm2.so reads SOFTHSM2_CONF via getenv() at C_Initialize time.
         // .NET's Environment.SetEnvironmentVariable updates a CLR-internal table on
@@ -429,7 +422,7 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public void Dispose()
     {
         try { Library?.Dispose(); } catch { }
-        try { RunUtil($"--delete-token --token \"{TokenLabel}\" --force", ignoreFailure: true); } catch { }
+        DeleteTokenBestEffort();
         try { if (Directory.Exists(_tokenStoreDir)) Directory.Delete(_tokenStoreDir, recursive: true); } catch { }
     }
 
@@ -520,24 +513,36 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // -----------------------------------------------------------------------
     // softhsm2-util runner
     // -----------------------------------------------------------------------
-
-    private void RunUtil(string args, bool ignoreFailure = false)
+    // Best effort: the token directory is deleted next anyway, so a utility that cannot start only costs that
+    // step. Say why on stderr instead of dropping it.
+    private void DeleteTokenBestEffort()
     {
-        // Point softhsm2-util at the libsofthsm2 we built and placed next to it. Without --module it
-        // falls back to a module path compiled in at build time (a CMake/autotools install prefix);
-        // that path doesn't exist in CI, so on Windows LoadLibrary fails with ERROR_MOD_NOT_FOUND
-        // (0x7E). (Linux happens to work because the autotools install dir persists in the session.)
-        var psi = new ProcessStartInfo(_utilPath, $"{args} --module \"{LibraryPath}\"")
+        try
         {
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        psi.Environment["SOFTHSM2_CONF"] = _configPath;
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Could not start softhsm2-util.");
-        string err = p.StandardError.ReadToEnd();
-        p.WaitForExit();
-        if (!ignoreFailure && p.ExitCode != 0)
-            throw new InvalidOperationException($"softhsm2-util failed (exit {p.ExitCode}): {err}");
+            RunUtil(["--delete-token", "--token", TokenLabel, "--force"], ignoreFailure: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"softhsm2-util --delete-token did not run: {ex.Message}");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.Error.WriteLine($"softhsm2-util --delete-token did not start: {ex.Message}");
+        }
+    }
+
+    private void RunUtil(IReadOnlyList<string> args, bool ignoreFailure = false)
+    {
+        // Through ChildProcess, so softhsm2-util inherits no handle of this process: on Windows it would otherwise hold
+        // whatever token object file a SoftHSM instance here had open, and that object's C_DestroyObject would fail.
+        ChildProcessResult result = ChildProcess.Run(_utilPath, [.. args, "--module", LibraryPath],
+            new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _configPath }, ReadOnlyMemory<byte>.Empty,
+            TimeSpan.FromMinutes(2));
+        if (!ignoreFailure && (result.TimedOut || result.ExitCode != 0))
+        {
+            string end = result.TimedOut ? "timed out" : $"exit {result.ExitCode}";
+            throw new InvalidOperationException($"softhsm2-util failed ({end}): {result.Output}");
+        }
     }
 
     /// <summary>
