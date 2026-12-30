@@ -32,11 +32,16 @@ public sealed partial class Pkcs11Key
                 "The key is on another token, or was opened through another module, than the session it is to be used " +
                 "through: its object handles mean nothing there.", nameof(session));
         }
-        if (_sessionObjectOrigin is { } origin && (origin.IsDisposed || origin.Core.LostTo != CKR.CKR_OK))
+        // The session whose close would have destroyed the key's objects, if they are session objects, is gone: only a key
+        // known to be token objects is still the key it was. Any other's handle may now name another object.
+        Pkcs11Session origin = OriginSession;
+        if ((origin.IsDisposed || origin.Core.LostTo != CKR.CKR_OK) && Volatile.Read(ref _isSessionObject) != 0)
         {
-            throw new ObjectDisposedException(nameof(Pkcs11Session),
-                "The key is a session object (CKA_TOKEN false), and the session that made it is closed, which destroyed " +
-                "it: its handle may now name another object. Keep that session open while the key is used.");
+            throw new ObjectDisposedException(nameof(Pkcs11Session), Volatile.Read(ref _isSessionObject) == 1
+                ? "The key is a session object (CKA_TOKEN false), and the session that made it is closed, which destroyed " +
+                    "it: its handle may now name another object. Keep that session open while the key is used."
+                : "The session the key was opened through is closed, and the key may have been a session object it " +
+                    "destroyed: open the key again.");
         }
 
         var view = new Pkcs11Key(session, _knownPrivateHandle, _knownPublicHandle, _keyType, Label, _id,

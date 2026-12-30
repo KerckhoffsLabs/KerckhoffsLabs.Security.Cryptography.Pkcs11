@@ -67,7 +67,8 @@ public sealed class Pkcs11SessionPool : IDisposable
     // Serializes logging in again, so an ended login is replaced once, not once per waiting rent.
     private readonly Lock _loginLock = new();
 
-    // The permits: one per session the pool may hold; a lease holds one from its rent to its return.
+    // The permits: one per session the pool may hold; a lease holds one from its rent to its return. Never disposed: see
+    // Dispose.
     private readonly SemaphoreSlim _permits;
 
     // Canceled by Dispose, to fail the rents waiting for a permit.
@@ -77,6 +78,7 @@ public sealed class Pkcs11SessionPool : IDisposable
     private readonly Stack<Pkcs11SessionLease> _idle = new(); // the leases of idle sessions, each a fresh one at rent
     private int _open;      // the sessions open: idle and leased. Under _lock.
     private int _capacity;  // the permits that exist: MaxSessions, less those retired on CKR_SESSION_COUNT. Under _lock.
+    private int _excess;    // permits still to retire, by the rents that next take one, after a CKR_SESSION_COUNT. Under _lock.
     private bool _disposed; // under _lock
 
     internal Pkcs11SessionPool(Pkcs11Slot slot, Pkcs11Login? login, Pkcs11SessionPoolOptions options)
@@ -355,6 +357,15 @@ public sealed class Pkcs11SessionPool : IDisposable
         bool retired = false;
         try
         {
+            lock (_lock)
+            {
+                if (_excess > 0)
+                {
+                    _excess--;
+                    retired = true;
+                    return null;
+                }
+            }
             long generation = EnsureLogin();
             Pkcs11SessionLease? lease = TakeIdle(generation) ?? Open(generation, out retired);
             handedOut = lease is not null;
@@ -395,7 +406,8 @@ public sealed class Pkcs11SessionPool : IDisposable
     }
 
     // A new session, under the login of generation. Null, with retired set, when the token allows no further session
-    // and some of the pool's are open: this permit is given up for good, so the pool holds one session fewer.
+    // and some of the pool's are open: the pool holds as many as are open now, from then on. This permit is given up
+    // at once, and the others beyond that number by the rents that next take them (_excess).
     private Pkcs11SessionLease? Open(long generation, out bool retired)
     {
         retired = false;
@@ -410,7 +422,8 @@ public sealed class Pkcs11SessionPool : IDisposable
             {
                 if (_open == 0 || _disposed)
                     throw;
-                _capacity--;
+                _excess += _capacity - _open - 1;
+                _capacity = _open;
                 retired = true;
                 int capacity = _capacity;
                 Log.Quietly(() => Log.PoolCapacityReduced(_logger, _slot.SlotId.Value, capacity));
@@ -622,8 +635,10 @@ public sealed class Pkcs11SessionPool : IDisposable
             {
                 lock (_loginLock)
                     _login?.Dispose();
+                // _permits is not disposed: SemaphoreSlim.Dispose drops its asynchronous waiters without completing
+                // them, so a RentAsync canceled by _disposing an instant before would never finish. Without
+                // AvailableWaitHandle, which the pool never reads, it holds nothing to release.
                 _disposing.Dispose();
-                _permits.Dispose();
             }
         }
     }
