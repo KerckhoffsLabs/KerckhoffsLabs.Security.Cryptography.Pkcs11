@@ -971,4 +971,113 @@ internal static class TokenAdministrationTestCases
             }
         }
     }
+
+    // === One token, seen from another ================================================================================
+
+    /// <summary>
+    /// A session is with one token (PKCS#11 v3.2 §5.6.1, C_OpenSession), and reaches that token's objects only: a session
+    /// object and a token object made on the scratch token are not found from a session on the fixture's token, and their
+    /// handles, sent there through the raw <c>C_GetAttributeValue</c>, give neither object's value (a module whose handles
+    /// are per token may hand the same number to one of the fixture token's own objects, whose value is another). The
+    /// scratch token's session still finds both. Craton HSM before 0.11.6 looked a handle up among every slot's objects,
+    /// whatever the session's slot.
+    /// </summary>
+    internal static void Assert_ObjectsOfOneToken_AreNotReachedFromAnother(IPkcs11Backend backend)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        Pkcs11Slot scratch = ProvisionScratch(backend, NewLabel("scope"), ScratchUserPin);
+        byte[] value = RandomNumberGenerator.GetBytes(16);
+        string label = NewLabel("scope-w");
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+
+        using Pkcs11Login scratchLogin = LogIn(scratch, ScratchUserPin);
+        using Pkcs11Session scratchSession = scratchLogin.OpenSession();
+        using Pkcs11Login mainLogin = LogIn(MainSlot(backend), backend.UserPin.Span);
+        using Pkcs11Session mainSession = mainLogin.OpenSession();
+        var made = new List<Pkcs11Object>();
+        try
+        {
+            foreach (bool onToken in new[] { false, true })
+            {
+                using var template = ObjectTemplate.ForData().Label(label).Value(value)
+                    .OnToken(onToken).Attribute(CKA.CKA_PRIVATE, false).Build();
+                made.Add(scratchSession.CreateObject(template));
+            }
+
+            Assert.Equal(2, CountLabelled(scratchSession, label));
+            Assert.True(CountLabelled(mainSession, label) == 0, "A session on the fixture's token finds the scratch token's objects.");
+            var mainId = (NativeCULong)mainSession.Core.SessionId;
+            foreach (Pkcs11Object scratchObject in made)
+            {
+                byte[] poison = [.. Enumerable.Repeat((byte)0xA5, value.Length)];
+                byte[] buffer = [.. poison];
+                CKR rv = ReadValue(lowLevel, mainId, (NativeCULong)scratchObject.Handle.ObjectId, buffer);
+                Assert.False(rv == CKR.CKR_OK && buffer.AsSpan().SequenceEqual(value),
+                    $"A session on the fixture's token reads the value of the scratch token's object {scratchObject.Handle.ObjectId}.");
+            }
+            Assert.Equal(2, CountLabelled(scratchSession, label));
+        }
+        finally
+        {
+            foreach (Pkcs11Object scratchObject in made)
+            {
+                scratchObject.Destroy();
+                scratchObject.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A token counts its own wrong PINs (PKCS#11 v3.2 §3.2, CK_TOKEN_INFO's <c>CKF_USER_PIN_*</c> flags are the token's):
+    /// wrong user PINs on the scratch token, <paramref name="tries"/> of them, which lock it, or three on a token that
+    /// locks none, leave the fixture's token as it was: not locked, not on its final try, and its user PIN logs in at
+    /// once, with no backoff to wait out. The scratch token stays locked through that login. Initialized again at the
+    /// end. Craton HSM before 0.11.6 kept the lockout counters of every slot in one file.
+    /// </summary>
+    /// <param name="backend">The backend.</param>
+    /// <param name="tries">The wrong user PINs in a row that lock the user PIN, or null for a token that locks none.</param>
+    internal static void Assert_WrongPinsOnOneToken_LeaveTheOtherAlone(IPkcs11Backend backend, int? tries)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        Pkcs11Slot scratch = ProvisionScratch(backend, NewLabel("pin-scope"), ScratchUserPin);
+        Pkcs11Slot main = MainSlot(backend);
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        try
+        {
+            NativeCULong session = OpenRawSession(lowLevel, backend.ScratchSlotId!.Value);
+            try
+            {
+                if (tries is int limit)
+                {
+                    LockTheUserPin(lowLevel, scratch, session, limit);
+                }
+                else
+                {
+                    for (int attempt = 1; attempt <= 3; attempt++)
+                        Assert.Equal(CKR.CKR_PIN_INCORRECT, SendWrongUserPin(lowLevel, scratch, session));
+                }
+
+                TokenFlags flags = main.GetTokenInfo().TokenFlags;
+                Assert.False(flags.UserPinLocked || flags.UserPinFinalTry,
+                    "Wrong user PINs on the scratch token locked the fixture's token, or put it on its final try.");
+                using (Pkcs11Login login = LogIn(main, backend.UserPin.Span))
+                using (Pkcs11Session user = login.OpenSession())
+                    Assert.Equal(CKS.CKS_RW_USER_FUNCTIONS, user.GetSessionInfo().State);
+
+                if (tries is not null)
+                {
+                    Assert.True(scratch.GetTokenInfo().TokenFlags.UserPinLocked, "The fixture token's login unlocked the scratch token.");
+                    Assert.Equal(CKR.CKR_PIN_LOCKED, lowLevel.C_Login(session, CKU.CKU_USER, ScratchUserPin));
+                }
+            }
+            finally { lowLevel.C_CloseSession(session); }
+        }
+        finally
+        {
+            scratch.ForgetRefusedPins();
+            InitScratchPastABackoff(scratch, NewLabel("pin-scope-2"));
+        }
+    }
 }

@@ -44,6 +44,10 @@ public sealed class KnownAnswerTests_Kryoptic(KryopticBackendFixture backend)
     [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
     public void AesKeyWrap_Kat() => KnownAnswerTestCases.Assert_AesKeyWrap_Kat(_backend);
 
+    [Theory(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
+    [MemberData(nameof(KnownAnswerTestCases.Rfc5649Vectors), MemberType = typeof(KnownAnswerTestCases))]
+    public void AesKeyWrapPad_Rfc5649Kat(string vector) => KnownAnswerTestCases.Assert_AesKeyWrapPad_Rfc5649Kat(_backend, vector);
+
     [Fact(SkipUnless = nameof(KryopticAvailable), Skip = "Requires " + nameof(KryopticAvailable))]
     public void RsaOaep_Kat() => KnownAnswerTestCases.Assert_RsaOaep_Kat(_backend);
 

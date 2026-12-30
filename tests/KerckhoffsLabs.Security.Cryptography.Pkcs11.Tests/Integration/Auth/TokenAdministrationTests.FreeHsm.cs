@@ -44,6 +44,14 @@ public sealed class TokenAdministrationTests_FreeHsm(FreeHsmBackendFixture backe
     public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
         TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: 5);
 
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void ObjectsOfOneToken_AreNotReachedFromAnother() =>
+        TokenAdministrationTestCases.Assert_ObjectsOfOneToken_AreNotReachedFromAnother(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void WrongPinsOnOneToken_LeaveTheOtherAlone() =>
+        TokenAdministrationTestCases.Assert_WrongPinsOnOneToken_LeaveTheOtherAlone(_backend, tries: 5);
+
     // On a private instance of the module with a token directory of its own: see FreeHsmBackendFixture.CreateIsolatedModule.
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void WrongPins_SurviveAModuleRestart() =>

@@ -9,7 +9,8 @@ public sealed class SharedTokenTests_CratonHsm(CratonHsmBackendFixture backend)
     private readonly CratonHsmBackendFixture _backend = backend;
 
     private const string CrossProcessSkip =
-        "The fixture keeps Craton HSM's tokens in this process's memory (persist_objects = false), so another process has tokens of its own.";
+        "The fixture keeps Craton HSM's tokens in this process's memory (persist_objects = false), so another process has tokens of its own: " +
+        "since 0.11.6 Craton persists objects for a one-slot configuration only, and the fixture's has three.";
 
     [Fact(Skip = CrossProcessSkip)]
     public void ObjectMadeByAnotherProcess_IsFoundAndKept() => SharedTokenTestCases.Assert_ObjectMadeByAnotherProcess_IsFoundAndKept(_backend);

@@ -40,6 +40,14 @@ public sealed class TokenAdministrationTests_Kryoptic(KryopticBackendFixture bac
         TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: 10,
             initPinClearsTheLockFlag: KryopticBackendFixture.KryopticClearsTheLockFlagOnInitPin);
 
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void ObjectsOfOneToken_AreNotReachedFromAnother() =>
+        TokenAdministrationTestCases.Assert_ObjectsOfOneToken_AreNotReachedFromAnother(_backend);
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void WrongPinsOnOneToken_LeaveTheOtherAlone() =>
+        TokenAdministrationTestCases.Assert_WrongPinsOnOneToken_LeaveTheOtherAlone(_backend, tries: 10);
+
     // On a private instance of the module with a token store of its own: see KryopticBackendFixture.CreateIsolatedModule,
     // and KryopticClearsTheLockFlagOnInitPin.
     [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
