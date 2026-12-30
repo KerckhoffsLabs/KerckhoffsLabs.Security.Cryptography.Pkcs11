@@ -567,6 +567,17 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// KryopticQuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool KryopticRefusesAPublicAlwaysAuthenticateCopy = false;
+
+    /// <summary>
+    /// False while <c>C_CopyObject</c> with <c>CKA_EXTRACTABLE = FALSE</c> in its template answers
+    /// <c>CKR_ATTRIBUTE_READ_ONLY</c>. PKCS#11 v3.2 §4.10: <c>CKA_EXTRACTABLE</c> can be changed from TRUE to FALSE,
+    /// and §5.7.2 lets a copy change such an attribute.
+    /// KryopticQuirkTests.UnextractableCopy_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticMakesAnUnextractableCopy = false;
+
+    /// <summary>Gate for the unextractable wrap case's CopyObject row: see <see cref="KryopticMakesAnUnextractableCopy"/>.</summary>
+    public static bool UnextractableCopyAvailable => KryopticAvailable && KryopticMakesAnUnextractableCopy;
 }
 
 /// <summary>xUnit collection definition for the Kryoptic backend.</summary>

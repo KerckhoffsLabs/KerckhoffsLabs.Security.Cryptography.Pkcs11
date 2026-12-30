@@ -500,6 +500,28 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
     }
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void CopyMadeExtractable_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheProtection(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("made an unextractable key extractable", StringComparison.Ordinal),
+            $"NSS no longer makes an extractable copy of an unextractable key ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssKeepsACopyUnextractable to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [InlineData("NotSensitive")]
+    [InlineData("Sensitive")]
+    [InlineData("SetAttributeValue")]
+    [InlineData("CopyObject")]
+    public void WrapOfAnUnextractableKey_QuirkStillPresent(string how)
+    {
+        Exception? failure = Record.Exception(() => WrapUnwrapKeyTestCases.Assert_WrapKey_RefusesEveryUnextractableKey(_backend, CKM.CKM_AES_KEY_WRAP, how));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("No exception was thrown", StringComparison.Ordinal),
+            $"NSS now refuses to wrap an unextractable key ({how}: {failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssRefusesToWrapAnUnextractableKey to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void PublicAlwaysAuthenticateCopy_QuirkStillPresent()
     {
         Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(_backend));

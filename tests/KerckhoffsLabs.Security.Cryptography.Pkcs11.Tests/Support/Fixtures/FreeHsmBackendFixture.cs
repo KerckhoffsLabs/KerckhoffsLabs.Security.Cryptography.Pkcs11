@@ -179,6 +179,18 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
         string candidate = Path.Join(asmDir, "runtimes", KryopticBackendFixture.GetRid(), "native", "libfreehsm.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    /// <summary>
+    /// False while <c>CKM_ML_KEM</c> takes a mechanism parameter on <c>C_EncapsulateKey</c> and <c>C_DecapsulateKey</c>, and
+    /// answers a ciphertext one byte short or long with <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c>. PKCS#11 v3.2 §6.68.5: the
+    /// mechanism has no parameter (<c>CKR_MECHANISM_PARAM_INVALID</c>), and §5.18.9 lists
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> for a ciphertext of the wrong length.
+    /// FreeHsmQuirkTests.MlKemMalformedInput_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool FreeHsmRefusesMalformedMlKemInput = false;
+
+    /// <summary>Gate for the malformed ML-KEM input case: see <see cref="FreeHsmRefusesMalformedMlKemInput"/>.</summary>
+    public static bool MlKemMalformedInputRefusalAvailable => FreeHsmAvailable && FreeHsmRefusesMalformedMlKemInput;
 }
 
 /// <summary>xUnit collection definition for the FreeHSM backend.</summary>

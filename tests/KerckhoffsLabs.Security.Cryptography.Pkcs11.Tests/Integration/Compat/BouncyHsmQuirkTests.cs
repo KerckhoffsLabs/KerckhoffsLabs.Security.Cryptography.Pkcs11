@@ -17,6 +17,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Adapters;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -837,5 +838,27 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
         Assert.True(failure is XunitException && failure.Message.Contains("not CK_UNAVAILABLE_INFORMATION", StringComparison.Ordinal),
             $"A short member of a CKA_WRAP_TEMPLATE read no longer gets the length it needs ({failure?.Message ?? "the case passes"}): set " +
             "BouncyHsmBackendFixture.BouncyHsmMarksAShortNestedMemberUnavailable to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void MultipartChaCha20Poly1305_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Multipart_Kat(_backend));
+        Assert.True(failure is Pkcs11Exception { ReturnValue: CKR.CKR_GENERAL_ERROR },
+            $"BouncyHsm's multi-part ChaCha20-Poly1305 no longer ends with CKR_GENERAL_ERROR ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmRunsAMultipartChaCha20Poly1305 to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [InlineData("encapsulate with a parameter")]
+    [InlineData("decapsulate with a parameter")]
+    [InlineData("a ciphertext 1 byte short")]
+    [InlineData("a ciphertext 1 byte long")]
+    public void MlKemMalformedInput_QuirkStillPresent(string malformed)
+    {
+        Exception? failure = Record.Exception(() => EncapsulateKeyTestCases.Assert_MlKem_MalformedInput_IsRefused(_backend, malformed));
+        Assert.True(failure is XunitException and not SkipException,
+            $"BouncyHsm now refuses ML-KEM input that is {malformed} as specified: set " +
+            "BouncyHsmBackendFixture.BouncyHsmRefusesMalformedMlKemInput to true and delete this test.");
     }
 }

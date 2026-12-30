@@ -891,6 +891,30 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// NssQuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssRefusesAPublicAlwaysAuthenticateCopy = false;
+
+    /// <summary>
+    /// False while <c>C_CopyObject</c> of an unextractable key with <c>CKA_EXTRACTABLE = TRUE</c> in its template makes
+    /// an extractable copy: <c>NSC_CopyObject</c> (<c>lib/softoken/pkcs11.c</c>) checks only that <c>CKA_SENSITIVE</c>
+    /// stays TRUE. PKCS#11 v3.2 §4.10: <c>CKA_EXTRACTABLE</c> can be changed from TRUE to FALSE, never back, so the
+    /// copy is refused or stays unextractable.
+    /// NssQuirkTests.CopyMadeExtractable_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssKeepsACopyUnextractable = false;
+
+    /// <summary>
+    /// False while <c>C_WrapKey</c> wraps a key whose <c>CKA_EXTRACTABLE</c> is FALSE, however it got so (made so,
+    /// sensitive, cleared by <c>C_SetAttributeValue</c>, or a copy made so): <c>NSC_WrapKey</c>
+    /// (<c>lib/softoken/pkcs11c.c</c>) never looks at the attribute, and the softoken never answers
+    /// <c>CKR_KEY_UNEXTRACTABLE</c>. PKCS#11 v3.2 §5.18.6: the key to be wrapped MUST have <c>CKA_EXTRACTABLE</c> TRUE.
+    /// NssQuirkTests.WrapOfAnUnextractableKey_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesToWrapAnUnextractableKey = false;
+
+    /// <summary>Gate for the unextractable wrap case: see <see cref="NssRefusesToWrapAnUnextractableKey"/>.</summary>
+    public static bool UnextractableWrapRefusalAvailable => NssAvailable && NssRefusesToWrapAnUnextractableKey;
+
+    /// <summary>Gate for the copy protection case: see <see cref="NssKeepsACopyUnextractable"/>.</summary>
+    public static bool UnextractableCopyAvailable => NssAvailable && NssKeepsACopyUnextractable;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

@@ -650,6 +650,17 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the two-process cases: see <see cref="Tpm2Pkcs11SeesAnotherProcessesTokenObjects"/>.</summary>
     public static bool SharedTokenAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11SeesAnotherProcessesTokenObjects;
+
+    /// <summary>
+    /// False while <c>C_EncryptInit(CKM_RSA_PKCS_OAEP)</c> with a NULL <c>pSourceData</c> behind <c>ulSourceDataLen</c> 8
+    /// answers <c>CKR_HOST_MEMORY</c>. PKCS#11 v3.2 §6.1.7: <c>ulSourceDataLen</c> must be 0 when <c>pSourceData</c> is
+    /// NULL, so the parameter is <c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_ARGUMENTS_BAD</c> for the NULL pointer (§5.1.6).
+    /// Tpm2Pkcs11QuirkTests.NullOaepLabel_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool Tpm2Pkcs11RefusesANullOaepLabelAsInvalid = false;
+
+    /// <summary>Gate for the NULL OAEP label case: see <see cref="Tpm2Pkcs11RefusesANullOaepLabelAsInvalid"/>.</summary>
+    public static bool NullOaepLabelRefusalAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11RefusesANullOaepLabelAsInvalid;
 }
 
 /// <summary>xUnit collection definition for the tpm2-pkcs11 backend.</summary>
