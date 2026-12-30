@@ -176,10 +176,9 @@ public sealed partial class MechanismDescriptorTypeTests
         CkmSp800108KdfParams parameters = builder.ByteArray([0x01]).Build();
 
         _ = new Mechanism(own, parameters);
-        foreach (CKM other in (CKM[])[CKM.CKM_SP800_108_COUNTER_KDF, CKM.CKM_SP800_108_FEEDBACK_KDF, CKM.CKM_SP800_108_DOUBLE_PIPELINE_KDF])
+        CKM[] kdfs = [CKM.CKM_SP800_108_COUNTER_KDF, CKM.CKM_SP800_108_FEEDBACK_KDF, CKM.CKM_SP800_108_DOUBLE_PIPELINE_KDF];
+        foreach (CKM other in kdfs.Where(kdf => kdf != own))
         {
-            if (other == own)
-                continue;
             var e = Assert.Throws<ArgumentException>(() => new Mechanism(other, parameters));
             Assert.StartsWith($"{other} takes a CkmSp800108KdfParams built for {other} as its parameter", e.Message, StringComparison.Ordinal);
         }
