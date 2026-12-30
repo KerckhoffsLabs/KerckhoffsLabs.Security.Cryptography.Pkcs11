@@ -18,6 +18,8 @@
       href: error-handling.md
     - name: Sharing a token between threads
       href: session-pool.md
+    - name: Modules that depart from the standard
+      href: module-behavior.md
 - name: Reference
   expanded: true
   items:
