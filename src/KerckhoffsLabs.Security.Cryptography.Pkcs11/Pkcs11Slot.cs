@@ -506,6 +506,38 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
     }
 
     /// <summary>
+    /// Makes a <see cref="Pkcs11SessionPool"/> of sessions with this slot's token that keep no login, as
+    /// <see cref="OpenSession(SessionAccess)"/>'s: for a token that needs none (a public crypto token), or for public
+    /// objects. For a token that needs a login, use <see cref="Pkcs11Login.CreateSessionPool(Pkcs11SessionPoolOptions?)"/>,
+    /// whose sessions keep it.
+    /// </summary>
+    /// <remarks>
+    /// The sessions are read-only unless <see cref="Pkcs11SessionPoolOptions.Access"/> says otherwise. The pool opens no
+    /// session until the first rent. See <see cref="Pkcs11SessionPool"/>.
+    /// </remarks>
+    /// <param name="options">How the pool is sized and waits; <see langword="null"/> for the defaults.</param>
+    /// <returns>The pool; the caller disposes it.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">As for <see cref="Pkcs11Login.CreateSessionPool(Pkcs11SessionPoolOptions?)"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="Pkcs11SessionPoolOptions.LoginCredential"/> is set: a slot's pool has no login to make again.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The library is disposed.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from <c>C_GetTokenInfo</c>, which reads the token's session limits.</exception>
+    public Pkcs11SessionPool CreateSessionPool(Pkcs11SessionPoolOptions? options = null)
+    {
+        options ??= new Pkcs11SessionPoolOptions();
+        Pkcs11SessionPool.Validate(options);
+        if (options.LoginCredential is not null)
+        {
+            throw new ArgumentException(
+                "A slot's session pool keeps no login, so it has none to make again: make the pool from a Pkcs11Login " +
+                "(Pkcs11Login.CreateSessionPool), or leave Pkcs11SessionPoolOptions.LoginCredential unset.", nameof(options));
+        }
+        ObjectDisposedException.ThrowIf(_library.IsDisposed, _library);
+        return new Pkcs11SessionPool(this, login: null, options);
+    }
+
+    /// <summary>
     /// <paramref name="core"/>, opened for <paramref name="access"/>, once it is found to have it; else closed, and
     /// refused. A module may open a read-only session when asked for read/write, where it should refuse with
     /// <c>CKR_TOKEN_WRITE_PROTECTED</c>, and say so only in the session's flags: an access the caller named is exactly the

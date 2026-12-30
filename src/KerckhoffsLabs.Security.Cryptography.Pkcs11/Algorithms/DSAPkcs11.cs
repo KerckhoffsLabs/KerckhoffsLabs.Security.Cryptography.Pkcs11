@@ -55,8 +55,9 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// Not safe for concurrent use: every operation runs on the key's one session, which refuses a second operation while
 /// one is in progress on another thread with <see cref="System.InvalidOperationException"/>, the BCL's exception for
 /// misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>. A host that
-/// signs from several threads at once (an ASP.NET Core singleton signing key) gives each thread its own session and
-/// key, or serializes its calls.
+/// signs from several threads at once gives each operation a session of its own (a lease from a
+/// <see cref="Pkcs11SessionPool"/>, with the key bound to it by <see cref="Pkcs11SessionLease.Bind"/>), or serializes its
+/// calls.
 /// </para>
 /// </remarks>
 [Obsolete("DSA is disallowed for signature generation by NIST FIPS 186-5 (2023) and is removed from modern " +

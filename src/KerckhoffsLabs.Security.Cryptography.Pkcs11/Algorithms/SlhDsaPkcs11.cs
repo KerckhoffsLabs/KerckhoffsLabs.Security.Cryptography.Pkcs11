@@ -46,20 +46,76 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// which code written against the BCL type catches, and are thrown as <see cref="Pkcs11Key"/>'s own methods throw them.
 /// </para>
 /// <para>
-/// Not safe for concurrent use: every operation runs on the key's one session, which refuses a second operation while
-/// one is in progress on another thread with <see cref="System.InvalidOperationException"/>, the BCL's exception for
-/// misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>. A host that
-/// signs from several threads at once (an ASP.NET Core singleton signing key) gives each thread its own session and
-/// key, or serializes its calls.
+/// Made with a key alone, not safe for concurrent use: every operation runs on the key's one session, which refuses a
+/// second operation while one is in progress on another thread with <see cref="System.InvalidOperationException"/>,
+/// the BCL's exception for misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>.
+/// A host that signs from several threads at once (an ASP.NET Core singleton signing key) makes it with a
+/// <see cref="Pkcs11SessionPool"/> instead (<see cref="SlhDsaPkcs11(Pkcs11Key, Pkcs11SessionPool)"/>), which runs each operation
+/// on a session rented for it, so one instance serves every thread.
 /// </para>
 /// </remarks>
-/// <param name="key">A token-resident SLH-DSA key (<see cref="CKK.CKK_SLH_DSA"/>).</param>
-/// <exception cref="ArgumentNullException"><paramref name="key"/> is <see langword="null"/>.</exception>
-/// <exception cref="ArgumentException"><paramref name="key"/> is not an SLH-DSA key, or its parameter set is unrecognized / unreadable.</exception>
 [Experimental("SYSLIB5006", UrlFormat = "https://aka.ms/dotnet-warnings/{0}")]
-public sealed class SlhDsaPkcs11(Pkcs11Key key) : SlhDsa(ResolveAlgorithm(key))
+public sealed class SlhDsaPkcs11 : SlhDsa
 {
-    private readonly Pkcs11Key _key = key;
+    private readonly AdapterKey _keys;
+
+    /// <summary>
+    /// Wraps a PKCS#11 SLH-DSA key as a BCL <see cref="SlhDsa"/> instance. Does not take ownership — disposing this
+    /// provider does not dispose <paramref name="key"/>.
+    /// </summary>
+    /// <param name="key">A token-resident SLH-DSA key (<see cref="CKK.CKK_SLH_DSA"/>).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not an SLH-DSA key, or its parameter set is unrecognized / unreadable.</exception>
+    public SlhDsaPkcs11(Pkcs11Key key)
+        : this(AdapterKey.Fixed(Require(key)))
+    {
+    }
+
+    /// <summary>
+    /// Wraps a PKCS#11 SLH-DSA key as a BCL <see cref="SlhDsa"/> instance that runs each operation on a session rented
+    /// from <paramref name="pool"/>, and so is safe to share between threads, as the BCL's own <see cref="SlhDsa"/>
+    /// types are. Does not take ownership of either: disposing this provider disposes neither <paramref name="key"/> nor
+    /// <paramref name="pool"/>.
+    /// </summary>
+    /// <remarks>
+    /// As <see cref="RSAPkcs11(Pkcs11Key, Pkcs11SessionPool)"/>: a session is rented here to read the key, then once per
+    /// operation; <paramref name="key"/> must be on the token of the pool's sessions, and its own session is never used,
+    /// except that a session object (<c>CKA_TOKEN</c> false) needs it kept open.
+    /// </remarks>
+    /// <param name="key">A token-resident SLH-DSA key (<see cref="CKK.CKK_SLH_DSA"/>), on the token of <paramref name="pool"/>'s sessions.</param>
+    /// <param name="pool">The pool whose sessions run the operations.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="pool"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not an SLH-DSA key, or its parameter set is
+    /// unrecognized / unreadable; or it is on another token than <paramref name="pool"/>'s sessions, or is a session
+    /// object made through a pooled session.</exception>
+    /// <exception cref="TimeoutException">Every session of <paramref name="pool"/> stayed rented for its wait timeout.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="key"/> or <paramref name="pool"/> is disposed.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the reads of the key, or from renting a session.</exception>
+    public SlhDsaPkcs11(Pkcs11Key key, Pkcs11SessionPool pool)
+        : this(AdapterKey.Pooled(Require(key), RequirePool(pool)))
+    {
+    }
+
+    private SlhDsaPkcs11(AdapterKey keys)
+        : base(ResolveAlgorithm(keys))
+    {
+        _keys = keys;
+    }
+
+    private static Pkcs11Key Require(Pkcs11Key key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (key.KeyType != CKK.CKK_SLH_DSA)
+            throw new ArgumentException(
+                $"Expected an SLH-DSA key, got {key.KeyType}.", nameof(key));
+        return key;
+    }
+
+    private static Pkcs11SessionPool RequirePool(Pkcs11SessionPool pool)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        return pool;
+    }
 
     // -----------------------------------------------------------------------
     // Sign / verify — pure SLH-DSA (CKM_SLH_DSA)
@@ -75,7 +131,18 @@ public sealed class SlhDsaPkcs11(Pkcs11Key key) : SlhDsa(ResolveAlgorithm(key))
             throw new ArgumentException("SLH-DSA context must be at most 255 bytes.", nameof(context));
 
         var mech = Pkcs11MechanismMap.SlhDsaSign(context: context);
-        byte[] sig = _key.Sign(mech, data);
+        byte[] sig;
+        using (AdapterKey.Use use = _keys.Rent())
+        {
+            try
+            {
+                sig = use.Key.Sign(mech, data);
+            }
+            catch (Exception ex) when (use.Observe(ex))
+            {
+                throw;
+            }
+        }
         CopyExact(sig, destination, Algorithm.SignatureSizeInBytes);
     }
 
@@ -89,7 +156,15 @@ public sealed class SlhDsaPkcs11(Pkcs11Key key) : SlhDsa(ResolveAlgorithm(key))
             throw new ArgumentException("SLH-DSA context must be at most 255 bytes.", nameof(context));
 
         var mech = Pkcs11MechanismMap.SlhDsaSign(context: context);
-        return _key.Verify(mech, data, signature);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return use.Key.Verify(mech, data, signature);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -140,9 +215,19 @@ public sealed class SlhDsaPkcs11(Pkcs11Key key) : SlhDsa(ResolveAlgorithm(key))
     /// <remarks>Reads <c>CKA_VALUE</c> from the public-key handle (FIPS 205 standard public-key encoding).</remarks>
     /// <exception cref="Pkcs11Exception">No public-key object, <c>CKA_VALUE</c> is sensitive, or the token returned a length other than the parameter set's.</exception>
     protected override void ExportSlhDsaPublicKeyCore(Span<byte> destination)
+    {
         // Read from the public-key object only, and length-checked against the parameter set: see
         // Pkcs11Key.Export.
-        => _key.Export(Pkcs11KeyBlobFormat.RawPublicKey).CopyTo(destination);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            use.Key.Export(Pkcs11KeyBlobFormat.RawPublicKey).CopyTo(destination);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
+    }
 
     /// <inheritdoc/>
     /// <exception cref="CryptoPolicyViolationException">Always thrown. PKCS#11 keys are non-extractable.</exception>
@@ -160,21 +245,17 @@ public sealed class SlhDsaPkcs11(Pkcs11Key key) : SlhDsa(ResolveAlgorithm(key))
     // Helpers
     // -----------------------------------------------------------------------
 
-    private static SlhDsaAlgorithm ResolveAlgorithm(Pkcs11Key key)
+    private static SlhDsaAlgorithm ResolveAlgorithm(AdapterKey keys)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        if (key.KeyType != CKK.CKK_SLH_DSA)
-            throw new ArgumentException(
-                $"Expected an SLH-DSA key, got {key.KeyType}.", nameof(key));
-
-        using var attrs = key.GetAttributeValue(CKA.CKA_PARAMETER_SET);
+        using AdapterKey.Use use = keys.Rent();
+        using var attrs = use.Key.GetAttributeValue(CKA.CKA_PARAMETER_SET);
         if (attrs[0].CannotBeRead)
             throw new ArgumentException(
-                "SLH-DSA key's CKA_PARAMETER_SET is not readable.", nameof(key));
+                "SLH-DSA key's CKA_PARAMETER_SET is not readable.", "key");
 
         ulong parameterSet = attrs[0].GetValueAsUlong();
         return PostQuantumParameterSets.AlgorithmOf<SlhDsaAlgorithm>(CKK.CKK_SLH_DSA, parameterSet)
-            ?? throw new ArgumentException($"Unrecognized SLH-DSA parameter set 0x{parameterSet:X}.", nameof(key));
+            ?? throw new ArgumentException($"Unrecognized SLH-DSA parameter set 0x{parameterSet:X}.", "key");
     }
 
     private static void CopyExact(byte[] source, Span<byte> destination, int expectedLength)
