@@ -18,3 +18,6 @@
 *.snk   binary
 *.pfx   binary
 *.nupkg binary
+
+# The CI skip baselines are written by build/test-skips.py; collapse their diffs in pull requests.
+build/test-skip-baselines/*.txt linguist-generated=true

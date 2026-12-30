@@ -217,3 +217,19 @@ jobs:
 
       - name: End analysis
         run: dotnet sonarscanner end
+
+      # The skips against the job's baseline (see ci.yml's Test skips), last so a skip regression does not hold back
+      # the coverage upload or the Sonar import. Only the would-be baseline is uploaded: the xUnit.net report sits
+      # among the coverage reports here, and the other jobs' reports serve for debugging.
+      - name: Test skips
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: bash build/test-skips.sh sonar ./coverage "$RUNNER_TEMP/test-skips"
+
+      - name: Upload the would-be skip baseline
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-skips sonar
+          path: ${{ runner.temp }}/test-skips
+          if-no-files-found: ignore
+          retention-days: 14
