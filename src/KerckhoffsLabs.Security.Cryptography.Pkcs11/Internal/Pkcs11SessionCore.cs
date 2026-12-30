@@ -1368,8 +1368,8 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
                 "unauthenticated. Open a new session."
             : $"{method}: this session was lost ({_lostTo}) and can no longer be used. Open a new session.";
         throw ExceptionMapper.Has(_lostTo, Pkcs11ErrorTraits.TokenGone)
-            ? new Pkcs11TokenException(_lostTo, method, message)
-            : new Pkcs11SessionException(_lostTo, method, message);
+            ? new Pkcs11TokenException(_lostTo, method, message) { Origin = Pkcs11ErrorOrigin.Library }
+            : new Pkcs11SessionException(_lostTo, method, message) { Origin = Pkcs11ErrorOrigin.Library };
     }
 
     /// <summary>

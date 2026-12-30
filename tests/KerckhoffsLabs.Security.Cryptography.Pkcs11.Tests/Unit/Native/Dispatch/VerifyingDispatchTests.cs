@@ -119,7 +119,7 @@ public sealed class VerifyingDispatchTests
         using var module = new VerifyingModule { OverReports = true };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_VerifyRecover(DispatchSmoke.Session, Signature, new byte[16], lengthOnly: false, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_VerifyRecover(DispatchSmoke.Session, Signature, new byte[16], lengthOnly: false, out _));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class VerifyingDispatchTests
         using var module = new VerifyingModule { QueryReports = NativeCULong.MaxValue };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_VerifyRecover(DispatchSmoke.Session, Signature, default, lengthOnly: true, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_VerifyRecover(DispatchSmoke.Session, Signature, default, lengthOnly: true, out _));
     }
 
     private static CK_MECHANISM Ecdsa() => new() { Mechanism = (NativeCULong)(ulong)CKM.CKM_ECDSA };

@@ -383,7 +383,7 @@ internal static class TokenLoginTestCases
 
             var ecdsa = new Mechanism(CKM.CKM_ECDSA);
             Assert.Null(session.ContextAuthentication);
-            Assert.Throws<InvalidOperationException>(() => key.Sign(ecdsa, Digest));
+            Assert.Throws<Pkcs11ContextAuthenticationException>(() => key.Sign(ecdsa, Digest));
 
             int asked = 0;
             Pkcs11Key? askedFor = null;

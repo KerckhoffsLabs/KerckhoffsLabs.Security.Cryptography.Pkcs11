@@ -124,7 +124,8 @@ internal sealed partial class Pkcs11SessionCore
                     "The token refused this old PIN before, so it is not sent again: each wrong PIN costs one of the " +
                     "PIN's retries, and repeating it would lock the PIN. Fix the PIN's source. If the token's PIN was " +
                     "changed outside this library (to this PIN, or after it was put in the secret store), call " +
-                    "Pkcs11Slot.ForgetRefusedPins().");
+                    "Pkcs11Slot.ForgetRefusedPins().")
+                { Origin = Pkcs11ErrorOrigin.Library };
             }
             CKR answer = _pkcs11Library.C_SetPIN(_sessionId, oldUse.Bytes, newUse.Bytes);
             // Whose PIN it was is not known if another user (or username) logged in or out meanwhile: nothing remembered,
@@ -281,7 +282,7 @@ internal sealed partial class Pkcs11SessionCore
     /// the pinpad only on a token with a protected authentication path, and never a PIN the token refused before for a
     /// context login (<see cref="RefusedPins"/>). Nothing for <see langword="null"/> (the key needs no context login).
     /// </summary>
-    /// <exception cref="InvalidOperationException">The pinpad, on a token without a protected authentication path.</exception>
+    /// <exception cref="Pkcs11ContextAuthenticationException">The pinpad, on a token without a protected authentication path.</exception>
     /// <exception cref="Pkcs11AuthenticationException">
     /// <c>CKR_PIN_INCORRECT</c>, synthesized: the token refused this PIN before for a context login; it is not sent again.
     /// </exception>
@@ -293,7 +294,7 @@ internal sealed partial class Pkcs11SessionCore
         {
             if (!TokenFacts().HasPinpad)
             {
-                throw new InvalidOperationException(
+                throw new Pkcs11ContextAuthenticationException(OpLogin,
                     "This key has CKA_ALWAYS_AUTHENTICATE and the session's ContextAuthentication is the pinpad, but the " +
                     "token has no protected authentication path (TokenFlags.ProtectedAuthenticationPath): PKCS#11 gives a " +
                     "context login without a PIN no meaning there, and the module may count it as a wrong PIN. Use " +
@@ -329,7 +330,10 @@ internal sealed partial class Pkcs11SessionCore
             "The token refused this PIN before, for a key with CKA_ALWAYS_AUTHENTICATE, so it is not sent again: " +
             "each wrong PIN costs one of the PIN's retries, and repeating it would lock the PIN. Fix the PIN's " +
             "source. If the token's PIN was changed outside this library (to this PIN, or after it was put in the " +
-            "secret store), call Pkcs11Slot.ForgetRefusedPins().");
+            "secret store), call Pkcs11Slot.ForgetRefusedPins().")
+        {
+            Origin = Pkcs11ErrorOrigin.Library,
+        };
 
     // The scopes of a context login's PIN (RefusedPins): the token's context logins, all keys; and this key's.
     private (string Identity, byte[] Token, byte[] Key) ContextScopes(ContextLogin context)
@@ -452,7 +456,8 @@ internal sealed partial class Pkcs11SessionCore
                 throw new Pkcs11AuthenticationException(CKR.CKR_USER_NOT_LOGGED_IN, OpLogin,
                     $"{OpLogin}: the module answered the context login {CKR.CKR_OPERATION_NOT_INITIALIZED}, and the " +
                     "session no longer shows the user logged in: the token's login is gone (the token reset or removed " +
-                    "outside this application). Log in again.");
+                    "outside this application). Log in again.")
+                { Origin = Pkcs11ErrorOrigin.Library };
             case CKR.CKR_PIN_LOCKED:
                 _record.MarkEnded(rv);
                 _contextFailure = ContextFailure.NotAuthenticated;

@@ -54,8 +54,9 @@ public abstract class ContextAuthentication
     /// <para>
     /// Returns a new <see cref="SecurePin"/> for the key, read from a secret store or prompted for at that moment;
     /// never a hardcoded value. The library takes ownership: it disposes (zeroes) the PIN as soon as it is sent, so
-    /// return a fresh instance every time, never one you keep. Returning <see langword="null"/> refuses the
-    /// operation with <see cref="InvalidOperationException"/>; an exception it throws propagates, and the operation
+    /// return a fresh instance every time, never one you keep. Returning <see langword="null"/>, or a disposed PIN,
+    /// refuses the operation with <see cref="Exceptions.Pkcs11ContextAuthenticationException"/>; an exception it throws
+    /// propagates unchanged, through the BCL-shaped adapters too, and the operation
     /// is abandoned.
     /// </para>
     /// <para>
@@ -99,7 +100,7 @@ public abstract class ContextAuthentication
     /// </summary>
     /// <remarks>
     /// On a token without <see cref="TokenFlags.ProtectedAuthenticationPath"/>, an operation with an always-authenticate
-    /// key is refused with <see cref="InvalidOperationException"/> before <c>C_*Init</c>: PKCS#11 gives
+    /// key is refused with <see cref="Exceptions.Pkcs11ContextAuthenticationException"/> before <c>C_*Init</c>: PKCS#11 gives
     /// <c>pPin = NULL_PTR</c> a meaning only on such a token, and elsewhere a module may count it as a wrong PIN.
     /// </remarks>
     public static ContextAuthentication Pinpad { get; } = new PinpadSource();
@@ -111,7 +112,7 @@ public abstract class ContextAuthentication
     /// The PIN for <paramref name="key"/>, from the caller's code, which owns nothing of it afterwards; the library
     /// disposes it. Not called for <see cref="Pinpad"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The caller's code returned no PIN.</exception>
+    /// <exception cref="Exceptions.Pkcs11ContextAuthenticationException">The caller's code returned no PIN.</exception>
     internal abstract SecurePin PinFor(Pkcs11Key key);
 
     /// <summary>Whether the library owns the PIN <see cref="PinFor"/> returns, and disposes it once sent.</summary>
@@ -136,7 +137,7 @@ public abstract class ContextAuthentication
         internal override bool IsPinpad => false;
 
         internal override SecurePin PinFor(Pkcs11Key key)
-            => pinFor(key) ?? throw new InvalidOperationException(
+            => pinFor(key) ?? throw new Exceptions.Pkcs11ContextAuthenticationException(Internal.Pkcs11Operations.OpLogin,
                 "The ContextAuthentication PIN callback returned no PIN for a key with CKA_ALWAYS_AUTHENTICATE, so it " +
                 "cannot be used. Return a SecurePin from the callback passed to ContextAuthentication.FromPinSource.");
     }

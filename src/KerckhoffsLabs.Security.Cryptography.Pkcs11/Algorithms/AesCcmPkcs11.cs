@@ -113,7 +113,7 @@ public sealed class AesCcmPkcs11 : IDisposable
             new CkmAesCcmParams(plaintext.Length, nonce, associatedData, macLen: tag.Length));
         try
         {
-            AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "AES-CCM encrypt");
+            AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "AES-CCM");
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
@@ -126,8 +126,8 @@ public sealed class AesCcmPkcs11 : IDisposable
         var mech = new Mechanism(CKM.CKM_AES_CCM);
         byte[] ct = _key.MessageEncrypt(mech, msgParams, associatedData, plaintext);
         if (ct.Length != plaintext.Length)
-            throw new InvalidOperationException(
-                $"AES-CCM message encrypt returned {ct.Length} bytes; expected {plaintext.Length}.");
+            throw ModuleOutput.WrongLength("C_EncryptMessage", "AES-CCM ciphertext",
+                ct.Length, plaintext.Length);
         ct.CopyTo(ciphertext);
         msgParams.CopyMacTo(tag);
     }
@@ -171,7 +171,7 @@ public sealed class AesCcmPkcs11 : IDisposable
             new CkmAesCcmParams(ciphertext.Length, nonce, associatedData, macLen: tag.Length));
         try
         {
-            AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "AES-CCM decrypt");
+            AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "AES-CCM");
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
@@ -186,8 +186,8 @@ public sealed class AesCcmPkcs11 : IDisposable
         try
         {
             if (pt.Length != plaintext.Length)
-                throw new InvalidOperationException(
-                    $"AES-CCM message decrypt returned {pt.Length} bytes; expected {plaintext.Length}.");
+                throw ModuleOutput.WrongLength("C_DecryptMessage", "AES-CCM plaintext",
+                    pt.Length, plaintext.Length);
             pt.CopyTo(plaintext);
         }
         finally

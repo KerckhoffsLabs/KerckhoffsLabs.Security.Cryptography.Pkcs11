@@ -126,7 +126,7 @@ public sealed class EncryptionDispatchTests
         using var module = new FamilyModule { OverReports = true };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => Outputs[function](lowLevel, new byte[16], lengthOnly: false, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => Outputs[function](lowLevel, new byte[16], lengthOnly: false, out _));
     }
 
     [Theory]
@@ -136,7 +136,7 @@ public sealed class EncryptionDispatchTests
         using var module = new FamilyModule { QueryReports = NativeCULong.MaxValue };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => Outputs[function](lowLevel, default, lengthOnly: true, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => Outputs[function](lowLevel, default, lengthOnly: true, out _));
     }
 
     private static CK_MECHANISM Mechanism() => new() { Mechanism = (NativeCULong)(ulong)CKM.CKM_AES_CBC_PAD };

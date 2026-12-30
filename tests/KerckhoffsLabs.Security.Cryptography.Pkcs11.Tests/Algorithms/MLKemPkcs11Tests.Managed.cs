@@ -339,14 +339,14 @@ public sealed class MLKemPkcs11Tests_Managed
         {
             byte[] sharedSecret = Filled(mlkem.Algorithm.SharedSecretSizeInBytes);
 
-            var ex = Assert.Throws<CryptographicException>(() =>
+            var ex = Assert.Throws<Pkcs11ModuleContractException>(() =>
             {
                 if (encapsulate)
                     mlkem.Encapsulate(new byte[mlkem.Algorithm.CiphertextSizeInBytes], sharedSecret);
                 else
                     mlkem.Decapsulate(ciphertext, sharedSecret);
             });
-            Assert.Contains($"{32 + lengthDelta}-byte shared secret", ex.Message, StringComparison.Ordinal);
+            Assert.Contains($"{32 + lengthDelta}-byte KEM shared secret", ex.Message, StringComparison.Ordinal);
             Assert.All(sharedSecret, b => Assert.Equal(0, b));
             Assert.Equal(0, SecretKeyCount(session));
         });
@@ -362,8 +362,9 @@ public sealed class MLKemPkcs11Tests_Managed
             byte[] ciphertext = new byte[expected];
             byte[] sharedSecret = Filled(mlkem.Algorithm.SharedSecretSizeInBytes);
 
-            var ex = Assert.Throws<CryptographicException>(() => mlkem.Encapsulate(ciphertext, sharedSecret));
-            Assert.Contains($"{expected - 1}-byte buffer", ex.Message, StringComparison.Ordinal);
+            var ex = Assert.Throws<Pkcs11ModuleContractException>(() => mlkem.Encapsulate(ciphertext, sharedSecret));
+            Assert.Equal("C_EncapsulateKey", ex.Method);
+            Assert.Contains($"{expected - 1}-byte KEM ciphertext", ex.Message, StringComparison.Ordinal);
             Assert.All(sharedSecret, b => Assert.Equal(0, b));
             Assert.Equal(0, SecretKeyCount(session));
         });
@@ -383,14 +384,14 @@ public sealed class MLKemPkcs11Tests_Managed
             token.DestroyObjectResultOverride = CKR.CKR_FUNCTION_FAILED;
             try
             {
-                var ex = Assert.Throws<CryptographicException>(() =>
+                var ex = Assert.Throws<Pkcs11ModuleContractException>(() =>
                 {
                     if (encapsulate)
                         mlkem.Encapsulate(new byte[mlkem.Algorithm.CiphertextSizeInBytes], sharedSecret);
                     else
                         mlkem.Decapsulate(ciphertext, sharedSecret);
                 });
-                Assert.Contains("31-byte shared secret", ex.Message, StringComparison.Ordinal);
+                Assert.Contains("31-byte KEM shared secret", ex.Message, StringComparison.Ordinal);
                 Assert.All(sharedSecret, b => Assert.Equal(0, b));
             }
             finally

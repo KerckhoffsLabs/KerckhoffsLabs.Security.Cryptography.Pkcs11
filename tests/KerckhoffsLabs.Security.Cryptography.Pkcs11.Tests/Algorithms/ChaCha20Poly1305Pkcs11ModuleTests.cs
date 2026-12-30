@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
@@ -33,22 +34,22 @@ public sealed class ChaCha20Poly1305Pkcs11ModuleTests
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void SinglePart_Encrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertEncryptRefused(new SinglePartModule { Delta = delta }, "ChaCha20-Poly1305 encrypt returned");
+        AssertEncryptRefused(new SinglePartModule { Delta = delta }, "C_Encrypt");
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void MessageApi_Encrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertEncryptRefused(new MessageModule { Delta = delta }, "ChaCha20-Poly1305 message encrypt returned");
+        AssertEncryptRefused(new MessageModule { Delta = delta }, "C_EncryptMessage");
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void SinglePart_Decrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertDecryptRefused(new SinglePartModule { Delta = delta }, "ChaCha20-Poly1305 decrypt returned");
+        AssertDecryptRefused(new SinglePartModule { Delta = delta }, "C_Decrypt");
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
     public void MessageApi_Decrypt_OutputOfTheWrongLength_Throws(int delta) =>
-        AssertDecryptRefused(new MessageModule { Delta = delta }, "ChaCha20-Poly1305 message decrypt returned");
+        AssertDecryptRefused(new MessageModule { Delta = delta }, "C_DecryptMessage");
 
     private static void AssertRoundTrips(SinglePartModule module)
     {
@@ -67,28 +68,28 @@ public sealed class ChaCha20Poly1305Pkcs11ModuleTests
         }
     }
 
-    private static void AssertEncryptRefused(SinglePartModule module, string message)
+    private static void AssertEncryptRefused(SinglePartModule module, string method)
     {
         using (module)
         {
             WithAdapter(module, chacha =>
             {
-                var ex = Assert.Throws<InvalidOperationException>(() =>
+                var ex = Assert.Throws<Pkcs11ModuleContractException>(() =>
                     chacha.Encrypt(Nonce, Payload, new byte[Payload.Length], new byte[TagSize]));
-                Assert.StartsWith(message, ex.Message, StringComparison.Ordinal);
+                Assert.Equal(method, ex.Method);
             });
         }
     }
 
-    private static void AssertDecryptRefused(SinglePartModule module, string message)
+    private static void AssertDecryptRefused(SinglePartModule module, string method)
     {
         using (module)
         {
             WithAdapter(module, chacha =>
             {
-                var ex = Assert.Throws<InvalidOperationException>(() =>
+                var ex = Assert.Throws<Pkcs11ModuleContractException>(() =>
                     chacha.Decrypt(Nonce, Payload, new byte[TagSize], new byte[Payload.Length]));
-                Assert.StartsWith(message, ex.Message, StringComparison.Ordinal);
+                Assert.Equal(method, ex.Method);
             });
         }
     }

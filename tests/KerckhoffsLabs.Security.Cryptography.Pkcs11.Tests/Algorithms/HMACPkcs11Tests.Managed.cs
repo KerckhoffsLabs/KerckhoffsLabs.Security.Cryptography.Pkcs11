@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
@@ -238,7 +239,8 @@ public sealed class HMACPkcs11Tests_Managed
         using var key = session.GenerateKey(new Mechanism(CKM.CKM_GENERIC_SECRET_KEY_GEN), tpl);
         using var hmac = new HMACPkcs11(key, HashAlgorithmName.SHA256);
 
-        var ex = Assert.Throws<CryptographicException>(() => hmac.TryComputeHash([1, 2, 3], new byte[32], out _));
+        var ex = Assert.Throws<Pkcs11ModuleContractException>(() => hmac.TryComputeHash([1, 2, 3], new byte[32], out _));
+        Assert.Equal("C_Sign", ex.Method);
         Assert.Contains("31-byte HMAC", ex.Message, StringComparison.Ordinal);
     }
 

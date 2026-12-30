@@ -128,7 +128,7 @@ public sealed class SessionDispatchTests
         using var module = new SessionModule { OverReports = true };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetOperationState(DispatchSmoke.Session, new byte[16], lengthOnly: false, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetOperationState(DispatchSmoke.Session, new byte[16], lengthOnly: false, out _));
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class SessionDispatchTests
         using var module = new SessionModule { QueryReports = NativeCULong.MaxValue };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetOperationState(DispatchSmoke.Session, default, lengthOnly: true, out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetOperationState(DispatchSmoke.Session, default, lengthOnly: true, out _));
     }
 
     /// <summary>Implements the whole session family and records what each call received.</summary>

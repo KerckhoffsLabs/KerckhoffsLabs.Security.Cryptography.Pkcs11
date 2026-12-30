@@ -110,7 +110,7 @@ public sealed class AesGcmPkcs11 : IDisposable
             new CkmAesGcmParams(nonce, associatedData, tagBits: tag.Length * 8));
         try
         {
-            AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "AES-GCM encrypt");
+            AeadEncryption.EncryptConcatenated(_key, legacyMech, plaintext, ciphertext, tag, "AES-GCM");
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
@@ -124,8 +124,8 @@ public sealed class AesGcmPkcs11 : IDisposable
         var mech = new Mechanism(CKM.CKM_AES_GCM);
         byte[] ct = _key.MessageEncrypt(mech, msgParams, associatedData, plaintext);
         if (ct.Length != plaintext.Length)
-            throw new InvalidOperationException(
-                $"AES-GCM message encrypt returned {ct.Length} bytes; expected {plaintext.Length}.");
+            throw ModuleOutput.WrongLength("C_EncryptMessage", "AES-GCM ciphertext",
+                ct.Length, plaintext.Length);
         ct.CopyTo(ciphertext);
         msgParams.CopyTagTo(tag);
     }
@@ -169,7 +169,7 @@ public sealed class AesGcmPkcs11 : IDisposable
             new CkmAesGcmParams(nonce, associatedData, tagBits: tag.Length * 8));
         try
         {
-            AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "AES-GCM decrypt");
+            AeadDecryption.DecryptConcatenated(_key, legacyMech, ciphertext, tag, plaintext, "AES-GCM");
             return;
         }
         catch (Pkcs11Exception ex) when (_key.SupportsMessageApi && Pkcs11MessageApiFallback.IsClassicUnsupported(ex))
@@ -184,8 +184,8 @@ public sealed class AesGcmPkcs11 : IDisposable
         try
         {
             if (pt.Length != plaintext.Length)
-                throw new InvalidOperationException(
-                    $"AES-GCM message decrypt returned {pt.Length} bytes; expected {plaintext.Length}.");
+                throw ModuleOutput.WrongLength("C_DecryptMessage", "AES-GCM plaintext",
+                    pt.Length, plaintext.Length);
             pt.CopyTo(plaintext);
         }
         finally

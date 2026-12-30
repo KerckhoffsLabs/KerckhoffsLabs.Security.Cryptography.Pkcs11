@@ -27,7 +27,7 @@ public sealed class OperationScopeTests
         using var fake = new OperationFake { ProbeReports = NativeCULong.MaxValue };
         using var session = Session(fake);
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
+        Assert.Throws<Pkcs11ModuleContractException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
 
         Assert.Equal([CKF.CKF_SIGN], fake.Cancelled);
     }
@@ -64,7 +64,7 @@ public sealed class OperationScopeTests
         using var fake = new OperationFake { DecryptGrowsBy = 32, TooSmallReports = NativeCULong.MaxValue };
         using var session = Session(fake);
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => session.Decrypt(Gcm(), new ObjectHandle(1), new byte[32]));
+        Assert.Throws<Pkcs11ModuleContractException>(() => session.Decrypt(Gcm(), new ObjectHandle(1), new byte[32]));
 
         Assert.Equal([CKF.CKF_DECRYPT], fake.Cancelled);
     }
@@ -93,7 +93,7 @@ public sealed class OperationScopeTests
     {
         using var fake = new OperationFake { ProbeReports = NativeCULong.MaxValue, CancelRv = CKR.CKR_FUNCTION_NOT_SUPPORTED, KeepsAbandonedSignActive = true };
         using var session = Session(fake);
-        Assert.Throws<Pkcs11UnclassifiedException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
+        Assert.Throws<Pkcs11ModuleContractException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
 
         var e = Assert.Throws<Pkcs11UnclassifiedException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
 
@@ -107,7 +107,7 @@ public sealed class OperationScopeTests
     {
         using var fake = new OperationFake { ProbeReports = NativeCULong.MaxValue, CancelRv = CKR.CKR_FUNCTION_NOT_SUPPORTED };
         using var session = Session(fake);
-        Assert.Throws<Pkcs11UnclassifiedException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
+        Assert.Throws<Pkcs11ModuleContractException>(() => session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8));
 
         fake.ProbeReports = null;
         byte[] signature = session.Sign(Ecdsa(), new ObjectHandle(1), "data"u8);

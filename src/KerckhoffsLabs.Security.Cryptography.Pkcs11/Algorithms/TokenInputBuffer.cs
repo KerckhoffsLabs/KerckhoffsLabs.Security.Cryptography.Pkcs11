@@ -89,7 +89,7 @@ internal sealed class TokenInputBuffer : IDisposable
         try
         {
             bool fits = session.TryDigest(mechanism, Written, destination[..digestSize], out bytesWritten);
-            return ExactLength(fits, bytesWritten, digestSize, destination, "digest");
+            return ExactLength(fits, bytesWritten, digestSize, destination, "digest", "C_Digest");
         }
         finally
         {
@@ -114,7 +114,7 @@ internal sealed class TokenInputBuffer : IDisposable
         try
         {
             bool fits = key.TrySign(mechanism, Written, destination[..macSize], out bytesWritten);
-            return ExactLength(fits, bytesWritten, macSize, destination, "HMAC");
+            return ExactLength(fits, bytesWritten, macSize, destination, "HMAC", "C_Sign");
         }
         finally
         {
@@ -124,15 +124,15 @@ internal sealed class TokenInputBuffer : IDisposable
 
     // The hash's size is fixed, and a destination of that size was given: anything else from the token is its error,
     // not a "too small" for the caller to retry. Nothing it wrote is left behind.
-    private static bool ExactLength(bool fits, int written, int expected, Span<byte> destination, string what)
+    private static bool ExactLength(bool fits, int written, int expected, Span<byte> destination, string what, string method)
     {
         if (fits && written == expected)
             return true;
 
         CryptographicOperations.ZeroMemory(destination);
-        throw new CryptographicException(fits
-            ? $"The token returned a {written}-byte {what}; expected {expected} bytes."
-            : $"The token returned a {what} longer than {expected} bytes.");
+        throw fits
+            ? ModuleOutput.WrongLength(method, what, written, expected)
+            : ModuleOutput.TooLong(method, what, expected);
     }
 
     /// <summary>Zeroes the collected input and empties the buffer; the array is kept for the next input.</summary>

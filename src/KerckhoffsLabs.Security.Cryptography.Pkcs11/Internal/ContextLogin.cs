@@ -1,3 +1,5 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 
 /// <summary>
@@ -36,7 +38,7 @@ internal sealed class ContextLogin : IDisposable
     /// The context login for an operation with <paramref name="key"/>, from <paramref name="source"/>, its session's
     /// <see cref="ContextAuthentication"/>: called, before the operation's lease, only for a key that needs one.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="Pkcs11ContextAuthenticationException">
     /// <paramref name="source"/> is <see langword="null"/>: refused before the module, which would let the operation
     /// start and answer <c>CKR_USER_NOT_LOGGED_IN</c> only at its end. Or the PIN callback returned no PIN, or a
     /// disposed one.
@@ -45,7 +47,7 @@ internal sealed class ContextLogin : IDisposable
     {
         if (source is null)
         {
-            throw new InvalidOperationException(
+            throw new Pkcs11ContextAuthenticationException(Pkcs11Operations.OpLogin,
                 "This key has CKA_ALWAYS_AUTHENTICATE, so the token wants the PIN again for each use, and its session " +
                 "has no ContextAuthentication. Set Pkcs11Session.ContextAuthentication, or " +
                 "Pkcs11Login.ContextAuthentication before opening the session, to ContextAuthentication.FromPin(...) or " +
@@ -57,7 +59,7 @@ internal sealed class ContextLogin : IDisposable
         SecurePin pin = source.PinFor(key);
         if (pin.IsDisposed)
         {
-            throw new InvalidOperationException(
+            throw new Pkcs11ContextAuthenticationException(Pkcs11Operations.OpLogin,
                 "The ContextAuthentication PIN callback returned a disposed SecurePin. The library disposes the PIN it " +
                 "is given once it is sent: return a new SecurePin from the callback every time, never one you keep.");
         }

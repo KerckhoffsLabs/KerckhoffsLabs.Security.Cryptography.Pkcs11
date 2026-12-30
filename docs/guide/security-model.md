@@ -229,11 +229,11 @@ using Pkcs11Session reading = login.OpenSession(SessionAccess.ReadOnly);
   answers it `CKR_OPERATION_NOT_INITIALIZED` (the key needs no re-authentication after all) carries on with the
   operation, unless the session no longer shows the user logged in (OpenSC's answer once the card's login is
   gone): the login then ends, and the operation fails with `CKR_USER_NOT_LOGGED_IN`. A session without a source refuses such a key before the operation starts
-  (`InvalidOperationException`; through `RSAPkcs11`, `ECDsaPkcs11` and the other BCL-shaped adapters, a
-  `CryptographicException` with it inside, which code written against `RSA` or `ECDsa` catches).
-  `ContextAuthentication.Pinpad` is refused (`InvalidOperationException`) on a token without a protected
-  authentication path, as are `LoginCredential.Pinpad`, `InitUserPinWithPinpad`, `SetPinWithPinpad` and
-  `InitTokenWithPinpad`: PKCS#11 gives a call without a PIN no meaning there. `ContextAuthentication.FromPin(pin)`
+  (`Pkcs11ContextAuthenticationException`, a `CryptographicException` that code written against `RSA` or `ECDsa`
+  catches, the same through `RSAPkcs11`, `ECDsaPkcs11` and the other BCL-shaped adapters).
+  `ContextAuthentication.Pinpad` is refused the same way on a token without a protected authentication path, and
+  `LoginCredential.Pinpad`, `InitUserPinWithPinpad`, `SetPinWithPinpad` and `InitTokenWithPinpad` are refused there
+  with `InvalidOperationException`: PKCS#11 gives a call without a PIN no meaning there. `ContextAuthentication.FromPin(pin)`
   takes a `SecurePin` the caller keeps (the library never disposes it, and an operation that finds it disposed throws
   `ObjectDisposedException`, through the adapters too: it is a bug in the calling code, not a cryptographic failure); the callback form takes a new one each time
   and disposes it, as `LoginCredential.FromPinSource(() => ...)` does, while a `SecurePin` passed to `Login` or `ShareOrLogin` stays with the caller. On a v2.40 module (no `C_SessionCancel`), an operation

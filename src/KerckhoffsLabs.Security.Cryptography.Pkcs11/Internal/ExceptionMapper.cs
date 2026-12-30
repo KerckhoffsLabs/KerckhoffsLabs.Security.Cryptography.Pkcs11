@@ -17,7 +17,7 @@ internal readonly record struct CkrInfo(Category Category, Traits Traits, string
 /// <summary>
 /// The one place a return value is classified: <see cref="Table"/> gives every <see cref="CKR"/> member other than
 /// <see cref="CKR.CKR_OK"/> and the <see cref="CKR.CKR_VENDOR_DEFINED"/> range marker its category, traits and
-/// description, and <see cref="Map(CKR, string, string?)"/> raises the exception type of its category. Called from
+/// description, and <see cref="Map(CKR, string, string?, Pkcs11ErrorOrigin)"/> raises the exception type of its category. Called from
 /// <see cref="Pkcs11Exception.ThrowIfError(CKR, string)"/>.
 /// </summary>
 /// <remarks>
@@ -256,6 +256,7 @@ internal static class ExceptionMapper
         Pkcs11AuthenticationException => Category.Authentication,
         Pkcs11SessionException => Category.Session,
         Pkcs11TokenException or Pkcs11AmbiguousTokenException => Category.Token,
+        Pkcs11ModuleContractException => Category.General,
         Pkcs11MechanismException => Category.Mechanism,
         Pkcs11KeyException => Category.Key,
         Pkcs11TemplateException => Category.Template,
@@ -268,7 +269,8 @@ internal static class ExceptionMapper
 
     /// <summary>
     /// The typed exception for <paramref name="returnValue"/>, with <paramref name="message"/> instead of the default
-    /// one: for a call the library refuses before the module, with the code the module would have answered.
+    /// one when it is not <see langword="null"/>. <paramref name="origin"/> is <see cref="Pkcs11ErrorOrigin.Library"/>
+    /// for a call the library refuses before the module, with the code the module would have answered.
     /// </summary>
     /// <remarks>
     /// The type is the category's: a category with no type of its own (<see cref="Category.Verification"/>,
@@ -276,17 +278,18 @@ internal static class ExceptionMapper
     /// <see cref="Category.Cancelled"/>, <see cref="Category.General"/> and <see cref="Category.Unclassified"/>) is
     /// raised as <see cref="Pkcs11UnclassifiedException"/>, told apart by <see cref="Pkcs11Exception.Category"/>.
     /// </remarks>
-    internal static Pkcs11Exception Map(CKR returnValue, string method, string? message)
+    internal static Pkcs11Exception Map(CKR returnValue, string method, string? message,
+        Pkcs11ErrorOrigin origin = Pkcs11ErrorOrigin.Module)
         => Classify(returnValue).Category switch
         {
-            Category.Authentication => new Pkcs11AuthenticationException(returnValue, method, message),
-            Category.Session => new Pkcs11SessionException(returnValue, method, message),
-            Category.Token => new Pkcs11TokenException(returnValue, method, message),
-            Category.Mechanism => new Pkcs11MechanismException(returnValue, method, message),
-            Category.Key => new Pkcs11KeyException(returnValue, method, message),
-            Category.Template => new Pkcs11TemplateException(returnValue, method, message),
-            Category.Object => new Pkcs11ObjectException(returnValue, method, message),
-            Category.Argument => new Pkcs11ArgumentException(returnValue, method, message),
-            _ => new Pkcs11UnclassifiedException(returnValue, method, message),
+            Category.Authentication => new Pkcs11AuthenticationException(returnValue, method, message) { Origin = origin },
+            Category.Session => new Pkcs11SessionException(returnValue, method, message) { Origin = origin },
+            Category.Token => new Pkcs11TokenException(returnValue, method, message) { Origin = origin },
+            Category.Mechanism => new Pkcs11MechanismException(returnValue, method, message) { Origin = origin },
+            Category.Key => new Pkcs11KeyException(returnValue, method, message) { Origin = origin },
+            Category.Template => new Pkcs11TemplateException(returnValue, method, message) { Origin = origin },
+            Category.Object => new Pkcs11ObjectException(returnValue, method, message) { Origin = origin },
+            Category.Argument => new Pkcs11ArgumentException(returnValue, method, message) { Origin = origin },
+            _ => new Pkcs11UnclassifiedException(returnValue, method, message) { Origin = origin },
         };
 }

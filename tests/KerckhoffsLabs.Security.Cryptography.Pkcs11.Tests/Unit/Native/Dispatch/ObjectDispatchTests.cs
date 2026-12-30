@@ -115,7 +115,7 @@ public sealed class ObjectDispatchTests
         using var module = new ObjectModule { OverReports = true };
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_FindObjects(DispatchSmoke.Session, new NativeCULong[4], out _));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_FindObjects(DispatchSmoke.Session, new NativeCULong[4], out _));
     }
 
     // A call that writes back a handle or size succeeds only if the module's value came back.

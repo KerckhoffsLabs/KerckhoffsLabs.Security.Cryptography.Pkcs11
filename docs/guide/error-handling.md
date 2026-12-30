@@ -11,7 +11,8 @@ The examples use the namespaces `KerckhoffsLabs.Security.Cryptography.Pkcs11`, `
 
 | Member | What it is |
 |---|---|
-| `ReturnValue` | The raw `CKR` code the module returned (or the code the module would have returned, for a call the library refused before it). Vendor-defined codes are kept as they came. |
+| `ReturnValue` | The raw `CKR` code the module returned, when `Origin` is `Module`. When `Origin` is `Library`, see below. Vendor-defined codes are kept as they came. |
+| `Origin` | Who decided the call failed (`Pkcs11ErrorOrigin`): the `Module`, or the `Library` on its own knowledge. |
 | `Method` | The PKCS#11 function that returned it, such as `C_SignInit`. |
 | `Category` | What the code is about (`Pkcs11ErrorCategory`): the key, the template, the session, the token, and so on. |
 | `Traits` | What the code implies for your next step (`Pkcs11ErrorTraits`): retry, open a new session, log in again. |
@@ -20,6 +21,48 @@ The examples use the namespaces `KerckhoffsLabs.Security.Cryptography.Pkcs11`, `
 Every code PKCS#11 v3.2 defines has a category and traits. A vendor-defined code, or one newer than the library, is
 `Pkcs11ErrorCategory.Unclassified` with no trait, and its message gives the code in hex, the form vendor
 documentation uses.
+
+## Who raised it: `Origin`
+
+Most exceptions relay a module's answer: `Origin` is `Pkcs11ErrorOrigin.Module`, and `ReturnValue` is the code the
+module returned. Some failures are found by the library itself, and `Origin` is `Pkcs11ErrorOrigin.Library`. Then no
+module call returned `ReturnValue` for this call, and the code means something else:
+
+| Raised by the library | `ReturnValue` |
+|---|---|
+| A call PKCS#11 forbids in a state the library knows, refused before the module (a second login, a read-only session for `C_SetPIN`, `C_InitToken` with sessions open), or a PIN the token refused before, not sent again | The code the module would have answered, such as `CKR_USER_ALREADY_LOGGED_IN` or `CKR_PIN_INCORRECT` |
+| `Pkcs11LoginEndedException`: a login that has ended | `CKR_USER_NOT_LOGGED_IN`, the code the module would answer |
+| `Pkcs11ContextAuthenticationException`: a context login that cannot be made | `CKR_USER_NOT_LOGGED_IN`, the code the module would answer |
+| `Pkcs11ForeignLoginException`: a login held outside this library | The module's answer the conclusion rests on, `CKR_USER_ALREADY_LOGGED_IN` or `CKR_USER_ANOTHER_ALREADY_LOGGED_IN` |
+| `Pkcs11ObjectNotFoundException`, `Pkcs11AmbiguousObjectException`, `Pkcs11AmbiguousTokenException`: a lookup that matched no object, or several | `CKR_OK`: every call succeeded |
+| An attribute the module reported unreadable, or a value no key can have, found while reading a key | The code that names it, such as `CKR_ATTRIBUTE_SENSITIVE` |
+
+So when you log or report what a module did, print `ReturnValue` as its answer only for `Origin == Module`:
+
+```csharp
+catch (Pkcs11Exception ex)
+{
+    if (ex.Origin == Pkcs11ErrorOrigin.Module)
+        logger.LogError("{Method} returned {Code}", ex.Method, ex.ReturnValue);
+    else
+        logger.LogError("Refused by the library ({Category}): {Message}", ex.Category, ex.Message);
+    throw;
+}
+```
+
+## A module that breaks its contract
+
+`Pkcs11ModuleContractException` is raised when the module answers `CKR_OK` but gets its output wrong: it reports a
+length it cannot have written, or an output whose length the mechanism fixes (a ciphertext, a signature, a MAC, a
+wrapped key, a derived or shared secret) comes back longer or shorter. The output is refused rather than truncated or
+padded, and whatever was copied to your buffer is cleared. `Origin` is `Module`, `ReturnValue` is `CKR_OK` (what the
+module returned), and `Category` is `General`. The BCL-shaped adapters (`AesGcmPkcs11`, `HMACPkcs11`, `MLDsaPkcs11`
+and the rest) raise it too, and it is a `CryptographicException`, so a `catch (CryptographicException)` written
+against `AesGcm` catches it.
+
+It is a fault of the module, not of your call, and retrying does not help. It is the exception to attach to a report
+to the module's vendor: `Method` names the function, the message gives both lengths, and `Pkcs11Library.GetInfo()`
+gives the module's manufacturer and library version.
 
 ## Catching by type
 
@@ -38,10 +81,10 @@ The exception types stand for the categories callers most often catch:
 | `Pkcs11UnclassifiedException` | the others | see below |
 
 `Pkcs11TemplateException` derives from `Pkcs11ObjectException`, so a `catch (Pkcs11ObjectException)` catches
-template errors too. The library raises a few types of its own, for its login model and lookups:
-`Pkcs11LoginEndedException` and `Pkcs11ForeignLoginException` (both `Pkcs11AuthenticationException`s),
-`Pkcs11ObjectNotFoundException` and `Pkcs11AmbiguousObjectException` (both `Pkcs11ObjectException`s), and
-`Pkcs11AmbiguousTokenException`.
+template errors too. The library raises a few types of its own, for its login model, lookups and modules that break
+their contract: `Pkcs11LoginEndedException`, `Pkcs11ForeignLoginException` and `Pkcs11ContextAuthenticationException`
+(all `Pkcs11AuthenticationException`s), `Pkcs11ObjectNotFoundException` and `Pkcs11AmbiguousObjectException` (both
+`Pkcs11ObjectException`s), `Pkcs11AmbiguousTokenException`, and `Pkcs11ModuleContractException`.
 
 The remaining categories have no type of their own and are raised as `Pkcs11UnclassifiedException`: tell them apart
 by `Category`.
@@ -106,6 +149,21 @@ refused, and refuses to send it again (see the [security model](security-model.m
 **Traits are hints, not guarantees.** They come from what the specification says a code means. Modules differ, and
 many answer `CKR_GENERAL_ERROR` or `CKR_FUNCTION_FAILED` for anything, which carries no trait. Treat a trait as a
 reason to act, and the absence of one as "not known", not as "safe to reuse".
+
+## Context logins and concurrent use
+
+A key with `CKA_ALWAYS_AUTHENTICATE` needs a context login for each signature or decryption, with the PIN from the
+session's `ContextAuthentication`. When none can be made (the session has no `ContextAuthentication`, the PIN callback
+returned no PIN or a disposed one, or it is the pinpad on a token without a protected authentication path), the
+operation is refused before it starts with `Pkcs11ContextAuthenticationException`. Its `Traits` is `CallerError`
+alone: the token login is untouched, so do not log in again; configure the source its message names. The message never
+names a PIN. An exception your PIN callback throws reaches you unchanged.
+
+A session runs one operation at a time. A second operation on it from another thread, while one is in progress, is
+refused with `InvalidOperationException` ("Concurrent access to a PKCS#11 Session is not supported"), the BCL's
+exception for misuse of an object's state, and not a `CryptographicException`. That holds through the adapters too:
+an `RSAPkcs11` or `ECDsaPkcs11` built over one key is not safe for concurrent use, so a host that signs from several
+threads at once gives each thread its own session and key, or serializes its calls.
 
 ## Verification failures
 

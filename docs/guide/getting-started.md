@@ -136,20 +136,25 @@ something narrower when you need more:
   the function that returned it. `Category` says what the code is about, and `Traits` whether to retry, open a new
   session or log in again. Its subclasses stand for the categories most often caught, such as
   `Pkcs11AuthenticationException`, `Pkcs11SessionException`, `Pkcs11KeyException` and `Pkcs11TemplateException`;
-  [Handling errors](error-handling.md) lists them all.
-  Three are raised by the library itself, for the login model and token lookups:
+  [Handling errors](error-handling.md) lists them all. `Origin` says whether the module returned `ReturnValue`
+  (`Pkcs11ErrorOrigin.Module`) or the library found the failure itself (`Pkcs11ErrorOrigin.Library`).
+  Some are raised by the library itself, for the login model, token lookups and broken modules:
   - `Pkcs11LoginEndedException` (`CKR_USER_NOT_LOGGED_IN`): the login a session, key or handle was used under
     has ended. Log in again and open the object again.
   - `Pkcs11ForeignLoginException`: the token is already logged in by something other than this library (another
     component calling the module directly). Nothing is logged out.
+  - `Pkcs11ContextAuthenticationException`: a `CKA_ALWAYS_AUTHENTICATE` key on a session with no
+    `ContextAuthentication`, or whose PIN callback returned no PIN. Configure the source; the login is untouched.
   - `Pkcs11AmbiguousTokenException`: a lookup matched more than one token; `SlotIds` names them.
+  - `Pkcs11ModuleContractException`: the module answered `CKR_OK` with an output of the wrong length. A fault of
+    the module, to report to its vendor.
 - **`CryptoPolicyViolationException`** is a request the session's crypto policy refused, before any call
   reached the token.
 
 Misuse of the API throws the usual BCL exceptions instead, which you fix in code rather than catch:
 `ArgumentException` and its subclasses for a bad argument, `FormatException` for a malformed PKCS#11 URI,
 `ObjectDisposedException` for an object you disposed, and `InvalidOperationException` for a call the object's
-state does not allow (a `CKA_ALWAYS_AUTHENTICATE` key on a session with no `ContextAuthentication`, say). A call
+state does not allow (a second operation on a session from another thread while one is in progress, say). A call
 that PKCS#11 itself forbids in the token's state, and that the module would refuse with a return code, is refused
 before the module with that same code instead, as a `Pkcs11Exception`: `CKR_SESSION_READ_ONLY` for a PIN change on
 a read-only session, `CKR_USER_ALREADY_LOGGED_IN` for a second login, `CKR_PIN_INCORRECT` for a PIN the token

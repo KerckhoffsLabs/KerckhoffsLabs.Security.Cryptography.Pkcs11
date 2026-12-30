@@ -48,8 +48,19 @@ public abstract class Pkcs11Exception : CryptographicException
         Method = method;
     }
 
-    /// <summary>PKCS#11 return value that triggered this exception.</summary>
+    /// <summary>
+    /// The PKCS#11 return value: the code the module returned when <see cref="Origin"/> is
+    /// <see cref="Pkcs11ErrorOrigin.Module"/>; for <see cref="Pkcs11ErrorOrigin.Library"/>, the code the module would
+    /// have returned, or <see cref="CKR.CKR_OK"/> for a lookup in which every call succeeded.
+    /// </summary>
+    /// <remarks>See <see cref="Pkcs11ErrorOrigin"/> for how each library-raised type sets it.</remarks>
     public CKR ReturnValue { get; }
+
+    /// <summary>
+    /// Whether the module failed the call (<see cref="Pkcs11ErrorOrigin.Module"/>), or the library refused it or judged
+    /// its outcome itself (<see cref="Pkcs11ErrorOrigin.Library"/>), which says how to read <see cref="ReturnValue"/>.
+    /// </summary>
+    public Pkcs11ErrorOrigin Origin { get; internal init; }
 
     /// <summary>Name of the PKCS#11 method whose return value triggered this exception.</summary>
     public string Method { get; }
@@ -73,7 +84,12 @@ public abstract class Pkcs11Exception : CryptographicException
     /// Hints, not guarantees: see <see cref="Pkcs11ErrorTraits"/>. No authentication code is
     /// <see cref="Pkcs11ErrorTraits.Transient"/>: never retry a login on a trait.
     /// </remarks>
-    public Pkcs11ErrorTraits Traits => ExceptionMapper.Classify(ReturnValue).Traits;
+    public Pkcs11ErrorTraits Traits => TraitsOverride ?? ExceptionMapper.Classify(ReturnValue).Traits;
+
+    // For a library-raised type whose ReturnValue's traits do not describe it: a context login with no PIN source is
+    // answered CKR_USER_NOT_LOGGED_IN, whose InvalidatesLogin would send a caller to log in again for a fault of its
+    // configuration.
+    private protected Pkcs11ErrorTraits? TraitsOverride { get; init; }
 
     // The runtime's convention for a native failure (CryptoThrowHelper, the OpenSSL error string): a message that says
     // what failed. Here: the method, the code, and what its name does not say. Never a secret: the table's descriptions
@@ -140,13 +156,27 @@ public abstract class Pkcs11Exception : CryptographicException
         => ExceptionMapper.Map(returnValue, method);
 
     /// <summary>
-    /// Builds the typed <see cref="Pkcs11Exception"/> subclass for <paramref name="returnValue"/> with a message of
-    /// the caller's: for a call refused before the module, with the code the module would have answered.
+    /// Builds the typed <see cref="Pkcs11Exception"/> subclass for the module's <paramref name="returnValue"/> with a
+    /// message of the caller's, which explains the module's answer. For a failure the library finds itself, use
+    /// <see cref="FromLibrary"/>.
     /// </summary>
-    /// <param name="returnValue">The PKCS#11 return value the module would have answered.</param>
-    /// <param name="method">Name of the PKCS#11 method that was refused.</param>
+    /// <param name="returnValue">The PKCS#11 return value the module returned.</param>
+    /// <param name="method">Name of the PKCS#11 method that returned it.</param>
     /// <param name="message">The message; must carry no secret.</param>
     /// <returns>The typed exception to throw.</returns>
     internal static Pkcs11Exception Create(CKR returnValue, string method, string message)
         => ExceptionMapper.Map(returnValue, method, message);
+
+    /// <summary>
+    /// Builds the typed <see cref="Pkcs11Exception"/> subclass for a failure the library finds itself, with
+    /// <see cref="Origin"/> <see cref="Pkcs11ErrorOrigin.Library"/>: a call it refuses before the module, with
+    /// <paramref name="returnValue"/> the code the module would have answered; or an outcome it judges from the
+    /// module's answers (an attribute reported unreadable, a value no key can have), with the code that names it.
+    /// </summary>
+    /// <param name="returnValue">The PKCS#11 return value that names the failure.</param>
+    /// <param name="method">Name of the PKCS#11 method refused, or the operation and what was found.</param>
+    /// <param name="message">The message, or <see langword="null"/> for the default; must carry no secret.</param>
+    /// <returns>The typed exception to throw.</returns>
+    internal static Pkcs11Exception FromLibrary(CKR returnValue, string method, string? message = null)
+        => ExceptionMapper.Map(returnValue, method, message, Pkcs11ErrorOrigin.Library);
 }

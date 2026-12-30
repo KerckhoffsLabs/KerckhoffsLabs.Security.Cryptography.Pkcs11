@@ -91,7 +91,7 @@ public sealed class GeneralDispatchTests
         using LowLevelPkcs11Library lowLevel = module.LoadLowLevel();
         NativeCULong count = (NativeCULong)2;
 
-        Assert.Throws<Pkcs11UnclassifiedException>(() => lowLevel.C_GetInterfaceList(new CK_INTERFACE[2], ref count));
+        Assert.Throws<Pkcs11ModuleContractException>(() => lowLevel.C_GetInterfaceList(new CK_INTERFACE[2], ref count));
     }
 
     [Fact]

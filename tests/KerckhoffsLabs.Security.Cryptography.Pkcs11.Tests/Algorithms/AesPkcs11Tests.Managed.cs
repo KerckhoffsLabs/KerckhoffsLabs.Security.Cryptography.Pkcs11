@@ -424,8 +424,8 @@ public sealed class AesPkcs11_Managed
             using (session.UsePolicy(CryptoPolicy.AllowInsecure))
             {
                 byte[] destination = new byte[16];
-                Assert.Throws<CryptographicException>(() => aes.TryEncryptCfb(new byte[16], Iv16, destination, out int written, PaddingMode.None, 128));
-                Assert.Throws<CryptographicException>(() => aes.TryDecryptCfb(new byte[16], Iv16, destination, out int written, PaddingMode.None, 128));
+                Assert.Throws<Pkcs11ModuleContractException>(() => aes.TryEncryptCfb(new byte[16], Iv16, destination, out int written, PaddingMode.None, 128));
+                Assert.Throws<Pkcs11ModuleContractException>(() => aes.TryDecryptCfb(new byte[16], Iv16, destination, out int written, PaddingMode.None, 128));
             }
         });
 

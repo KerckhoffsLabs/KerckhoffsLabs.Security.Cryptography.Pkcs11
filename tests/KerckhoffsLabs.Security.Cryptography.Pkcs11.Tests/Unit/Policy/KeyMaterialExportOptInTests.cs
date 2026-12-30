@@ -341,7 +341,7 @@ public sealed class KeyMaterialExportOptInTests
         using var ikm = ImportIkm(session);
         token.ValueLengthSkew = skew;
 
-        Assert.Throws<CryptographicException>(() => ikm.DeriveBytes(HkdfMechanism(), 42));
+        Assert.Throws<Pkcs11ModuleContractException>(() => ikm.DeriveBytes(HkdfMechanism(), 42));
     }
 
     [Theory]
@@ -355,7 +355,7 @@ public sealed class KeyMaterialExportOptInTests
         using var ikm = ImportIkm(session);
         token.ValueLengthSkew = skew; // after the import, whose CKA_VALUE read is not under test
 
-        Assert.Throws<CryptographicException>(() => HkdfPkcs11.DeriveKey(Sha256, ikm, 32, Salt, Info));
+        Assert.Throws<Pkcs11ModuleContractException>(() => HkdfPkcs11.DeriveKey(Sha256, ikm, 32, Salt, Info));
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed class KeyMaterialExportOptInTests
         var mechanism = new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF,
             CkmSp800108KdfParams.CounterModeHmac(CKM.CKM_SHA256_HMAC, Label, Context));
 
-        Assert.Throws<CryptographicException>(() => ikm.DeriveBytes(mechanism, 32));
+        Assert.Throws<Pkcs11ModuleContractException>(() => ikm.DeriveBytes(mechanism, 32));
     }
 
     [Fact]
@@ -891,7 +891,7 @@ public sealed class KeyMaterialExportOptInTests
     public void X25519_TokenReturnsShortSecret_ThrowsCryptographicException() =>
         WithMontgomeryKey(X25519Oid, X25519Shared[1..], OptIn(KeyMaterialExportKind.EcdhSharedSecret), (key, module) =>
         {
-            Assert.Throws<CryptographicException>(() => key.DeriveRawSecret(MontgomerySpki("1.3.101.110", X25519BobPublic)));
+            Assert.Throws<Pkcs11ModuleContractException>(() => key.DeriveRawSecret(MontgomerySpki("1.3.101.110", X25519BobPublic)));
             Assert.Equal([3UL], module.Destroyed);
         });
 

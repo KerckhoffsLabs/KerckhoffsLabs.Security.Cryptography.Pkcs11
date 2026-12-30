@@ -44,13 +44,19 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// <para>
 /// A private key with <c>CKA_ALWAYS_AUTHENTICATE</c> is re-authenticated for each signature with the PIN from its
 /// session's <see cref="Pkcs11Session.ContextAuthentication"/> (see <see cref="Pkcs11.ContextAuthentication"/>). The
-/// operations then also throw <see cref="System.Security.Cryptography.CryptographicException"/> (not the
-/// <see cref="System.InvalidOperationException"/> of <see cref="Pkcs11Key"/>'s own methods, which is its inner exception,
-/// so code written against the BCL type catches it) when the session has no source, or the
-/// pinpad on a token without a protected authentication path, or the PIN callback returned no PIN or a disposed one;
-/// and <see cref="Exceptions.Pkcs11AuthenticationException"/> when the token refuses the PIN, or refused it before
-/// (<c>CKR_PIN_INCORRECT</c>, not sent again). <see cref="Exceptions.Pkcs11LoginEndedException"/> means the login the
-/// key was found under has ended.
+/// operations then also throw <see cref="Exceptions.Pkcs11ContextAuthenticationException"/> when the session has no
+/// source, or the pinpad on a token without a protected authentication path, or the PIN callback returned no PIN or a
+/// disposed one; and <see cref="Exceptions.Pkcs11AuthenticationException"/> when the token refuses the PIN, or refused
+/// it before (<c>CKR_PIN_INCORRECT</c>, not sent again). <see cref="Exceptions.Pkcs11LoginEndedException"/> means the
+/// login the key was found under has ended. All three are <see cref="System.Security.Cryptography.CryptographicException"/>s,
+/// which code written against the BCL type catches, and are thrown as <see cref="Pkcs11Key"/>'s own methods throw them.
+/// </para>
+/// <para>
+/// Not safe for concurrent use: every operation runs on the key's one session, which refuses a second operation while
+/// one is in progress on another thread with <see cref="System.InvalidOperationException"/>, the BCL's exception for
+/// misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>. A host that
+/// signs from several threads at once (an ASP.NET Core singleton signing key) gives each thread its own session and
+/// key, or serializes its calls.
 /// </para>
 /// </remarks>
 [Obsolete("DSA is disallowed for signature generation by NIST FIPS 186-5 (2023) and is removed from modern " +
@@ -116,18 +122,9 @@ public sealed class DSAPkcs11 : DSA
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Sign</c> call.</exception>
     public override byte[] CreateSignature(byte[] rgbHash)
     {
-        try
-        {
-            ArgumentNullException.ThrowIfNull(rgbHash);
-            var mech = new Mechanism(CKM.CKM_DSA);
-            return _key.Sign(mech, rgbHash);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
+        ArgumentNullException.ThrowIfNull(rgbHash);
+        var mech = new Mechanism(CKM.CKM_DSA);
+        return _key.Sign(mech, rgbHash);
     }
 
     /// <inheritdoc/>
@@ -217,21 +214,12 @@ public sealed class DSAPkcs11 : DSA
     public override bool TrySignData(
         ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, out int bytesWritten)
     {
-        try
-        {
-            // No size check before signing: r‖s is twice q's length, and q is read from the token.
-            Mechanism combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
-            if (_key.SupportsMechanism(combined.Type))
-                return SignatureSpan.TrySign(_key, combined, data, destination, out bytesWritten);
-            byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
-            return SignatureSpan.TrySign(_key, new Mechanism(CKM.CKM_DSA), hash, destination, out bytesWritten);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
+        // No size check before signing: r‖s is twice q's length, and q is read from the token.
+        Mechanism combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
+        if (_key.SupportsMechanism(combined.Type))
+            return SignatureSpan.TrySign(_key, combined, data, destination, out bytesWritten);
+        byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
+        return SignatureSpan.TrySign(_key, new Mechanism(CKM.CKM_DSA), hash, destination, out bytesWritten);
     }
 
     /// <inheritdoc/>

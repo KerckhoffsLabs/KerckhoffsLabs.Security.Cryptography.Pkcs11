@@ -26,13 +26,19 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// <para>
 /// A private key with <c>CKA_ALWAYS_AUTHENTICATE</c> is re-authenticated for each signature and decryption with the PIN from its
 /// session's <see cref="Pkcs11Session.ContextAuthentication"/> (see <see cref="Pkcs11.ContextAuthentication"/>). The
-/// operations then also throw <see cref="System.Security.Cryptography.CryptographicException"/> (not the
-/// <see cref="System.InvalidOperationException"/> of <see cref="Pkcs11Key"/>'s own methods, which is its inner exception,
-/// so code written against the BCL type catches it) when the session has no source, or the
-/// pinpad on a token without a protected authentication path, or the PIN callback returned no PIN or a disposed one;
-/// and <see cref="Exceptions.Pkcs11AuthenticationException"/> when the token refuses the PIN, or refused it before
-/// (<c>CKR_PIN_INCORRECT</c>, not sent again). <see cref="Exceptions.Pkcs11LoginEndedException"/> means the login the
-/// key was found under has ended.
+/// operations then also throw <see cref="Exceptions.Pkcs11ContextAuthenticationException"/> when the session has no
+/// source, or the pinpad on a token without a protected authentication path, or the PIN callback returned no PIN or a
+/// disposed one; and <see cref="Exceptions.Pkcs11AuthenticationException"/> when the token refuses the PIN, or refused
+/// it before (<c>CKR_PIN_INCORRECT</c>, not sent again). <see cref="Exceptions.Pkcs11LoginEndedException"/> means the
+/// login the key was found under has ended. All three are <see cref="System.Security.Cryptography.CryptographicException"/>s,
+/// which code written against the BCL type catches, and are thrown as <see cref="Pkcs11Key"/>'s own methods throw them.
+/// </para>
+/// <para>
+/// Not safe for concurrent use: every operation runs on the key's one session, which refuses a second operation while
+/// one is in progress on another thread with <see cref="System.InvalidOperationException"/>, the BCL's exception for
+/// misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>. A host that
+/// signs from several threads at once (an ASP.NET Core singleton signing key) gives each thread its own session and
+/// key, or serializes its calls.
 /// </para>
 /// </remarks>
 public sealed class RSAPkcs11 : RSA
@@ -104,21 +110,12 @@ public sealed class RSAPkcs11 : RSA
         RSASignaturePadding padding,
         out int bytesWritten)
     {
-        try
-        {
-            ArgumentNullException.ThrowIfNull(padding);
-            Mechanism mech = SignMechanismFor(hashAlgorithm, padding);
-            // An RSA signature is as long as the modulus: a shorter destination is refused before the token signs.
-            if (SignatureSpan.CannotFit(ModulusLength, destination, out bytesWritten))
-                return false;
-            return SignatureSpan.TrySign(_key, mech, data, destination, out bytesWritten);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
+        ArgumentNullException.ThrowIfNull(padding);
+        Mechanism mech = SignMechanismFor(hashAlgorithm, padding);
+        // An RSA signature is as long as the modulus: a shorter destination is refused before the token signs.
+        if (SignatureSpan.CannotFit(ModulusLength, destination, out bytesWritten))
+            return false;
+        return SignatureSpan.TrySign(_key, mech, data, destination, out bytesWritten);
     }
 
     /// <inheritdoc/>
@@ -141,22 +138,13 @@ public sealed class RSAPkcs11 : RSA
         HashAlgorithmName hashAlgorithm,
         RSASignaturePadding padding)
     {
-        try
-        {
-            ArgumentNullException.ThrowIfNull(data);
-            ArgumentNullException.ThrowIfNull(padding);
-            if (offset < 0 || count < 0 || offset > data.Length - count)
-                throw new ArgumentOutOfRangeException(nameof(offset));
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(padding);
+        if (offset < 0 || count < 0 || offset > data.Length - count)
+            throw new ArgumentOutOfRangeException(nameof(offset));
 
-            var mech = SignMechanismFor(hashAlgorithm, padding);
-            return SignatureSpan.Sign(_key, mech, data.AsSpan(offset, count), ModulusLength);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
+        var mech = SignMechanismFor(hashAlgorithm, padding);
+        return SignatureSpan.Sign(_key, mech, data.AsSpan(offset, count), ModulusLength);
     }
 
     /// <inheritdoc/>
@@ -249,26 +237,17 @@ public sealed class RSAPkcs11 : RSA
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Sign</c> call.</exception>
     public override byte[] SignHash(byte[] hash, HashAlgorithmName hashAlgorithm, RSASignaturePadding padding)
     {
-        try
-        {
-            ArgumentNullException.ThrowIfNull(hash);
-            ThrowIfNoHashName(hashAlgorithm);
-            ArgumentNullException.ThrowIfNull(padding);
+        ArgumentNullException.ThrowIfNull(hash);
+        ThrowIfNoHashName(hashAlgorithm);
+        ArgumentNullException.ThrowIfNull(padding);
 
-            GuardHash(hashAlgorithm, CryptoOperation.Sign);
-            if (hash.Length != DigestLength(hashAlgorithm))
-                throw new CryptographicException($"The hash is {hash.Length} bytes; a {hashAlgorithm.Name} digest is {DigestLength(hashAlgorithm)}.");
+        GuardHash(hashAlgorithm, CryptoOperation.Sign);
+        if (hash.Length != DigestLength(hashAlgorithm))
+            throw new CryptographicException($"The hash is {hash.Length} bytes; a {hashAlgorithm.Name} digest is {DigestLength(hashAlgorithm)}.");
 
-            return padding == RSASignaturePadding.Pkcs1
-                ? _key.SignPkcs1Digest(hashAlgorithm, hash)
-                : SignatureSpan.Sign(_key, PssDigestMechanism(hashAlgorithm, padding), hash, ModulusLength);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
+        return padding == RSASignaturePadding.Pkcs1
+            ? _key.SignPkcs1Digest(hashAlgorithm, hash)
+            : SignatureSpan.Sign(_key, PssDigestMechanism(hashAlgorithm, padding), hash, ModulusLength);
     }
 
     /// <inheritdoc/>
@@ -355,19 +334,10 @@ public sealed class RSAPkcs11 : RSA
     /// <exception cref="Pkcs11Exception">Propagated from reading the key's <c>CKA_MODULUS</c> or from the underlying <c>C_Decrypt</c> call.</exception>
     public override byte[] Decrypt(byte[] data, RSAEncryptionPadding padding)
     {
-        try
-        {
-            ArgumentNullException.ThrowIfNull(data);
-            ArgumentNullException.ThrowIfNull(padding);
-            var mech = EncryptMechanismFor(padding);
-            return _key.Decrypt(mech, data);
-        }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
-        {
-            // A context login that cannot be made (no source, a pinpad without a protected authentication
-            // path, no PIN): a CryptographicException, which code written against the BCL type catches.
-            throw new CryptographicException(ex.Message, ex);
-        }
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(padding);
+        var mech = EncryptMechanismFor(padding);
+        return _key.Decrypt(mech, data);
     }
 
     // -----------------------------------------------------------------------

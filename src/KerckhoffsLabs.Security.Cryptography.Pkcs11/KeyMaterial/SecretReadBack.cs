@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.KeyMaterial;
@@ -25,8 +26,8 @@ internal sealed record ReadBackFailures(
         () => new InvalidOperationException(
             "Derived key did not expose CKA_VALUE; the token may not permit reading derived key material."),
         // A token that ignores CKA_VALUE_LEN would hand back a truncated or oversized key.
-        (actual, expected) => new CryptographicException(
-            $"The token returned {actual} bytes of derived key material; {expected} were requested."));
+        (actual, expected) => Pkcs11ModuleContractException.WrongLength(Pkcs11Operations.OpGetAttributeValue,
+            "derived key (CKA_VALUE)", actual, expected));
 }
 
 /// <summary>

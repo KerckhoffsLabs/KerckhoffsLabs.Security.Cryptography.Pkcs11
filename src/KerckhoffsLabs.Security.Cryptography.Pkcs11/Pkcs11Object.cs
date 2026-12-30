@@ -85,7 +85,7 @@ public sealed class Pkcs11Object : IDisposable
         using var use = Use();
         using var attrs = _session.Core.GetAttributeValue(_handle, [CKA.CKA_VALUE]);
         if (attrs[0].CannotBeRead)
-            throw Pkcs11Exception.Create(CKR.CKR_ATTRIBUTE_SENSITIVE,
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_ATTRIBUTE_SENSITIVE,
                 "Pkcs11Object.GetValue (CKA_VALUE unreadable)");
         return attrs[0].GetValueAsByteArray();
     }

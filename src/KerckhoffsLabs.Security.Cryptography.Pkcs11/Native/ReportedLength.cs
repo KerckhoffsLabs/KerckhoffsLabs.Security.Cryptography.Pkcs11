@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
@@ -7,7 +6,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 /// <summary>
 /// Where a length or count reported by the module becomes an <see cref="int"/>. The module is outside
 /// this library's control, so its answer is checked against what was actually allocated before
-/// anything is sized, sliced or read from it, and a wrong answer is a <see cref="Pkcs11Exception"/>
+/// anything is sized, sliced or read from it, and a wrong answer is a <see cref="Pkcs11ModuleContractException"/>
 /// rather than an <see cref="OverflowException"/>, an index out of range, or output silently
 /// padded with zeros.
 /// </summary>
@@ -51,7 +50,6 @@ internal static class ReportedLength
     private static string Describe(NativeCULong reported)
         => reported == NativeCULong.MaxValue ? "CK_UNAVAILABLE_INFORMATION" : $"{(ulong)reported}";
 
-    private static Pkcs11UnclassifiedException Misreported(string function, string what)
-        => new(CKR.CKR_GENERAL_ERROR, function,
-            $"The PKCS#11 module {what}. The result was refused rather than truncated or padded.");
+    private static Pkcs11ModuleContractException Misreported(string function, string what)
+        => Pkcs11ModuleContractException.Misreported(function, what);
 }

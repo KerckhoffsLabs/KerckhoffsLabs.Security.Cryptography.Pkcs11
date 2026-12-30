@@ -12,7 +12,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 /// A token event, not a programming error: a PIN locked by a context login, a token pulled out, an HSM failover, or
 /// another holder releasing the last hold of a login a slot session relied on all end a login. Log in again and open
 /// what is needed afresh. Raised by the library in place of sending a handle the module may since have given to another
-/// object, so <see cref="Pkcs11Exception.ReturnValue"/> is the code the module would answer for the ended login,
+/// object, so <see cref="Pkcs11Exception.Origin"/> is <see cref="Pkcs11ErrorOrigin.Library"/> and
+/// <see cref="Pkcs11Exception.ReturnValue"/> is the code the module would answer for the ended login,
 /// <see cref="CKR.CKR_USER_NOT_LOGGED_IN"/>.
 /// </para>
 /// <para>
@@ -20,7 +21,12 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 /// it, and a <c>System.Security.Cryptography.CryptographicException</c>, like every token failure.
 /// </para>
 /// </remarks>
-/// <param name="method">Name of the PKCS#11 function the ended login refused.</param>
-/// <param name="message">Optional explanatory message.</param>
-public sealed class Pkcs11LoginEndedException(string method, string? message)
-    : Pkcs11AuthenticationException(CKR.CKR_USER_NOT_LOGGED_IN, method, message);
+public sealed class Pkcs11LoginEndedException : Pkcs11AuthenticationException
+{
+    /// <summary>Initializes a new instance for a call the ended login refused.</summary>
+    /// <param name="method">Name of the PKCS#11 function the ended login refused.</param>
+    /// <param name="message">Optional explanatory message.</param>
+    public Pkcs11LoginEndedException(string method, string? message)
+        : base(CKR.CKR_USER_NOT_LOGGED_IN, method, message)
+        => Origin = Pkcs11ErrorOrigin.Library;
+}
