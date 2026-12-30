@@ -139,6 +139,18 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
     /// <summary>The module's function table. Only call through it while holding a use of this handle.</summary>
     internal ref readonly CryptokiTable Table => ref _table;
 
+    /// <summary>
+    /// Builds a module's function table, and says which interface version it was bound as (2.40 for
+    /// <c>C_GetFunctionList</c>'s).
+    /// </summary>
+    internal delegate CryptokiTable TableBinder(out Version interfaceVersion);
+
+    /// <summary>The version of the interface <see cref="Table"/> was bound through (2.40, 3.0, 3.1 or 3.2).</summary>
+    internal Version InterfaceVersion { get; private set; } = LowLevelPkcs11Library.FunctionListVersion;
+
+    /// <summary>The v3.x function groups present in <see cref="Table"/>, read once when it was bound.</summary>
+    internal Pkcs11ApiSet ApiSet { get; private set; }
+
     private FinalizeOutcome _finalizeOutcome;
     private CKR _finalizeReturnValue;
 
@@ -160,7 +172,9 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
     }
 
     /// <summary>Loads the module at <paramref name="libraryPath"/> and binds its function table.</summary>
-    internal static Pkcs11ModuleHandle Load(string libraryPath)
+    /// <param name="libraryPath">Path of the module; see <see cref="ModulePath"/>.</param>
+    /// <param name="maximumInterfaceVersion">The newest interface to bind, or <see langword="null"/> for the newest the module offers.</param>
+    internal static Pkcs11ModuleHandle Load(string libraryPath, Version? maximumInterfaceVersion = null)
     {
         // A bare name is never searched for in the current directory; see ModulePath.
         IntPtr loaded = ModulePath.Load(libraryPath);
@@ -172,25 +186,27 @@ internal sealed class Pkcs11ModuleHandle : SafeHandle
             ? libraryPath
             : Path.GetFullPath(libraryPath)));
         return Bound(new Pkcs11ModuleHandle(loaded, freeOnRelease: true, identity: loaded, durableKey),
-            () => LowLevelPkcs11Library.LoadTable(loaded));
+            (out Version version) => LowLevelPkcs11Library.LoadTable(loaded, maximumInterfaceVersion, out version));
     }
 
     /// <summary>
     /// Binds a module this handle does not load, and so never frees: statically linked, or a test module.
     /// </summary>
-    /// <param name="bind">Builds the function table.</param>
+    /// <param name="bind">Builds the function table, and says which interface version it is.</param>
     /// <param name="identity">
     /// Which module this is, so two bindings of it share its Cryptoki state; <see langword="null"/> for a
     /// binding that shares with nothing.
     /// </param>
-    internal static Pkcs11ModuleHandle Bind(Func<CryptokiTable> bind, object? identity = null)
+    internal static Pkcs11ModuleHandle Bind(TableBinder bind, object? identity = null)
         => Bound(new Pkcs11ModuleHandle(NotLoaded, freeOnRelease: false, identity ?? new object()), bind);
 
-    private static Pkcs11ModuleHandle Bound(Pkcs11ModuleHandle module, Func<CryptokiTable> bind)
+    private static Pkcs11ModuleHandle Bound(Pkcs11ModuleHandle module, TableBinder bind)
     {
         try
         {
-            module._table = bind();
+            module._table = bind(out Version interfaceVersion);
+            module.InterfaceVersion = interfaceVersion;
+            module.ApiSet = module._table.ApiSet;
         }
         catch
         {

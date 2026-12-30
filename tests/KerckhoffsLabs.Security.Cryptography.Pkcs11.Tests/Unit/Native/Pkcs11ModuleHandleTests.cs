@@ -91,7 +91,7 @@ public sealed class Pkcs11ModuleHandleTests
         using var module = new RecordingModule();
 
         Assert.Throws<InvalidOperationException>(
-            () => Pkcs11ModuleHandle.Bind(() => throw new InvalidOperationException("no table"), identity: module));
+            () => Pkcs11ModuleHandle.Bind((out Version _) => throw new InvalidOperationException("no table"), identity: module));
 
         // Had the failed bind counted as a live load of this module, the finalize below would be handed to
         // it and never run.

@@ -541,7 +541,8 @@ internal sealed partial class Pkcs11SessionCore
     /// <param name="username">Account username, sent UTF-8 encoded. Must not be null or empty. Never logged.</param>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="username"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="username"/> is empty.</exception>
-    /// <exception cref="Pkcs11Exception">Propagated from C_LoginUser. <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> indicates the loaded library is v2.40 or otherwise does not export C_LoginUser.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface has no C_LoginUser (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from C_LoginUser.</exception>
     internal void SendLoginUser(CKU userType, ReadOnlySpan<byte> pin, string username)
     {
         using var _ = AcquireForRecord();
@@ -551,6 +552,7 @@ internal sealed partial class Pkcs11SessionCore
 
         ThrowIfUnusable();
 
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.LoginUser, OpLoginUser);
         Log.SessionTrace(_logger, (ulong)_sessionId, "LoginUser");
 
         Log.LoggingInUser(_logger, userType, (ulong)_sessionId);

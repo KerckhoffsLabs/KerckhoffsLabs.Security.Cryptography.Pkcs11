@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 
@@ -63,6 +64,42 @@ internal unsafe struct CryptokiTable
         for (int i = 0; i < slotCount; i++)
             slots[i] = Unsafe.ReadUnaligned<IntPtr>(first + i * IntPtr.Size); // unaligned under pack(1)
         return table;
+    }
+
+    /// <summary>
+    /// The v3.x function groups whose every slot is non-NULL in this table (see <see cref="Pkcs11ApiSet"/>). A v2.40
+    /// table, whose v3.x slots are all NULL, has <see cref="Pkcs11ApiSet.None"/>.
+    /// </summary>
+    internal readonly Pkcs11ApiSet ApiSet
+    {
+        get
+        {
+            Pkcs11ApiSet set = Pkcs11ApiSet.None;
+            if (C_GetInterfaceList is not null && C_GetInterface is not null)
+                set |= Pkcs11ApiSet.InterfaceDiscovery;
+            if (C_LoginUser is not null)
+                set |= Pkcs11ApiSet.LoginUser;
+            if (C_SessionCancel is not null)
+                set |= Pkcs11ApiSet.SessionCancel;
+            if (C_MessageEncryptInit is not null && C_EncryptMessage is not null && C_MessageEncryptFinal is not null
+                && C_MessageDecryptInit is not null && C_DecryptMessage is not null && C_MessageDecryptFinal is not null)
+                set |= Pkcs11ApiSet.MessageEncryption;
+            if (C_MessageSignInit is not null && C_SignMessage is not null && C_MessageSignFinal is not null
+                && C_MessageVerifyInit is not null && C_VerifyMessage is not null && C_MessageVerifyFinal is not null)
+                set |= Pkcs11ApiSet.MessageSigning;
+            if (C_EncapsulateKey is not null && C_DecapsulateKey is not null)
+                set |= Pkcs11ApiSet.Kem;
+            if (C_WrapKeyAuthenticated is not null && C_UnwrapKeyAuthenticated is not null)
+                set |= Pkcs11ApiSet.AuthenticatedWrap;
+            if (C_VerifySignatureInit is not null && C_VerifySignature is not null
+                && C_VerifySignatureUpdate is not null && C_VerifySignatureFinal is not null)
+                set |= Pkcs11ApiSet.VerifySignature;
+            if (C_GetSessionValidationFlags is not null)
+                set |= Pkcs11ApiSet.ValidationFlags;
+            if (C_AsyncComplete is not null && C_AsyncGetID is not null && C_AsyncJoin is not null)
+                set |= Pkcs11ApiSet.AsyncCompletion;
+            return set;
+        }
     }
 
 

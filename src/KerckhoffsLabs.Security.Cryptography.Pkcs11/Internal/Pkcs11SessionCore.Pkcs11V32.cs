@@ -12,8 +12,8 @@ internal sealed partial class Pkcs11SessionCore
     /// <summary>
     /// True when the loaded library exposes the PKCS#11 v3.2 surface (encapsulate /
     /// decapsulate / authenticated wrap / signature-only verify). On v2.40 and v3.0/v3.1
-    /// libraries this is false and the corresponding methods throw
-    /// <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/>.
+    /// libraries this is false and the corresponding methods throw <see cref="Pkcs11NotSupportedException"/>
+    /// before the module.
     /// </summary>
     public bool SupportsV32Api
         => _pkcs11Library is not null && _pkcs11Library.IsV32ApiSupported;
@@ -38,7 +38,7 @@ internal sealed partial class Pkcs11SessionCore
     /// extra shared-secret object. When 0, the two-call probe is used (caller does not know the size).
     /// </param>
     /// <returns>Tuple of (ciphertext, sharedKeyHandle).</returns>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on pre-v3.2 libraries.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the function (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent; or the module refused it.</exception>
     /// <param name="readBack">
     /// The open secret read-back this key is created for, when the library is creating the ephemeral key of one
     /// (<see cref="BeginReadBack"/>); otherwise <see langword="null"/>. Its template is then tagged as that read-back.
@@ -70,6 +70,8 @@ internal sealed partial class Pkcs11SessionCore
         // insecure value requires a policy that permits it. See BuildSecureKeyDefaults.
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(sharedKeyTemplate, null, readBack);
         using TemplateLease template = TemplateLease.Of(sharedKeyTemplate, secureDefaults);
+
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.Kem, OpEncapsulateKey);
 
         NativeCULong ctLen;
         NativeCULong sharedHandle;
@@ -140,7 +142,7 @@ internal sealed partial class Pkcs11SessionCore
     /// <paramref name="decapsulatingPrivateKey"/> (typically an ML-KEM private key)
     /// (PKCS#11 v3.2 §5.18.11).
     /// </summary>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on pre-v3.2 libraries.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the function (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent; or the module refused it.</exception>
     /// <param name="mechanism">The KEM mechanism.</param>
     /// <param name="decapsulatingPrivateKey">The private key to decapsulate with.</param>
     /// <param name="ciphertext">The KEM ciphertext.</param>
@@ -177,6 +179,8 @@ internal sealed partial class Pkcs11SessionCore
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(sharedKeyTemplate, null, readBack);
         using TemplateLease template = TemplateLease.Of(sharedKeyTemplate, secureDefaults);
 
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.Kem, OpDecapsulateKey);
+
         CKR rv = _pkcs11Library.C_DecapsulateKey(
             _sessionId, in ckMechanism, (NativeCULong)decapsulatingPrivateKey.ObjectId,
             template.Template,
@@ -198,7 +202,7 @@ internal sealed partial class Pkcs11SessionCore
     /// binding the wrap to <paramref name="associatedData"/>. The same AAD must be
     /// supplied at unwrap or unwrap fails (PKCS#11 v3.2 §5.18.12).
     /// </summary>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on pre-v3.2 libraries.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the function (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent; or the module refused it.</exception>
     public byte[] WrapKeyAuthenticated(
         Mechanism mechanism,
         ObjectHandle wrappingKey,
@@ -216,6 +220,8 @@ internal sealed partial class Pkcs11SessionCore
 
         using var scope = new SessionParameterScope(this);
         CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
+
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.AuthenticatedWrap, OpWrapKeyAuthenticated);
 
         CKR rv = _pkcs11Library.C_WrapKeyAuthenticated(
             _sessionId, in ckMechanism, (NativeCULong)wrappingKey.ObjectId, (NativeCULong)keyToWrap.ObjectId,
@@ -241,7 +247,8 @@ internal sealed partial class Pkcs11SessionCore
     /// Unwraps <paramref name="wrappedKey"/> using <paramref name="unwrappingKey"/>,
     /// verifying that the wrap was authenticated against <paramref name="associatedData"/>.
     /// </summary>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on pre-v3.2; <see cref="CKR.CKR_AEAD_DECRYPT_FAILED"/> when the AAD doesn't match.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the function (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent.</exception>
+    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_AEAD_DECRYPT_FAILED"/> when the AAD doesn't match.</exception>
     public ObjectHandle UnwrapKeyAuthenticated(
         Mechanism mechanism,
         ObjectHandle unwrappingKey,
@@ -267,6 +274,8 @@ internal sealed partial class Pkcs11SessionCore
         // insecure value requires a policy that permits it. See BuildSecureKeyDefaults.
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(unwrappedKeyTemplate, null);
         using TemplateLease template = TemplateLease.Of(unwrappedKeyTemplate, secureDefaults);
+
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.AuthenticatedWrap, OpUnwrapKeyAuthenticated);
 
         CKR rv = _pkcs11Library.C_UnwrapKeyAuthenticated(
             _sessionId, in ckMechanism, (NativeCULong)unwrappingKey.ObjectId,
@@ -305,6 +314,7 @@ internal sealed partial class Pkcs11SessionCore
         EnforceKeyStrength(verificationKey, KeyStrengthSource.ExistingKey, CryptoOperation.Verify);
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "VerifySignature");
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.VerifySignature, OpVerifySignatureInit, OpVerifySignature);
 
         using var scope = new SessionParameterScope(this);
         CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
@@ -348,6 +358,7 @@ internal sealed partial class Pkcs11SessionCore
         EnforceKeyStrength(verificationKey, KeyStrengthSource.ExistingKey, CryptoOperation.Verify);
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "VerifySignature(stream)");
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.VerifySignature, OpVerifySignatureInit, OpVerifySignatureUpdate, OpVerifySignatureFinal);
 
         using var scope = new SessionParameterScope(this);
         CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
@@ -384,12 +395,13 @@ internal sealed partial class Pkcs11SessionCore
     /// <see cref="CksValidationFlagsType.CKS_LAST_VALIDATION_OK"/> to query whether the most recent
     /// operation completed within the active validation profile.
     /// </summary>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on pre-v3.2 libraries.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the function (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent; or the module refused it.</exception>
     public ulong GetSessionValidationFlags(CksValidationFlagsType validationType)
     {
         using var _ = AcquireExclusive();
 
         Log.SessionGetValidationFlags(_logger, (ulong)_sessionId, (ulong)validationType);
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.ValidationFlags, OpGetSessionValidationFlags);
 
         CKR rv = _pkcs11Library.C_GetSessionValidationFlags(_sessionId, (NativeCULong)(ulong)validationType, out NativeCULong flags);
         ThrowIfError(rv, OpGetSessionValidationFlags);

@@ -18,6 +18,9 @@ internal sealed partial class LowLevelPkcs11Library
         new() { Major = 3, Minor = 0 },
     ];
 
+    /// <summary>The version a module bound through <c>C_GetFunctionList</c> is reported as: the v2.40 table's.</summary>
+    internal static readonly Version FunctionListVersion = new(2, 40);
+
     /// <summary>
     /// Reads the function table of the module loaded at <paramref name="libraryHandle"/>, or of the host
     /// executable when it is <see cref="IntPtr.Zero"/> (a statically linked module).
@@ -27,8 +30,12 @@ internal sealed partial class LowLevelPkcs11Library
     /// <see cref="NativeLibrary.GetMainProgramHandle"/> resolves against on CoreCLR and Native AOT alike, so
     /// the static path is the ordinary load sequence over a different handle.
     /// </remarks>
-    internal static CryptokiTable LoadTable(IntPtr libraryHandle)
-        => LoadTable(ResolverFor(libraryHandle != IntPtr.Zero ? libraryHandle : NativeLibrary.GetMainProgramHandle()));
+    /// <param name="libraryHandle">The OS handle of the loaded module, or <see cref="IntPtr.Zero"/> for the host executable.</param>
+    /// <param name="maximumInterfaceVersion">The newest interface to bind, or <see langword="null"/> for the newest the module offers.</param>
+    /// <param name="interfaceVersion">The version of the interface bound.</param>
+    internal static CryptokiTable LoadTable(IntPtr libraryHandle, Version? maximumInterfaceVersion, out Version interfaceVersion)
+        => LoadTable(ResolverFor(libraryHandle != IntPtr.Zero ? libraryHandle : NativeLibrary.GetMainProgramHandle()),
+            maximumInterfaceVersion, out interfaceVersion);
 
     /// <summary>
     /// Reads a module's function table through an export resolver: the module's newest interface table
@@ -42,6 +49,11 @@ internal sealed partial class LowLevelPkcs11Library
     /// run without a native module.
     /// </para>
     /// <para>
+    /// <paramref name="maximumInterfaceVersion"/> caps the negotiation: no interface newer than it is bound, and below
+    /// 3.0 <c>C_GetInterface</c> is not called at all, so the v2.40 table is bound. A module that offers no interface
+    /// at or below the cap is bound through <c>C_GetFunctionList</c> too.
+    /// </para>
+    /// <para>
     /// The v3.x functions come only from an interface table (PKCS#11 v3.0 §5.4), never from per-symbol
     /// exports: <see cref="NativeLibrary.TryGetExport"/> searches the module's dependencies too (and the
     /// global scope for a statically linked module), so it could bind another module's function. A module
@@ -50,8 +62,26 @@ internal sealed partial class LowLevelPkcs11Library
     /// </para>
     /// </remarks>
     /// <param name="resolveExport">Maps an export name to its address, or <see cref="IntPtr.Zero"/> when absent.</param>
-    internal static CryptokiTable LoadTable(Func<string, IntPtr> resolveExport)
-        => TryReadInterfaceTable(resolveExport, out CryptokiTable table) ? table : ReadFunctionList(resolveExport);
+    /// <param name="maximumInterfaceVersion">The newest interface to bind, or <see langword="null"/> for the newest the module offers.</param>
+    /// <param name="interfaceVersion">
+    /// The version of the interface bound: the version of the v3.x table read, or 2.40 for the table from
+    /// <c>C_GetFunctionList</c>, whatever its header says.
+    /// </param>
+    internal static CryptokiTable LoadTable(Func<string, IntPtr> resolveExport, Version? maximumInterfaceVersion, out Version interfaceVersion)
+    {
+        if ((maximumInterfaceVersion is null || maximumInterfaceVersion.Major >= 3)
+            && TryReadInterfaceTable(resolveExport, maximumInterfaceVersion, out CryptokiTable table, out CK_VERSION bound))
+        {
+            interfaceVersion = bound.ToVersion();
+            return table;
+        }
+        interfaceVersion = FunctionListVersion;
+        return ReadFunctionList(resolveExport);
+    }
+
+    /// <summary>Reads a module's function table with no cap on the interface version; see <see cref="LoadTable(Func{string, IntPtr}, Version?, out Version)"/>.</summary>
+    /// <param name="resolveExport">Maps an export name to its address, or <see cref="IntPtr.Zero"/> when absent.</param>
+    internal static CryptokiTable LoadTable(Func<string, IntPtr> resolveExport) => LoadTable(resolveExport, null, out _);
 
     /// <summary>Export resolver over an OS library handle (returns Zero for missing exports).</summary>
     private static Func<string, IntPtr> ResolverFor(IntPtr libraryHandle)
@@ -60,7 +90,8 @@ internal sealed partial class LowLevelPkcs11Library
     /// <summary>
     /// Negotiates the module's interface through <c>C_GetInterface</c> and reads every slot from the table
     /// it hands back. Returns <see langword="false"/>, reading nothing, when the module has no
-    /// <c>C_GetInterface</c> or offers no v3.x table this library can read.
+    /// <c>C_GetInterface</c> or offers no v3.x table this library can read at or below
+    /// <paramref name="maximum"/>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -69,7 +100,9 @@ internal sealed partial class LowLevelPkcs11Library
     /// hands back another table is not believed. Only when every exact request fails is the default
     /// interface (<c>C_GetInterface(NULL, NULL)</c>) taken, and read strictly by its header: {3,2} as a
     /// v3.2 table; {3,0}, {3,1} and any later 3.x as a v3.0 table, which they all extend; any other
-    /// major version not at all.
+    /// major version not at all. <paramref name="bound"/> is the version it is read as: its header for {3,0}, {3,1}
+    /// and {3,2}, {3,0} for a later 3.x. Versions newer than <paramref name="maximum"/> are not asked for, and a
+    /// default interface read as one is not taken.
     /// </para>
     /// <para>
     /// The tables of every version extend one another (they are generated from one <c>pkcs11f.h</c>), so
@@ -77,9 +110,11 @@ internal sealed partial class LowLevelPkcs11Library
     /// never exceeds what the verified version defines.
     /// </para>
     /// </remarks>
-    private static unsafe bool TryReadInterfaceTable(Func<string, IntPtr> resolveExport, out CryptokiTable table)
+    private static unsafe bool TryReadInterfaceTable(Func<string, IntPtr> resolveExport, Version? maximum,
+        out CryptokiTable table, out CK_VERSION bound)
     {
         table = default;
+        bound = default;
         IntPtr getInterfaceAddress = resolveExport("C_GetInterface");
         if (getInterfaceAddress == IntPtr.Zero)
             return false;
@@ -87,16 +122,23 @@ internal sealed partial class LowLevelPkcs11Library
 
         foreach (CK_VERSION wanted in KnownInterfaceVersions)
         {
+            if (maximum is not null && wanted.ToVersion() > maximum)
+                continue;
             if (TryGetInterfaceTable(getInterface, wanted, out IntPtr list, out _))
             {
                 table = CryptokiTable.Read(list, wanted.Minor == 2 ? CryptokiTable.V32SlotCount : CryptokiTable.V30SlotCount);
+                bound = wanted;
                 return true;
             }
         }
 
         if (TryGetInterfaceTable(getInterface, null, out IntPtr defaultList, out CK_VERSION header) && header.Major == 3)
         {
-            table = CryptokiTable.Read(defaultList, header.Minor == 2 ? CryptokiTable.V32SlotCount : CryptokiTable.V30SlotCount);
+            CK_VERSION readAs = header.Minor <= 2 ? header : new CK_VERSION { Major = 3, Minor = 0 };
+            if (maximum is not null && readAs.ToVersion() > maximum)
+                return false;
+            table = CryptokiTable.Read(defaultList, readAs.Minor == 2 ? CryptokiTable.V32SlotCount : CryptokiTable.V30SlotCount);
+            bound = readAs;
             return true;
         }
         return false;

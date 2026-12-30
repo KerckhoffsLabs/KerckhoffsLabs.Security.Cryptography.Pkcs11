@@ -22,8 +22,21 @@ internal abstract class SessionTestModule : FakeModule
     private LowLevelPkcs11Library? _lowLevel;
     private Pkcs11Library? _library;
 
+    protected SessionTestModule()
+    {
+    }
+
+    /// <summary>A module whose one interface is the v3.<paramref name="interfaceMinor"/> table; see <see cref="FakeModule(byte)"/>.</summary>
+    protected SessionTestModule(byte interfaceMinor)
+        : base(interfaceMinor)
+    {
+    }
+
+    /// <summary>The cap <see cref="LowLevel"/> binds with; <see langword="null"/> (the default) for none.</summary>
+    protected virtual Version? MaximumInterfaceVersion => null;
+
     /// <summary>This module bound through the real loader, once; disposed with the module.</summary>
-    public LowLevelPkcs11Library LowLevel => _lowLevel ??= LoadLowLevel();
+    public LowLevelPkcs11Library LowLevel => _lowLevel ??= LoadLowLevel(MaximumInterfaceVersion);
 
     /// <summary>
     /// This module loaded and initialized as an application loads it, once, for what needs a

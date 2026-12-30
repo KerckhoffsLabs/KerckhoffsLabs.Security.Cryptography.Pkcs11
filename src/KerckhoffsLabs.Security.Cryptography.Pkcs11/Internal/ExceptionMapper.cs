@@ -262,6 +262,7 @@ internal static class ExceptionMapper
         Pkcs11TemplateException => Category.Template,
         Pkcs11ObjectException => Category.Object,
         Pkcs11ArgumentException => Category.Argument,
+        Pkcs11NotSupportedException => Category.NotSupported,
         _ => Category.Unclassified,
     };
 
@@ -274,8 +275,8 @@ internal static class ExceptionMapper
     /// </summary>
     /// <remarks>
     /// The type is the category's: a category with no type of its own (<see cref="Category.Verification"/>,
-    /// <see cref="Category.OperationState"/>, <see cref="Category.NotSupported"/>, <see cref="Category.LibraryState"/>,
-    /// <see cref="Category.Cancelled"/>, <see cref="Category.General"/> and <see cref="Category.Unclassified"/>) is
+    /// <see cref="Category.OperationState"/>, <see cref="Category.LibraryState"/>, <see cref="Category.Cancelled"/>,
+    /// <see cref="Category.General"/> and <see cref="Category.Unclassified"/>) is
     /// raised as <see cref="Pkcs11UnclassifiedException"/>, told apart by <see cref="Pkcs11Exception.Category"/>.
     /// </remarks>
     internal static Pkcs11Exception Map(CKR returnValue, string method, string? message,
@@ -290,6 +291,7 @@ internal static class ExceptionMapper
             Category.Template => new Pkcs11TemplateException(returnValue, method, message) { Origin = origin },
             Category.Object => new Pkcs11ObjectException(returnValue, method, message) { Origin = origin },
             Category.Argument => new Pkcs11ArgumentException(returnValue, method, message) { Origin = origin },
+            Category.NotSupported => new Pkcs11NotSupportedException(returnValue, method, message) { Origin = origin },
             _ => new Pkcs11UnclassifiedException(returnValue, method, message) { Origin = origin },
         };
 }

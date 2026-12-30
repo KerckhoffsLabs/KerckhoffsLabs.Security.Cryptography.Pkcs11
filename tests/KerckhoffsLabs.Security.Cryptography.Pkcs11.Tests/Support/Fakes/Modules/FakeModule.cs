@@ -19,7 +19,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Module
 /// <remarks>
 /// <para>
 /// The module exports <c>C_GetFunctionList</c> with a v2.40 table. One that implements a v3.x function also
-/// exports <c>C_GetInterface</c>, which hands out a v3.2 table, so the loader binds it as a v3.2 module. A
+/// exports <c>C_GetInterface</c>, which hands out a v3.2 table (or the v3.0 or v3.1 table a module built with
+/// <see cref="FakeModule(byte)"/> offers instead), so the loader binds it at that version. A
 /// function the subclass does not override leaves its slot NULL, exactly like a module that does not
 /// implement it, so the library's own "function not supported" handling runs. <c>C_Initialize</c> and
 /// <c>C_Finalize</c> are bound unless the module is built without them, and succeed unless overridden.
@@ -49,6 +50,7 @@ internal abstract unsafe partial class FakeModule : IDisposable
 
     private readonly uint _id;
     private readonly bool _bindsLifecycle;
+    private readonly byte _interfaceMinor = 2;
     private readonly ConcurrentDictionary<string, int> _calls = new(StringComparer.Ordinal);
     private IntPtr _functionList;
     private IntPtr _interfaceTable;
@@ -72,6 +74,20 @@ internal abstract unsafe partial class FakeModule : IDisposable
     protected FakeModule(bool bindsLifecycle)
     {
         _bindsLifecycle = bindsLifecycle;
+        _id = Register(this);
+        BuildFunctionLists();
+    }
+
+    /// <summary>
+    /// Creates a module whose one interface is the v3.<paramref name="interfaceMinor"/> table: its header says so,
+    /// and below v3.2 it has only the v3.0 slots, so a v3.2 function it overrides is left out.
+    /// </summary>
+    /// <param name="interfaceMinor">0, 1 or 2.</param>
+    protected FakeModule(byte interfaceMinor)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(interfaceMinor, (byte)2);
+        _bindsLifecycle = true;
+        _interfaceMinor = interfaceMinor;
         _id = Register(this);
         BuildFunctionLists();
     }
@@ -120,7 +136,8 @@ internal abstract unsafe partial class FakeModule : IDisposable
     public Func<string, IntPtr> Exports => ResolveExport;
 
     /// <summary>Binds this module through the real loader without initializing it.</summary>
-    public LowLevelPkcs11Library LoadLowLevel() => new(ResolveExport);
+    /// <param name="maximumInterfaceVersion">The cap on the interface negotiated, as <see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/>.</param>
+    public LowLevelPkcs11Library LoadLowLevel(Version? maximumInterfaceVersion = null) => new(ResolveExport, maximumInterfaceVersion);
 
     /// <summary>
     /// A fresh handle that carries this module's instance id, for the session and slot handles the
@@ -209,7 +226,7 @@ internal abstract unsafe partial class FakeModule : IDisposable
     private static IntPtr GetInterfaceAddress => (IntPtr)(delegate* unmanaged[Cdecl]<byte*, IntPtr, IntPtr*, NativeCULong, NativeCULong>)&GetInterface;
 
     // The loader asks through the export, and gets the one interface this module has whatever name and
-    // version it asks for: the v3.2 table, the version the loader asks for first.
+    // version it asks for; the loader takes it only when its header is the version it asked for.
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static NativeCULong GetInterface(byte* pInterfaceName, IntPtr pVersion, IntPtr* ppInterface, NativeCULong flags)
     {
@@ -320,7 +337,10 @@ internal abstract unsafe partial class FakeModule : IDisposable
             return;
 
         slots[nameof(CryptokiTable.C_GetInterface)] = TableGetInterfaceAddress;
-        _interfaceTable = NativeFunctionList.Allocate(3, 2, CryptokiTable.V32SlotCount, slots);
+        int slotCount = _interfaceMinor == 2 ? CryptokiTable.V32SlotCount : CryptokiTable.V30SlotCount;
+        HashSet<string> inTable = [.. NativeFunctionList.SlotNames.Take(slotCount)];
+        _interfaceTable = NativeFunctionList.Allocate(3, _interfaceMinor, slotCount,
+            slots.Where(slot => inTable.Contains(slot.Key)).ToDictionary());
         _interfaceName = Marshal.StringToHGlobalAnsi("PKCS 11");
         _interface = Marshal.AllocHGlobal(UnmanagedMemory.SizeOf<CK_INTERFACE>());
         _answer = Marshal.AllocHGlobal(UnmanagedMemory.SizeOf<CK_INTERFACE>());
