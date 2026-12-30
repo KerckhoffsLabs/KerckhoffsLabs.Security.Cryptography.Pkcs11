@@ -18,7 +18,6 @@ public sealed class KnownAnswerTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backend
     public static bool Tpm2Pkcs11Available => Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available;
     // ChaCha20-Poly1305 support is not a build-time fact here: the assertion skips through
     // RequireMechanism when the token doesn't list it.
-    public static bool Tpm2Pkcs11AvailableWithChaCha20Poly1305 => Tpm2Pkcs11Available;
 
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void AesGcm_Kat()
@@ -40,7 +39,7 @@ public sealed class KnownAnswerTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backend
     [Fact(SkipUnless = nameof(Tpm2Pkcs11Available), Skip = "Requires " + nameof(Tpm2Pkcs11Available))]
     public void Ed25519_Kat() => KnownAnswerTestCases.Assert_Ed25519_Kat(_backend);
 
-    [Fact(SkipUnless = nameof(Tpm2Pkcs11AvailableWithChaCha20Poly1305), Skip = "Requires " + nameof(Tpm2Pkcs11AvailableWithChaCha20Poly1305))]
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11Available), Skip = "Requires " + nameof(Tpm2Pkcs11Available))]
     public void ChaCha20Poly1305_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Kat(_backend);
 
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.LongHmacKeysAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "A TPM holds at most 128 bytes of key; RFC 4231 case 6 uses 131")]

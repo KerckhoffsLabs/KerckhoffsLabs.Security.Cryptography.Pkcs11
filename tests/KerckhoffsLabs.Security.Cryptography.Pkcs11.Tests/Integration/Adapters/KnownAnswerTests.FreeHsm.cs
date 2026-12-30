@@ -18,7 +18,6 @@ public sealed class KnownAnswerTests_FreeHsm(FreeHsmBackendFixture backend)
     public static bool FreeHsmAvailable => FreeHsmBackendFixture.FreeHsmAvailable;
     // ChaCha20-Poly1305 support is not a build-time fact here: the assertion skips through
     // RequireMechanism when the token's mechanism list lacks it.
-    public static bool FreeHsmAvailableWithChaCha20Poly1305 => FreeHsmAvailable;
 
     [Fact(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
     public void AesGcm_Kat() => KnownAnswerTestCases.Assert_AesGcm_Kat(_backend);
@@ -32,7 +31,7 @@ public sealed class KnownAnswerTests_FreeHsm(FreeHsmBackendFixture backend)
     [Fact(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
     public void Ed25519_Kat() => KnownAnswerTestCases.Assert_Ed25519_Kat(_backend);
 
-    [Fact(SkipUnless = nameof(FreeHsmAvailableWithChaCha20Poly1305), Skip = "Requires " + nameof(FreeHsmAvailableWithChaCha20Poly1305))]
+    [Fact(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]
     public void ChaCha20Poly1305_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Kat(_backend);
 
     [Fact(SkipUnless = nameof(FreeHsmAvailable), Skip = "Requires " + nameof(FreeHsmAvailable))]

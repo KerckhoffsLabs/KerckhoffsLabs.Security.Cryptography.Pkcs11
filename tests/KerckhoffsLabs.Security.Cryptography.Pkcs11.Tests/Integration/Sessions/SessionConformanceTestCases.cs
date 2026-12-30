@@ -130,6 +130,17 @@ internal static class SessionConformanceTestCases
         Assert.Equal(CKR.CKR_MECHANISM_INVALID, ex.ReturnValue);
     }
 
+    // C_GetMechanismList lists every mechanism the backend's ExpectedMechanisms names: the ones the module listed at its
+    // pinned version, in every configuration CI runs it in. The cases that need a mechanism gate on the list
+    // (RequireMechanism, Supports), so a mechanism the module stops listing would turn them into skips; this fails
+    // instead, naming each one. A mechanism it lists beyond them passes: a bump that adds one may add it here.
+    internal static void Assert_MechanismList_HasTheExpectedMechanisms(IPkcs11Backend backend, IReadOnlyCollection<CKM> expected)
+    {
+        IReadOnlyList<CKM> listed = Slot(backend).GetMechanismList();
+        string[] missing = [.. expected.Except(listed).Order().Select(m => m.ToString())];
+        Assert.True(missing.Length == 0, $"The token no longer lists {string.Join(", ", missing)}.");
+    }
+
     // C_GetMechanismList into a list one entry short answers CKR_BUFFER_TOO_SMALL and sets *pulCount to the
     // number of mechanisms (§5.5.5: "In either case, the value *pulCount is set to hold the number of
     // mechanisms"), and the retry at that count returns the whole list.

@@ -82,13 +82,6 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // AES-CCM and the SP800-108 counter KDF are not implemented by SoftHSM. ChaCha20-Poly1305 (upstream
     // #899) and SLH-DSA (#862, when built against OpenSSL 3.5+) are, since 3b019dd.
 
-    /// <summary>True if the token supports <see cref="CKM.CKM_CHACHA20_POLY1305"/>: SoftHSM2 since upstream
-    /// #899, not SoftHSM 2.5. See <see cref="SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes"/>.</summary>
-    public static bool SoftHsmSupportsChaCha20Poly1305 => !IsV240Leg;
-
-    /// <summary>True if the token supports the <see cref="CKK.CKK_CHACHA20"/> key type (and
-    /// <see cref="CKM.CKM_CHACHA20_KEY_GEN"/>), which came with <see cref="SoftHsmSupportsChaCha20Poly1305"/>.</summary>
-    public static bool SoftHsmSupportsChaCha20KeyType => !IsV240Leg;
 
     /// <summary>
     /// False while <c>C_EncryptInit</c> and <c>C_DecryptInit(CKM_CHACHA20_POLY1305)</c> read
@@ -101,13 +94,6 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// KnownAnswerTests_SoftHsm runs the RFC 8439 vector with the length in bits and fails once SoftHSM takes bytes.
     /// </summary>
     public const bool SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes = false;
-
-    /// <summary>Gate for the ChaCha20-Poly1305 cases that encrypt or decrypt through the library.</summary>
-    public static bool ChaCha20Poly1305Available => SoftHsmAvailable && SoftHsmSupportsChaCha20Poly1305;
-
-    /// <summary>True if the token supports <see cref="CKM.CKM_AES_CCM"/>.
-    /// SoftHSM 2.7 omits AES-CCM entirely.</summary>
-    public static bool SoftHsmSupportsAesCcm => false;
 
     /// <summary>True if the token accepts SHA-256 (and modern hashes) as the OAEP <c>hashAlg</c>.
     /// Older SoftHSM hardcoded <c>hashAlg == CKM_SHA_1</c> in <c>SoftHSM.cpp:MechParamCheckRSAPKCSOAEP</c>;
