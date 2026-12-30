@@ -906,6 +906,7 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// sensitive, cleared by <c>C_SetAttributeValue</c>, or a copy made so): <c>NSC_WrapKey</c>
     /// (<c>lib/softoken/pkcs11c.c</c>) never looks at the attribute, and the softoken never answers
     /// <c>CKR_KEY_UNEXTRACTABLE</c>. PKCS#11 v3.2 §5.18.6: the key to be wrapped MUST have <c>CKA_EXTRACTABLE</c> TRUE.
+    /// Seen on 3.52 and later; 3.51 has no <c>CKM_AES_KEY_WRAP</c> (added in 3.52), so the case cannot run there.
     /// NssQuirkTests.WrapOfAnUnextractableKey_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssRefusesToWrapAnUnextractableKey = false;
