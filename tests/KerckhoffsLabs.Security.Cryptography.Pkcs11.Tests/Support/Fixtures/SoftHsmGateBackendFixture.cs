@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using KerckhoffsLabs.Runtime.InteropServices;
@@ -89,10 +88,7 @@ public abstract class SoftHsmGateBackendFixture : IPkcs11Backend, IDisposable
             "objectstore.backend = file\n" +
             "log.level = ERROR\n");
 
-        RunUtil("--init-token --free " +
-                $"--label \"{TokenLabel}\" " +
-                $"--so-pin \"{Settings.SoPin}\" " +
-                $"--pin \"{Settings.UserPin}\"");
+        RunUtil(["--init-token", "--free", "--label", TokenLabel, "--so-pin", Settings.SoPin, "--pin", Settings.UserPin]);
 
         // Both read by native code (SOFTHSM2_CONF at the copy's C_Initialize; the target path at
         // the gate's first bootstrap call), so set them via setenv() before loading. Serialized
@@ -125,7 +121,7 @@ public abstract class SoftHsmGateBackendFixture : IPkcs11Backend, IDisposable
         GC.SuppressFinalize(this);
         try { Library?.Dispose(); } catch { }
         if (_gateDir.Length == 0) return;
-        try { RunUtil($"--delete-token --token \"{TokenLabel}\" --force", ignoreFailure: true); } catch { }
+        try { RunUtil(["--delete-token", "--token", TokenLabel, "--force"], ignoreFailure: true); } catch { }
         try { Directory.Delete(_gateDir, recursive: true); } catch { }
     }
 
@@ -140,19 +136,18 @@ public abstract class SoftHsmGateBackendFixture : IPkcs11Backend, IDisposable
 
     // softhsm2-util against the private copy + the gate's own config (passed via the child's
     // environment, so this never depends on the process-global SOFTHSM2_CONF value).
-    private void RunUtil(string args, bool ignoreFailure = false)
+    private void RunUtil(IReadOnlyList<string> args, bool ignoreFailure = false)
     {
-        var psi = new ProcessStartInfo(_utilPath, $"{args} --module \"{_targetCopyPath}\"")
+        // Through ChildProcess, so softhsm2-util inherits no handle of this process: on Windows it would otherwise hold
+        // whatever token object file a SoftHSM instance here had open, and that object's C_DestroyObject would fail.
+        ChildProcessResult result = ChildProcess.Run(_utilPath, [.. args, "--module", _targetCopyPath],
+            new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _configPath }, ReadOnlyMemory<byte>.Empty,
+            TimeSpan.FromMinutes(2));
+        if (!ignoreFailure && (result.TimedOut || result.ExitCode != 0))
         {
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        psi.Environment["SOFTHSM2_CONF"] = _configPath;
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Could not start softhsm2-util.");
-        string err = p.StandardError.ReadToEnd();
-        p.WaitForExit();
-        if (!ignoreFailure && p.ExitCode != 0)
-            throw new InvalidOperationException($"softhsm2-util failed (exit {p.ExitCode}): {err}");
+            string end = result.TimedOut ? "timed out" : $"exit {result.ExitCode}";
+            throw new InvalidOperationException($"softhsm2-util failed ({end}): {result.Output}");
+        }
     }
 }
 

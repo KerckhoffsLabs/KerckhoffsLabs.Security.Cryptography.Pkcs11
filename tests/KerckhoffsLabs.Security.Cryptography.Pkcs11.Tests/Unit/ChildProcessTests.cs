@@ -7,6 +7,12 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
 /// <see cref="ChildProcess"/>: its child gets its pipes and nothing else, so a file a module in this process opened
 /// through the C runtime can be deleted while the child runs.
 /// </summary>
+/// <remarks>
+/// These run alone (<see cref="ChildProcessCollection"/>): a test elsewhere that starts a process through
+/// <see cref="Process.Start(ProcessStartInfo)"/> while one of these holds an inheritable file would hand that file to
+/// its child, which is the very leak the control demonstrates, and the file could not be deleted.
+/// </remarks>
+[Collection(ChildProcessCollection.Name)]
 public sealed partial class ChildProcessTests
 {
     private const int ORdWr = 0x0002;
@@ -157,4 +163,14 @@ public sealed partial class ChildProcessTests
 
     [LibraryImport("ucrtbase.dll", EntryPoint = "_close")]
     private static partial int Close(int descriptor);
+}
+
+/// <summary>
+/// <see cref="ChildProcessTests"/>: run when no other test runs, so no other test's child can inherit the files they
+/// open.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ChildProcessCollection
+{
+    public const string Name = "ChildProcess";
 }
