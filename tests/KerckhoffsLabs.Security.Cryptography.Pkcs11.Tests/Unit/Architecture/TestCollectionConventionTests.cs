@@ -24,7 +24,7 @@ public sealed class TestCollectionConventionTests
     /// backend-bound class after its backend, so the suffix is a reliable statement of intent
     /// even when the class reaches the module through a helper rather than an injected fixture.
     /// </summary>
-    private static readonly (string Suffix, string Collection)[] BackendNameSuffixes =
+    internal static readonly (string Suffix, string Collection)[] BackendNameSuffixes =
     [
         ("_Mock", "Mock"),
         ("_SoftHsm", "SoftHsm"),
