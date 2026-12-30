@@ -69,6 +69,9 @@ public sealed class DSAPkcs11 : DSA
 {
     private readonly Pkcs11Key _key;
 
+    // The on-token path of every array and span sign and verify overload.
+    private readonly DssDataSigner _signer;
+
     // q's length in bytes, read from the public-key object on first use; 0 until then, which no key's q is.
     // Read and written with Volatile, so a thread racing the first write sees either 0 or the whole length.
     private int _subprimeLength;
@@ -86,6 +89,8 @@ public sealed class DSAPkcs11 : DSA
         if (key.KeyType != CKK.CKK_DSA)
             throw new ArgumentException($"Expected a DSA key, got {key.KeyType}.", nameof(key));
         _key = key;
+        // No fixed signature length: r‖s is twice q's length, and q is read from the public-key object.
+        _signer = new DssDataSigner(key, Pkcs11MechanismMap.DsaSign, CKM.CKM_DSA, 0, HashOnHost);
 
         // Reflect the token key's real prime-modulus size. Best-effort: the DSA base constructor
         // leaves KeySize=0 (via KeySizeValue), which we keep if the token doesn't expose CKA_PRIME —
@@ -235,7 +240,7 @@ public sealed class DSAPkcs11 : DSA
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
         ThrowIfNoHashName(hashAlgorithm);
 
-        return SignDataOnToken(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return _signer.Sign(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
     /// <inheritdoc/>
@@ -253,41 +258,19 @@ public sealed class DSAPkcs11 : DSA
         ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, out int bytesWritten)
     {
         ThrowIfNoHashName(hashAlgorithm);
-        return TrySignDataOnToken(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
+        return _signer.TrySign(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
     }
 
     /// <inheritdoc/>
     /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
     protected override byte[] SignDataCore(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-        => SignDataOnToken(data, hashAlgorithm, signatureFormat);
+        => _signer.Sign(data, hashAlgorithm, signatureFormat);
 
     /// <inheritdoc/>
     /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
     protected override bool TrySignDataCore(
         ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat, out int bytesWritten)
-        => TrySignDataOnToken(data, destination, hashAlgorithm, signatureFormat, out bytesWritten);
-
-    private byte[] SignDataOnToken(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-    {
-        ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = SigningMechanism(hashAlgorithm, data, CKF.CKF_SIGN, CryptoOperation.Sign, out byte[]? hash);
-        byte[] ieee = _key.Sign(mechanism, hash is null ? data : hash);
-        return signatureFormat == DSASignatureFormat.Rfc3279DerSequence ? DssSignatureEncoding.IeeeP1363ToDer(ieee) : ieee;
-    }
-
-    private bool TrySignDataOnToken(
-        ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat, out int bytesWritten)
-    {
-        ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = SigningMechanism(hashAlgorithm, data, CKF.CKF_SIGN, CryptoOperation.Sign, out byte[]? hash);
-        ReadOnlySpan<byte> input = hash is null ? data : hash;
-        // No size check before signing: r‖s is twice q's length, and q is read from the token.
-        if (signatureFormat == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
-            return SignatureSpan.TrySign(_key, mechanism, input, destination, out bytesWritten);
-
-        // A DER signature's length depends on r and s, so it is known only once the token has signed.
-        return DssSignatureEncoding.TryIeeeP1363ToDer(_key.Sign(mechanism, input), destination, out bytesWritten);
-    }
+        => _signer.TrySign(data, destination, hashAlgorithm, signatureFormat, out bytesWritten);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -332,34 +315,9 @@ public sealed class DSAPkcs11 : DSA
     private bool VerifyDataOnToken(
         ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
     {
-        ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = SigningMechanism(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
+        DssDataSigner.ThrowIfUnknown(signatureFormat);
+        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
         return VerifyFormatted(mechanism, hash is null ? data : hash, signature, signatureFormat);
-    }
-
-    // Chooses the mechanism for a message: the combined CKM_DSA_<hash> when the token lists it for the
-    // operation (CKF_SIGN or CKF_VERIFY), with the message as its input; otherwise raw CKM_DSA, with the
-    // message's digest, returned in hash, as its input. The hash goes to the session's policy first on either
-    // branch, as GuardHash explains; the mechanism itself is put to it by Pkcs11Key.
-    private Mechanism SigningMechanism(
-        HashAlgorithmName hashAlgorithm, ReadOnlySpan<byte> data, ulong operationFlag, CryptoOperation operation, out byte[]? hash)
-    {
-        Mechanism combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
-        GuardHash(hashAlgorithm, operation);
-        if (_key.SupportsMechanism(combined.Type, operationFlag))
-        {
-            hash = null;
-            return combined;
-        }
-        hash = HashOnHost(hashAlgorithm, data);
-        return new Mechanism(CKM.CKM_DSA);
-    }
-
-    // The public overloads refuse an unknown format before the Core methods are reached; as DSAOpenSsl.
-    private static void ThrowIfUnknown(DSASignatureFormat signatureFormat)
-    {
-        if (signatureFormat is not (DSASignatureFormat.IeeeP1363FixedFieldConcatenation or DSASignatureFormat.Rfc3279DerSequence))
-            throw new CryptographicException($"Unknown signature format '{signatureFormat}'.");
     }
 
     // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign

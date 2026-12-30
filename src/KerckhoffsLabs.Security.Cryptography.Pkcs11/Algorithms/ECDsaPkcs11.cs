@@ -66,6 +66,9 @@ public sealed class ECDsaPkcs11 : ECDsa
 {
     private readonly Pkcs11Key _key;
 
+    // The on-token path of every array and span sign and verify overload.
+    private readonly DssDataSigner _signer;
+
     // The length of r and of s in the token's r‖s signature, (order bits + 7) / 8; 0 for a curve the
     // library's catalog doesn't list.
     private readonly int _signatureFieldSize;
@@ -97,6 +100,7 @@ public sealed class ECDsaPkcs11 : ECDsa
             LegalKeySizesValue = AsymmetricKeySize.Only(curve.FieldSizeBits);
             _signatureFieldSize = (curve.OrderSizeBits + 7) / 8;
         }
+        _signer = new DssDataSigner(key, Pkcs11MechanismMap.EcdsaSign, CKM.CKM_ECDSA, 2 * _signatureFieldSize, HashOnHost);
     }
 
     // -----------------------------------------------------------------------
@@ -128,7 +132,7 @@ public sealed class ECDsaPkcs11 : ECDsa
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
         ArgumentException.ThrowIfNullOrEmpty(hashAlgorithm.Name, nameof(hashAlgorithm));
 
-        return SignDataOnToken(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return _signer.Sign(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
     /// <inheritdoc/>
@@ -150,13 +154,17 @@ public sealed class ECDsaPkcs11 : ECDsa
         out int bytesWritten)
     {
         ArgumentException.ThrowIfNullOrEmpty(hashAlgorithm.Name, nameof(hashAlgorithm));
-        return TrySignDataOnToken(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
+        return _signer.TrySign(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
     }
+
+    // The base class's own SignDataCore sizes its buffer from GetMaxSignatureSize, which is not virtual and sizes r‖s
+    // from the field rather than the order: on secp160r1 and secp224k1 it is two bytes short. The signer signs into an
+    // array the token's size.
 
     /// <inheritdoc/>
     /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
     protected override byte[] SignDataCore(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-        => SignDataOnToken(data, hashAlgorithm, signatureFormat);
+        => _signer.Sign(data, hashAlgorithm, signatureFormat);
 
     /// <inheritdoc/>
     /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
@@ -166,39 +174,7 @@ public sealed class ECDsaPkcs11 : ECDsa
         HashAlgorithmName hashAlgorithm,
         DSASignatureFormat signatureFormat,
         out int bytesWritten)
-        => TrySignDataOnToken(data, destination, hashAlgorithm, signatureFormat, out bytesWritten);
-
-    // The signing path every data overload but the Stream ones takes. The base class's own SignDataCore sizes
-    // its buffer from GetMaxSignatureSize, which is not virtual and sizes r‖s from the field rather than the
-    // order: on secp160r1 and secp224k1 it is two bytes short. This signs into an array the token's size.
-    private byte[] SignDataOnToken(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-    {
-        ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = SigningMechanism(hashAlgorithm, data, CKF.CKF_SIGN, CryptoOperation.Sign, out byte[]? hash);
-        // r‖s, exactly twice the group order's length on a known curve: one C_Sign, no length query.
-        byte[] ieee = SignatureSpan.Sign(_key, mechanism, hash is null ? data : hash, 2 * _signatureFieldSize);
-        return signatureFormat == DSASignatureFormat.Rfc3279DerSequence ? DssSignatureEncoding.IeeeP1363ToDer(ieee) : ieee;
-    }
-
-    private bool TrySignDataOnToken(
-        ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat, out int bytesWritten)
-    {
-        ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = SigningMechanism(hashAlgorithm, data, CKF.CKF_SIGN, CryptoOperation.Sign, out byte[]? hash);
-        ReadOnlySpan<byte> input = hash is null ? data : hash;
-        if (signatureFormat == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
-        {
-            // Exactly twice the group order's length when the curve is known: a shorter destination is
-            // refused before the token signs.
-            if (SignatureSpan.CannotFit(2 * _signatureFieldSize, destination, out bytesWritten))
-                return false;
-            return SignatureSpan.TrySign(_key, mechanism, input, destination, out bytesWritten);
-        }
-
-        // A DER signature's length depends on r and s, so it is known only once the token has signed.
-        byte[] ieee = SignatureSpan.Sign(_key, mechanism, input, 2 * _signatureFieldSize);
-        return DssSignatureEncoding.TryIeeeP1363ToDer(ieee, destination, out bytesWritten);
-    }
+        => _signer.TrySign(data, destination, hashAlgorithm, signatureFormat, out bytesWritten);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -255,40 +231,14 @@ public sealed class ECDsaPkcs11 : ECDsa
     private bool VerifyDataOnToken(
         ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
     {
-        ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = SigningMechanism(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
+        DssDataSigner.ThrowIfUnknown(signatureFormat);
+        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
         ReadOnlySpan<byte> input = hash is null ? data : hash;
         if (signatureFormat == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
             return HasSignatureLength(signature) && _key.Verify(mechanism, input, signature);
 
         byte[]? ieee = _signatureFieldSize == 0 ? null : DssSignatureEncoding.DerToIeeeP1363(signature, _signatureFieldSize);
         return ieee is not null && _key.Verify(mechanism, input, ieee);
-    }
-
-    // Chooses the mechanism for a message: the combined CKM_ECDSA_<hash> when the token lists it for the
-    // operation (CKF_SIGN or CKF_VERIFY), with the message as its input; otherwise raw CKM_ECDSA, with the
-    // message's digest, returned in hash, as its input. The hash goes to the session's policy first on either
-    // branch, so whether the token has the combined mechanism does not decide whether the call is allowed; the
-    // mechanism itself is put to the policy by Pkcs11Key.
-    private Mechanism SigningMechanism(
-        HashAlgorithmName hashAlgorithm, ReadOnlySpan<byte> data, ulong operationFlag, CryptoOperation operation, out byte[]? hash)
-    {
-        Mechanism combined = Pkcs11MechanismMap.EcdsaSign(hashAlgorithm);
-        GuardWeakHash(hashAlgorithm, operation);
-        if (_key.SupportsMechanism(combined.Type, operationFlag))
-        {
-            hash = null;
-            return combined;
-        }
-        hash = HashOnHost(hashAlgorithm, data);
-        return new Mechanism(CKM.CKM_ECDSA);
-    }
-
-    // The public overloads refuse an unknown format before the Core methods are reached; as ECDsaOpenSsl.
-    private static void ThrowIfUnknown(DSASignatureFormat signatureFormat)
-    {
-        if (signatureFormat is not (DSASignatureFormat.IeeeP1363FixedFieldConcatenation or DSASignatureFormat.Rfc3279DerSequence))
-            throw new CryptographicException($"Unknown signature format '{signatureFormat}'.");
     }
 
     // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign
@@ -399,7 +349,7 @@ public sealed class ECDsaPkcs11 : ECDsa
     // Submits the hash choice to the wrapped key's session policy, mirroring CryptoPolicy.Recommended's
     // rejection of the combined CKM_ECDSA_SHA1 mechanism, so that a token without the combined mechanism,
     // where the hash is computed here, is refused what one with it would be. Every entry point that knows the
-    // hash algorithm is gated with its own direction: the array and span overloads in SigningMechanism, the
+    // hash algorithm is gated with its own direction: the array and span overloads in DssDataSigner.Choose, the
     // Stream overloads above, and the Stream HashData override (reached only by the non-virtual Stream
     // verification overload) with Verify. SignHash / VerifyHash(byte[]) take caller-supplied digest bytes and
     // cannot know the algorithm, so they are outside this gate.
