@@ -7,6 +7,7 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-dotnet@v6.1.0'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/benchmarks.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-dotnet@v6.1.0'
@@ -22,6 +23,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-dotnet@v6.1.0'
         - 'actions/setup-java@v6.3.0'
+        - 'actions/upload-artifact@v7.0.2'
         - 'codecov/codecov-action@v7.1.1'
     '.github/workflows/docs.yml':
         - 'actions/checkout@v7.0.1'

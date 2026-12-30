@@ -151,6 +151,22 @@ jobs:
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         run: bash build/test-timings.sh "AddressSanitizer (linux-x64)" "$RUNNER_TEMP/test-results"
 
+      # The skips against the job's baseline, and the report uploaded (see ci.yml's Test skips).
+      - name: Test skips
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: bash build/test-skips.sh "AddressSanitizer (linux-x64)" "$RUNNER_TEMP/test-results" "$RUNNER_TEMP/test-skips"
+
+      - name: Upload the test report
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-skips AddressSanitizer (linux-x64)
+          path: |
+            ${{ runner.temp }}/test-skips
+            ${{ runner.temp }}/test-results/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: AddressSanitizer reports
         if: always()
         run: |

@@ -392,6 +392,29 @@ jobs:
           JOB: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' (x86)' || '' }}
         run: bash build/test-timings.sh "$JOB" "$RUNNER_TEMP/test-results"
 
+      # Fails the job when a test the leg's baseline in build/test-skip-baselines does not list as skipped now skips,
+      # or fewer tests executed than it records: about half the suite is gated on what the backend advertises, so a
+      # backend that comes up degraded would otherwise skip hundreds of tests with the job green. The diff goes on the
+      # job's summary page. The step also writes the run's would-be baseline, uploaded with the report below, from
+      # which build/test-skip-baselines/README.md refreshes the baselines.
+      - name: Test skips
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure' || steps.test-all.outcome == 'success' || steps.test-all.outcome == 'failure') }}
+        shell: bash
+        env:
+          JOB: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' (x86)' || '' }}
+        run: bash build/test-skips.sh "$JOB" "$RUNNER_TEMP/test-results" "$RUNNER_TEMP/test-skips"
+
+      - name: Upload the test report
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure' || steps.test-all.outcome == 'success' || steps.test-all.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-skips ${{ matrix.os }}${{ matrix.arch == 'x86' && ' (x86)' || '' }}
+          path: |
+            ${{ runner.temp }}/test-skips
+            ${{ runner.temp }}/test-results/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Test host crash report
         if: failure() && matrix.os == 'ubuntu-latest'
         run: |
@@ -722,6 +745,24 @@ jobs:
           JOB: PKCS11 v2.40 (${{ matrix.backend }})
         run: bash build/test-timings.sh "$JOB" "$RUNNER_TEMP/test-results"
 
+      # The skips against the leg's baseline, and the report uploaded (see build-and-test's Test skips).
+      - name: Test skips
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        env:
+          JOB: PKCS11 v2.40 (${{ matrix.backend }})
+        run: bash build/test-skips.sh "$JOB" "$RUNNER_TEMP/test-results" "$RUNNER_TEMP/test-skips"
+
+      - name: Upload the test report
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-skips PKCS11 v2.40 (${{ matrix.backend }})
+          path: |
+            ${{ runner.temp }}/test-skips
+            ${{ runner.temp }}/test-results/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
   # tpm2-pkcs11 over software TPMs, in the image build/tpm2-pkcs11/Dockerfile builds from the vendored
   # submodules on Wolfi: swtpm (libtpms) with three profiles, the TCG reference implementation and IBM's
   # simulator, each behind the tpm2-abrmd resource manager, and wolfTPM's fwTPM (v1.84 and v1.85 builds),
@@ -845,6 +886,26 @@ jobs:
         env:
           JOB: tpm2-pkcs11 (${{ matrix.tpm }}, ${{ matrix.backend }})
         run: bash build/test-timings.sh "$JOB" "$RUNNER_TEMP/test-results"
+
+      # The skips against the leg's baseline, and the report uploaded (see build-and-test's Test skips). Tolerated on
+      # the fwTPM legs, as their Test step is: a tolerated failure there can skip what it never reached.
+      - name: Test skips
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        continue-on-error: ${{ startsWith(matrix.tpm, 'fwtpm') }}
+        env:
+          JOB: tpm2-pkcs11 (${{ matrix.tpm }}, ${{ matrix.backend }})
+        run: bash build/test-skips.sh "$JOB" "$RUNNER_TEMP/test-results" "$RUNNER_TEMP/test-skips"
+
+      - name: Upload the test report
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-skips tpm2-pkcs11 (${{ matrix.tpm }}, ${{ matrix.backend }})
+          path: |
+            ${{ runner.temp }}/test-skips
+            ${{ runner.temp }}/test-results/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Report a tolerated fwTPM failure
         if: steps.test.outcome == 'failure' && startsWith(matrix.tpm, 'fwtpm')
