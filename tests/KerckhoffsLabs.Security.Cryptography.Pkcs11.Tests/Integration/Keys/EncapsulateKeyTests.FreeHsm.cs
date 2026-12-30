@@ -31,4 +31,8 @@ public sealed class EncapsulateKeyTests_FreeHsm(FreeHsmBackendFixture backend)
     // Before 2.6.1 FreeHSM reported a sensitive, unextractable shared key as CKA_ALWAYS_SENSITIVE and CKA_NEVER_EXTRACTABLE.
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void EncapsulatedKeys_HaveNoProtectedHistory() => EncapsulateKeyTestCases.Assert_EncapsulatedKeys_HaveNoProtectedHistory(_backend);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.MlKemMalformedInputRefusalAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "FreeHSM takes an ML-KEM parameter and misreports a ciphertext of the wrong length")]
+    [MemberData(nameof(EncapsulateKeyTestCases.MlKemMalformedInputs), MemberType = typeof(EncapsulateKeyTestCases))]
+    public void MlKem_MalformedInput_IsRefused(string malformed) => EncapsulateKeyTestCases.Assert_MlKem_MalformedInput_IsRefused(_backend, malformed);
 }

@@ -105,4 +105,7 @@ public sealed class Rfc2898DeriveBytesPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFi
 
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void Pbkdf2Key_NullTemplate_Throws() => Rfc2898DeriveBytesPkcs11TestCases.Assert_Pbkdf2Key_NullTemplate_Throws(_backend);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void GetBytes_AfterSettingIterationCount_RestartsStream() => Rfc2898DeriveBytesPkcs11TestCases.Assert_GetBytes_AfterSettingIterationCount_RestartsStream(_backend);
 }

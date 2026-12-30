@@ -197,4 +197,16 @@ public sealed class ObjectConformanceTests_WolfPkcs11(WolfPkcs11BackendFixture b
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(ObjectConformanceTestCases.NestedTemplates), MemberType = typeof(ObjectConformanceTestCases))]
     public void GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(CKA nested) => ObjectConformanceTestCases.Assert_GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(_backend, nested);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void CopyObject_KeepsTheAllowedMechanisms() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheAllowedMechanisms(_backend);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(ObjectConformanceTestCases.PublicKeyTypes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void PublicKey_HasCkaValueOnlyWhereItsTypeDefinesIt(string keyType)
+    {
+        if (keyType == "EC" && !WolfPkcs11BackendFixture.EcPublicValueTypeInvalidAvailable)
+            Assert.Skip("wolfPKCS11 answers an EC public key's CKA_VALUE with CKR_ATTRIBUTE_SENSITIVE.");
+        ObjectConformanceTestCases.Assert_PublicKey_HasCkaValueOnlyWhereItsTypeDefinesIt(_backend, keyType);
+    }
 }

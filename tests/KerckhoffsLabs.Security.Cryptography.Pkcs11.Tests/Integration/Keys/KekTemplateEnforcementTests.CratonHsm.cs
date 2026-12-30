@@ -32,4 +32,7 @@ public sealed class KekTemplateEnforcementTests_CratonHsm(CratonHsmBackendFixtur
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.DeriveTemplateReadBackAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Craton HSM drops CKA_DERIVE_TEMPLATE in C_GenerateKey")]
     public void DeriveTemplate_ReadsBackAsSet() => KekTemplateEnforcementTestCases.Assert_DeriveTemplate_ReadsBackAsSet(_backend);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void CopyOfTheKek_KeepsItsTemplates() => KekTemplateEnforcementTestCases.Assert_CopyOfTheKek_KeepsItsTemplates(_backend);
 }

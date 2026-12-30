@@ -32,4 +32,7 @@ public sealed class KekTemplateEnforcementTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NestedTemplateReadBackAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS reads back a nested template without its members' values")]
     public void DeriveTemplate_ReadsBackAsSet() => KekTemplateEnforcementTestCases.Assert_DeriveTemplate_ReadsBackAsSet(_backend);
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.KekTemplateEnforcementAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS does not enforce a wrapping key's CKA_WRAP_TEMPLATE or CKA_UNWRAP_TEMPLATE")]
+    public void CopyOfTheKek_KeepsItsTemplates() => KekTemplateEnforcementTestCases.Assert_CopyOfTheKek_KeepsItsTemplates(_backend);
 }

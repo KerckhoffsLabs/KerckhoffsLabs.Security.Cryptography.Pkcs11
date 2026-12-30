@@ -63,4 +63,10 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_FreeHsm(FreeHsmBackendFixture ba
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void Encrypt_KnownAnswer_MatchesReferenceVector() => ChaCha20Poly1305Pkcs11TestCases.Assert_Encrypt_KnownAnswer_MatchesReferenceVector(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void ByteArrayOverloads_MatchBcl() => ChaCha20Poly1305Pkcs11TestCases.Assert_ByteArrayOverloads_MatchBcl(_backend);
+
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    public void ByteArrayOverloads_NullArguments_FailAsBcl() => ChaCha20Poly1305Pkcs11TestCases.Assert_ByteArrayOverloads_NullArguments_FailAsBcl(_backend);
 }

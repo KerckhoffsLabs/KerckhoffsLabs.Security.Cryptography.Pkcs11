@@ -63,4 +63,10 @@ public sealed class ChaCha20Poly1305Pkcs11Tests_CratonHsm(CratonHsmBackendFixtur
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void Encrypt_KnownAnswer_MatchesReferenceVector() => ChaCha20Poly1305Pkcs11TestCases.Assert_Encrypt_KnownAnswer_MatchesReferenceVector(_backend);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void ByteArrayOverloads_MatchBcl() => ChaCha20Poly1305Pkcs11TestCases.Assert_ByteArrayOverloads_MatchBcl(_backend);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void ByteArrayOverloads_NullArguments_FailAsBcl() => ChaCha20Poly1305Pkcs11TestCases.Assert_ByteArrayOverloads_NullArguments_FailAsBcl(_backend);
 }

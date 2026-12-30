@@ -255,4 +255,9 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
             Assert.Skip("Craton HSM reads a nested template back in its own encoding");
         ObjectConformanceTestCases.Assert_GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(_backend, nested);
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.PublicKeyTypes), MemberType = typeof(ObjectConformanceTestCases))]
+    public void PublicKey_HasCkaValueOnlyWhereItsTypeDefinesIt(string keyType) =>
+        ObjectConformanceTestCases.Assert_PublicKey_HasCkaValueOnlyWhereItsTypeDefinesIt(_backend, keyType);
 }

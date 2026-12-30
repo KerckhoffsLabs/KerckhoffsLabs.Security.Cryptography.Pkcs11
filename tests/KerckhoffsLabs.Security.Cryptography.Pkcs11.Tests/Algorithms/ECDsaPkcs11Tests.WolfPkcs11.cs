@@ -128,4 +128,10 @@ public sealed class ECDsaPkcs11Tests_WolfPkcs11(WolfPkcs11BackendFixture f)
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(ECDsaPkcs11TestCases.EcdsaHashMechanisms), MemberType = typeof(ECDsaPkcs11TestCases))]
     public void AdvertisedEcdsaHashMechanism_VerifiesUnderBcl(CKM mechanism) => ECDsaPkcs11TestCases.Assert_AdvertisedEcdsaHashMechanism_VerifiesUnderBcl(_backend, mechanism);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [InlineData(20)]
+    [InlineData(28)]
+    [InlineData(32)]
+    public void P521_SignHash_ShortDigest_InteroperatesWithBcl(int digestLength) => ECDsaPkcs11TestCases.Assert_P521_SignHash_ShortDigest_InteroperatesWithBcl(_backend, digestLength);
 }

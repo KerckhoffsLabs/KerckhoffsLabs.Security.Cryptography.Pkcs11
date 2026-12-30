@@ -29,4 +29,16 @@ public sealed class Pkcs11SessionFindKeysTests_Managed
     [Fact]
     public void GetAttributeValue_PublicPartOfASecretKey_Throws() =>
         WithSession(SessionKeyTestCases.Assert_GetAttributeValue_PublicPartOfASecretKey_Throws);
+
+    [Fact]
+    public void OpenKey_NotFound_Throws() =>
+        WithSession(SessionKeyTestCases.Assert_OpenKey_NotFound_Throws);
+
+    [Fact]
+    public void OpenKey_AfterGenerate_FindsKey() =>
+        WithSession(SessionKeyTestCases.Assert_OpenKey_AfterGenerate_FindsKey);
+
+    [Fact]
+    public void ImportKey_AesValue_RoundTrips() =>
+        WithSession(SessionKeyTestCases.Assert_ImportKey_AesValue_RoundTrips);
 }

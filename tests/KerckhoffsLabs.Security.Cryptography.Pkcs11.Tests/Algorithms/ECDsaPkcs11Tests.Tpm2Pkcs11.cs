@@ -142,4 +142,31 @@ public sealed class ECDsaPkcs11Tests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture f)
             "Requires " + nameof(Tpm2Pkcs11BackendFixture.TpmSignsTheCombinedEcdsaHashLongerThanTheCurve));
         ECDsaPkcs11TestCases.Assert_AdvertisedEcdsaHashMechanism_VerifiesUnderBcl(_backend, mechanism);
     }
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.PrivateAndEcKeyImportAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 C_CreateObject makes only RSA public keys and data objects")]
+    [InlineData(20)]
+    [InlineData(28)]
+    [InlineData(32)]
+    public void P521_SignHash_ShortDigest_InteroperatesWithBcl(int digestLength) => ECDsaPkcs11TestCases.Assert_P521_SignHash_ShortDigest_InteroperatesWithBcl(_backend, digestLength);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.PrivateAndEcKeyImportAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 C_CreateObject makes only RSA public keys and data objects")]
+    public void Secp256k1_RPlusNPastTheField_ReturnsFalse() => ECDsaPkcs11TestCases.Assert_Secp256k1_RPlusNPastTheField_ReturnsFalse(_backend);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.PrivateAndEcKeyImportAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 C_CreateObject makes only RSA public keys and data objects")]
+    public void SignatureWithAShortRorS_VerifiesAndComesBackAtFullWidth() => ECDsaPkcs11TestCases.Assert_SignatureWithAShortRorS_VerifiesAndComesBackAtFullWidth(_backend);
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.PrivateAndEcKeyImportAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 C_CreateObject makes only RSA public keys and data objects")]
+    [InlineData("secp224k1/352")]
+    [InlineData("secp224k1/1")]
+    [InlineData("secp160r1/351")]
+    [InlineData("secp160r1/1")]
+    public void VerifyHash_DerSignature_OrderLongerThanField_Verifies(string vector) => ECDsaPkcs11TestCases.Assert_VerifyHash_DerSignature_OrderLongerThanField_Verifies(_backend, vector);
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void VerifyHash_DerZeroSignature_ReturnsFalse() => ECDsaPkcs11TestCases.Assert_VerifyHash_DerZeroSignature_ReturnsFalse(_backend);
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.PrivateAndEcKeyImportAvailable), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "tpm2-pkcs11 C_CreateObject makes only RSA public keys and data objects")]
+    [InlineData("secp224k1/352")]
+    [InlineData("secp160r1/351")]
+    public void VerifyHash_P1363_OrderLongerThanField_TakesTheOrdersLength(string vector) => ECDsaPkcs11TestCases.Assert_VerifyHash_P1363_OrderLongerThanField_TakesTheOrdersLength(_backend, vector);
 }
