@@ -119,8 +119,15 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
         DecryptWantsInputSizedOutput = true,
     };
 
-    /// <summary>The declaration for the leg this run loads.</summary>
-    public static Pkcs11ModuleBehavior ExpectedModuleBehavior => IsV240Leg ? DeclaredModuleBehaviorOnV240Leg : DeclaredModuleBehavior;
+    /// <summary>
+    /// The declaration for the build this run loads: the SoftHSM 2.5 leg's, or else the vendored build's, less the ML-KEM
+    /// fact on Windows, whose CMake build of SoftHSM2 leaves ML-KEM out (see <c>ExpectedMechanisms.SoftHsm</c>), so
+    /// nothing there resolves it.
+    /// </summary>
+    public static Pkcs11ModuleBehavior ExpectedModuleBehavior =>
+        IsV240Leg ? DeclaredModuleBehaviorOnV240Leg
+        : OperatingSystem.IsWindows() ? DeclaredModuleBehavior with { MlKemDecapsulateTemplateIncludesValueLen = null }
+        : DeclaredModuleBehavior;
 
     /// <summary>True if the token accepts SHA-256 (and modern hashes) as the OAEP <c>hashAlg</c>.
     /// Older SoftHSM hardcoded <c>hashAlg == CKM_SHA_1</c> in <c>SoftHSM.cpp:MechParamCheckRSAPKCSOAEP</c>;
