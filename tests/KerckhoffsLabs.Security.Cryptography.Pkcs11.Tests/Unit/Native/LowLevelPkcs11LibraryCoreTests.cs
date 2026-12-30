@@ -1,44 +1,25 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.Native;
 
-/// <summary>
-/// Hermetic coverage for <see cref="LowLevelPkcs11Library"/>'s CK_ULONG width guard. The real
-/// call site (<c>EnsureCkUlongWidthMatchesPlatform</c>) can never observe a mismatch in a
-/// correctly-built test run — <c>actual</c> and <c>expected</c> always agree — so the throw
-/// branch is only reachable by calling the extracted pure check directly with deliberately
-/// mismatched values.
-/// </summary>
 public sealed class LowLevelPkcs11LibraryCoreTests
 {
+    // CK_ULONG is C's unsigned long: 4 bytes on Windows (LLP64) and on 32-bit Unix (ILP32), pointer-sized on
+    // 64-bit Unix (LP64). NativeCULong wraps the BCL's CULong, which CoreLib compiles per OS, so the width
+    // comes from the runtime and not from which build of KerckhoffsLabs.Runtime.InteropServices was
+    // resolved. The expectation is derived from the platform, not from CULong, so it runs on every CI leg
+    // and would catch a wrong width there. Unsafe.SizeOf is the layout the delegate* unmanaged signatures
+    // use under DisableRuntimeMarshalling; Marshal.SizeOf is the one the generated structs are pinned by.
     [Fact]
-    public void ThrowIfWidthMismatch_MatchingWidths_DoesNotThrow()
+    public void NativeCULong_HasTheWidthOfCsUnsignedLong()
     {
-        Assert.Null(Record.Exception(() => LowLevelPkcs11Library.ThrowIfWidthMismatch(4, 4)));
-        Assert.Null(Record.Exception(() => LowLevelPkcs11Library.ThrowIfWidthMismatch(8, 8)));
-    }
+        int expected = OperatingSystem.IsWindows() ? sizeof(uint) : IntPtr.Size;
 
-    [Fact]
-    public void ThrowIfWidthMismatch_MismatchedWidths_ThrowsPlatformNotSupportedException()
-    {
-        var ex = Assert.Throws<PlatformNotSupportedException>(
-            () => LowLevelPkcs11Library.ThrowIfWidthMismatch(actual: 8, expected: 4));
-
-        Assert.Contains("8 bytes", ex.Message);
-        Assert.Contains("4 bytes", ex.Message);
-    }
-
-    // The 4-byte build ships as a per-RID runtime asset, not a net10.0-windows target framework, which
-    // no longer exists: the message must name a remedy a consumer can actually apply.
-    [Fact]
-    public void ThrowIfWidthMismatch_MessageNamesTheRuntimeAsset_NotARemovedTargetFramework()
-    {
-        var ex = Assert.Throws<PlatformNotSupportedException>(
-            () => LowLevelPkcs11Library.ThrowIfWidthMismatch(actual: 8, expected: 4));
-
-        Assert.DoesNotContain("net10.0-windows", ex.Message);
-        Assert.Contains("KerckhoffsLabs.Runtime.InteropServices", ex.Message);
-        Assert.Contains("RuntimeIdentifier", ex.Message);
+        Assert.Equal(expected, Unsafe.SizeOf<NativeCULong>());
+        Assert.Equal(expected, Marshal.SizeOf<NativeCULong>());
     }
 
     // A missing path is the caller's mistake, named as such, before anything reaches the loader.
