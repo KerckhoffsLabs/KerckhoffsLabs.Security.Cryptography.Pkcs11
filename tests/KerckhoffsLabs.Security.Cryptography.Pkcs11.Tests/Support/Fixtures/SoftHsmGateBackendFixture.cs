@@ -121,7 +121,7 @@ public abstract class SoftHsmGateBackendFixture : IPkcs11Backend, IDisposable
         GC.SuppressFinalize(this);
         try { Library?.Dispose(); } catch { }
         if (_gateDir.Length == 0) return;
-        try { RunUtil(["--delete-token", "--token", TokenLabel, "--force"], ignoreFailure: true); } catch { }
+        DeleteTokenBestEffort();
         try { Directory.Delete(_gateDir, recursive: true); } catch { }
     }
 
@@ -133,6 +133,25 @@ public abstract class SoftHsmGateBackendFixture : IPkcs11Backend, IDisposable
             asmDir, "runtimes", SoftHsmBackendFixture.GetRid(), "native", $"pkcs11-gate{level}.so");
         return File.Exists(candidate) ? candidate : null;
     }
+
+    // Best effort: the token directory is deleted next anyway, so a utility that cannot start only costs that
+    // step. Say why on stderr instead of dropping it.
+    private void DeleteTokenBestEffort()
+    {
+        try
+        {
+            RunUtil(["--delete-token", "--token", TokenLabel, "--force"], ignoreFailure: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"softhsm2-util --delete-token did not run: {ex.Message}");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.Error.WriteLine($"softhsm2-util --delete-token did not start: {ex.Message}");
+        }
+    }
+
 
     // softhsm2-util against the private copy + the gate's own config (passed via the child's
     // environment, so this never depends on the process-global SOFTHSM2_CONF value).

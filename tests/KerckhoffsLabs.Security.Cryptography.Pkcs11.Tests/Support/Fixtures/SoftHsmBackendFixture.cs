@@ -422,7 +422,7 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public void Dispose()
     {
         try { Library?.Dispose(); } catch { }
-        try { RunUtil(["--delete-token", "--token", TokenLabel, "--force"], ignoreFailure: true); } catch { }
+        DeleteTokenBestEffort();
         try { if (Directory.Exists(_tokenStoreDir)) Directory.Delete(_tokenStoreDir, recursive: true); } catch { }
     }
 
@@ -513,6 +513,23 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     // -----------------------------------------------------------------------
     // softhsm2-util runner
     // -----------------------------------------------------------------------
+    // Best effort: the token directory is deleted next anyway, so a utility that cannot start only costs that
+    // step. Say why on stderr instead of dropping it.
+    private void DeleteTokenBestEffort()
+    {
+        try
+        {
+            RunUtil(["--delete-token", "--token", TokenLabel, "--force"], ignoreFailure: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"softhsm2-util --delete-token did not run: {ex.Message}");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.Error.WriteLine($"softhsm2-util --delete-token did not start: {ex.Message}");
+        }
+    }
 
     private void RunUtil(IReadOnlyList<string> args, bool ignoreFailure = false)
     {
