@@ -90,6 +90,7 @@ internal sealed partial class Pkcs11SessionCore
         // copies (PKCS#11 v3.2 §5.7.2, §4.1.3). Appending them would also change a public key or data object,
         // which has neither attribute.
         EnforceKeyTemplate(attributes, null);
+        RefuseAPublicAlwaysAuthenticateCopy(objectHandle, attributes);
 
         using TemplateLease template = TemplateLease.Of(attributes);
 
@@ -98,6 +99,46 @@ internal sealed partial class Pkcs11SessionCore
         RecordCreated(objectId);
 
         return new ObjectHandle((ulong)objectId);
+    }
+
+    /// <summary>
+    /// Refuses a copy that would make a key with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c> public, with
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> and before the token is called. The attribute "may only be set to CK_TRUE
+    /// when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a template value "incompatible with other existing
+    /// attributes of the object" fails C_CopyObject with that code (§5.7.2). Not every token checks the pair, so the
+    /// library does. It costs one <c>C_GetAttributeValue</c>, and only for a template with a <c>CKA_PRIVATE = FALSE</c>
+    /// entry. Every entry counts, so an earlier <c>CKA_PRIVATE = TRUE</c> cannot hide it. An original without the
+    /// attribute (any object but a private key), or one that will not reveal it, is left to the token, and so is a
+    /// template that also sets <c>CKA_ALWAYS_AUTHENTICATE = FALSE</c>.
+    /// </summary>
+    private void RefuseAPublicAlwaysAuthenticateCopy(ObjectHandle original, List<ObjectAttribute>? attributes)
+    {
+        if (attributes is null
+            || !attributes.Exists(a => a.Type == CKA.CKA_PRIVATE && BoolOrNull(a) == false)
+            || attributes.Exists(a => a.Type == CKA.CKA_ALWAYS_AUTHENTICATE && BoolOrNull(a) == false))
+            return;
+
+        CKR rv = ObjectIdentityReader.ReadBool(_pkcs11Library, _sessionId, (NativeCULong)original.ObjectId,
+            CKA.CKA_ALWAYS_AUTHENTICATE, out bool? alwaysAuthenticate);
+        if (rv == CKR.CKR_OK && alwaysAuthenticate == true)
+        {
+            throw Pkcs11Exception.FromLibrary(CKR.CKR_TEMPLATE_INCONSISTENT, OpCopyObject,
+                $"{OpCopyObject}: the template makes the copy CKA_PRIVATE = FALSE, but the object has " +
+                "CKA_ALWAYS_AUTHENTICATE = TRUE, which PKCS#11 allows only on a private object. Copy it private, or " +
+                "make a new key.");
+        }
+    }
+
+    private static bool? BoolOrNull(ObjectAttribute attribute)
+    {
+        try
+        {
+            return attribute.GetValueAsBool();
+        }
+        catch (Pkcs11AttributeException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
