@@ -241,6 +241,58 @@ public sealed class Pkcs11LibraryOptions
 
     private readonly TimeSpan? _refusedPinLifetime;
 
+    /// <summary>
+    /// The newest PKCS#11 interface the library binds the module through, or <see langword="null"/> (the default) for
+    /// the newest the module offers that the library knows (v3.2). See <see cref="Pkcs11Library.InterfaceVersion"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A workaround for a module whose newer function table is broken: the library asks <c>C_GetInterface</c> for
+    /// v3.2, v3.1 and v3.0 in turn, skipping any newer than this, and binds the first the module hands back at the
+    /// version asked for. Below 3.0 (pass <c>new Version(2, 40)</c>) it does not call <c>C_GetInterface</c>, and binds
+    /// the v2.40 table from <c>C_GetFunctionList</c>, as it also does when the module offers no interface at or below
+    /// the cap. Pass versions as the headers define them: v3.1 is <c>new Version(3, 1)</c>.
+    /// </para>
+    /// <para>
+    /// What a lower cap takes away: below 3.2, key encapsulation (ML-KEM), authenticated wrapping, signature-first
+    /// verification and session validation flags; below 3.0, also the message API (the AEAD wrappers then use only
+    /// the single-part <c>C_Encrypt</c>/<c>C_Decrypt</c> path), <c>C_SessionCancel</c> (an operation an exception
+    /// abandons is then ended the v2.40 way where there is one), <c>C_LoginUser</c> and
+    /// <see cref="Pkcs11Library.GetInterfaces"/>. A call that needs one of them throws
+    /// <see cref="Exceptions.Pkcs11NotSupportedException"/> before reaching the module; <see cref="Pkcs11Library.ApiSet"/>
+    /// says which groups remain. The cap applies to this <see cref="Pkcs11Library"/> only: another load of the same
+    /// module binds as its own options say, and shares the module's sessions and logins all the same.
+    /// </para>
+    /// <para>
+    /// This is a module-behaviour setting, as <see cref="Pbkdf2ParametersLayout"/> is.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">The value sets a build or revision number, which <c>CK_VERSION</c> does not have.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The value is below 2.40, the oldest interface the library binds.</exception>
+    public Version? MaximumInterfaceVersion
+    {
+        get => _maximumInterfaceVersion;
+        init
+        {
+            if (value is not null)
+            {
+                if (value.Build != -1 || value.Revision != -1)
+                    throw new ArgumentException(
+                        "CK_VERSION has only a major and a minor number; pass new Version(major, minor).", nameof(MaximumInterfaceVersion));
+                if (value < MinimumInterfaceVersion)
+                    throw new ArgumentOutOfRangeException(nameof(MaximumInterfaceVersion), value,
+                        "The oldest interface the library binds is v2.40.");
+            }
+            _maximumInterfaceVersion = value;
+        }
+    }
+
+    // Module-behaviour settings (this one, Pbkdf2ParametersLayout) are expected to move together into a record of
+    // their own; until then they live here.
+    private readonly Version? _maximumInterfaceVersion;
+
+    private static readonly Version MinimumInterfaceVersion = new(2, 40);
+
     // Strict UTF-8: a lone surrogate is refused rather than silently replaced with U+FFFD, which would
     // hand the module a configuration string different from the one the caller wrote.
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);

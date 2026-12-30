@@ -1206,6 +1206,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> or <paramref name="messageParams"/> is <see langword="null"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
     /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when the required public or symmetric handle is unavailable; otherwise propagated from the underlying <c>C_EncryptMessage</c> call.</exception>
+    /// <exception cref="Exceptions.Pkcs11NotSupportedException">The interface the library was bound through has no <c>C_MessageEncryptInit</c> (<see cref="Pkcs11Library.ApiSet"/> lacks <see cref="Pkcs11ApiSet.MessageEncryption"/>), so nothing was sent; or the module answered that it does not support the call.</exception>
     /// <exception cref="Exceptions.Pkcs11LoginEndedException">The half this uses is a private object (a private or secret key, as a rule) and the login it was found or made under has ended.</exception>
     public byte[] MessageEncrypt(
         Mechanism mechanism,
@@ -1418,7 +1419,8 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ObjectDisposedException">Thrown if the key has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> or <paramref name="sharedSecretTemplate"/> is <see langword="null"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default, or <paramref name="sharedSecretTemplate"/> requests an extractable or non-sensitive key, unless the session's <see cref="Pkcs11Session.Policy"/> permits it.</exception>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when no public handle is reachable, or <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> from the underlying <c>C_EncapsulateKey</c> call on pre-v3.2 libraries.</exception>
+    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when no public handle is reachable; otherwise propagated from the underlying <c>C_EncapsulateKey</c> call.</exception>
+    /// <exception cref="Exceptions.Pkcs11NotSupportedException">The interface the library was bound through has no <c>C_EncapsulateKey</c> (<see cref="Pkcs11Library.ApiSet"/> lacks <see cref="Pkcs11ApiSet.Kem"/>), so nothing was sent; or the module answered that it does not support the call.</exception>
     public EncapsulationResult EncapsulateKey(
         Mechanism mechanism,
         ObjectTemplate sharedSecretTemplate,
@@ -1453,7 +1455,8 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <exception cref="ObjectDisposedException">Thrown if the key has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> or <paramref name="sharedSecretTemplate"/> is <see langword="null"/>.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default, or <paramref name="sharedSecretTemplate"/> requests an extractable or non-sensitive key, unless the session's <see cref="Pkcs11Session.Policy"/> permits it.</exception>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when no private handle is reachable, or <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> from the underlying <c>C_DecapsulateKey</c> call on pre-v3.2 libraries.</exception>
+    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when no private handle is reachable; otherwise propagated from the underlying <c>C_DecapsulateKey</c> call.</exception>
+    /// <exception cref="Exceptions.Pkcs11NotSupportedException">The interface the library was bound through has no <c>C_DecapsulateKey</c> (<see cref="Pkcs11Library.ApiSet"/> lacks <see cref="Pkcs11ApiSet.Kem"/>), so nothing was sent; or the module answered that it does not support the call.</exception>
     /// <exception cref="Exceptions.Pkcs11LoginEndedException">The half this uses is a private object (a private or secret key, as a rule) and the login it was found or made under has ended.</exception>
     public Pkcs11Key DecapsulateKey(
         Mechanism mechanism,

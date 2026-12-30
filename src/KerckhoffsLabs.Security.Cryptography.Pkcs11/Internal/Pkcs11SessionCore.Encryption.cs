@@ -232,7 +232,7 @@ internal sealed partial class Pkcs11SessionCore
     /// <param name="associatedData">Optional Additional Authenticated Data.</param>
     /// <param name="plaintext">Bytes to encrypt.</param>
     /// <returns>Ciphertext (without the tag — tag is in <paramref name="messageParams"/>).</returns>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> when the loaded library is v2.40.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the message API (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent.</exception>
     public byte[] MessageEncrypt(
         Mechanism mechanism,
         ObjectHandle keyHandle,
@@ -249,6 +249,7 @@ internal sealed partial class Pkcs11SessionCore
         EnforceKeyStrength(keyHandle, KeyStrengthSource.ExistingKey, CryptoOperation.Encrypt);
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "MessageEncrypt");
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.MessageEncryption, OpMessageEncryptInit, OpEncryptMessage);
 
         // One scope for the whole operation: it owns the mechanism's parameter block and the
         // per-message block below, and outlives every native call that reads or writes them.
@@ -754,7 +755,8 @@ internal sealed partial class Pkcs11SessionCore
     /// (<see cref="ContextLogin.Prepare"/>), or <see langword="null"/>: sent after <c>C_MessageDecryptInit</c> (see
     /// <see cref="AuthenticateContext"/>).
     /// </param>
-    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on v2.40 libraries; <see cref="CKR.CKR_AEAD_DECRYPT_FAILED"/> on tag-verification failure.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface lacks the message API (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent.</exception>
+    /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_AEAD_DECRYPT_FAILED"/> on tag-verification failure.</exception>
     public byte[] MessageDecrypt(
         Mechanism mechanism,
         ObjectHandle keyHandle,
@@ -772,6 +774,7 @@ internal sealed partial class Pkcs11SessionCore
         EnforceKeyStrength(keyHandle, KeyStrengthSource.ExistingKey, CryptoOperation.Decrypt);
 
         Log.SessionTrace(_logger, (ulong)_sessionId, "MessageDecrypt");
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.MessageEncryption, OpMessageDecryptInit, OpDecryptMessage);
 
         CheckContextLogin(context);
 

@@ -213,7 +213,7 @@ public sealed unsafe class TableLoaderTests : IDisposable
         NativeFunctionList.Write(table, 2, 40, CryptokiTable.V240SlotCount, sentinels);
         InstallModule(table);
 
-        var module = Pkcs11ModuleHandle.Bind(() => LowLevelPkcs11Library.LoadTable(Resolver(new() { ["C_GetFunctionList"] = GetFunctionListStub })));
+        var module = Pkcs11ModuleHandle.Bind((out Version version) => LowLevelPkcs11Library.LoadTable(Resolver(new() { ["C_GetFunctionList"] = GetFunctionListStub }), null, out version));
         Assert.True(module.Table.C_Finalize is null);
         module.MarkInitialized(osLocking: true);
         module.FinalizeOnRelease();
@@ -699,6 +699,154 @@ public sealed unsafe class TableLoaderTests : IDisposable
 
         Assert.Throws<EntryPointNotFoundException>(
             () => LowLevelPkcs11Library.LoadTable(Resolver(new() { ["C_GetInterface"] = GetInterfaceStub })));
+    }
+
+    // ---------------------------------------------------------------------------
+    // The version bound, the cap on it, and the function groups read from the table
+    // ---------------------------------------------------------------------------
+
+    private static Func<string, IntPtr> BothExports
+        => Resolver(new() { ["C_GetFunctionList"] = GetFunctionListStub, ["C_GetInterface"] = GetInterfaceStub });
+
+    // A module offering v3.0, v3.1 and v3.2 on request: the cap chooses which, and the version is the one asked for.
+    [Theory]
+    [InlineData(null, "3.2")]
+    [InlineData("3.2", "3.2")]
+    [InlineData("3.1", "3.1")]
+    [InlineData("3.0", "3.0")]
+    [InlineData("2.40", "2.40")]
+    public void MaximumInterfaceVersion_SkipsNewerRequests_AndReportsTheVersionBound(string? cap, string bound)
+    {
+        var (baseTable, baseSentinels) = BuildTable(2, 40, CryptokiTable.V240SlotCount, 0x0A00_0000);
+        var (v30Table, v30Sentinels) = BuildTable(3, 0, CryptokiTable.V30SlotCount, 0x0B00_0000);
+        var (v31Table, v31Sentinels) = BuildTable(3, 1, CryptokiTable.V30SlotCount, 0x0D00_0000);
+        var (v32Table, v32Sentinels) = BuildTable(3, 2, CryptokiTable.V32SlotCount, 0x0C00_0000);
+        InstallModule(baseTable, BuildInterface(v32Table), versioned: new()
+        {
+            [(3, 0)] = BuildInterface(v30Table),
+            [(3, 1)] = BuildInterface(v31Table),
+            [(3, 2)] = BuildInterface(v32Table),
+        });
+
+        CryptokiTable loaded = LowLevelPkcs11Library.LoadTable(BothExports, cap is null ? null : Version.Parse(cap), out Version version);
+
+        Assert.Equal(Version.Parse(bound), version);
+        Dictionary<string, IntPtr> expected = bound switch
+        {
+            "3.2" => v32Sentinels,
+            "3.1" => v31Sentinels,
+            "3.0" => v30Sentinels,
+            _ => baseSentinels,
+        };
+        AssertBoundTo(loaded, expected, "C_GetInterface");
+        if (bound == "2.40")
+            Assert.Empty(s_requests);
+        else
+            Assert.All(s_requests, r => Assert.True(r.Version is null || new Version(r.Version.Value.Major, r.Version.Value.Minor) <= Version.Parse(cap ?? "3.2"),
+                $"C_GetInterface was asked for {r.Version}, above the cap {cap}."));
+    }
+
+    // The default interface is taken only at or below the cap; above it, the v2.40 table is bound.
+    [Theory]
+    [InlineData(2, "3.1", "2.40")]
+    [InlineData(2, "3.2", "3.2")]
+    [InlineData(1, "3.1", "3.1")]
+    [InlineData(1, "3.0", "2.40")]
+    [InlineData(3, "3.0", "3.0")]
+    [InlineData(3, null, "3.0")]
+    public void DefaultInterface_IsTakenOnlyAtOrBelowTheCap(byte minor, string? cap, string bound)
+    {
+        var (baseTable, _) = BuildTable(2, 40, CryptokiTable.V240SlotCount, 0x0A00_0000);
+        var (table, _) = BuildTable(3, minor, minor == 1 ? CryptokiTable.V30SlotCount : CryptokiTable.V32SlotCount, 0x0C00_0000);
+        InstallModule(baseTable, BuildInterface(table), versioned: []);
+
+        LowLevelPkcs11Library.LoadTable(BothExports, cap is null ? null : Version.Parse(cap), out Version version);
+
+        Assert.Equal(Version.Parse(bound), version);
+    }
+
+    // The v2.40 table is reported as 2.40 whatever its own header says.
+    [Theory]
+    [InlineData(2, 20)]
+    [InlineData(2, 40)]
+    [InlineData(3, 0)]
+    public void FunctionListTable_IsReportedAsV240(byte major, byte minor)
+    {
+        var (baseTable, _) = BuildTable(major, minor, CryptokiTable.V240SlotCount, 0x0A00_0000);
+        InstallModule(baseTable);
+
+        CryptokiTable loaded = LowLevelPkcs11Library.LoadTable(Resolver(new() { ["C_GetFunctionList"] = GetFunctionListStub }), null, out Version version);
+
+        Assert.Equal(new Version(2, 40), version);
+        Assert.Equal(Pkcs11ApiSet.None, loaded.ApiSet);
+    }
+
+    public static TheoryData<string, Pkcs11ApiSet> GroupSlots => new()
+    {
+        { "C_GetInterfaceList", Pkcs11ApiSet.InterfaceDiscovery },
+        { "C_LoginUser", Pkcs11ApiSet.LoginUser },
+        { "C_SessionCancel", Pkcs11ApiSet.SessionCancel },
+        { "C_MessageEncryptInit", Pkcs11ApiSet.MessageEncryption },
+        { "C_EncryptMessage", Pkcs11ApiSet.MessageEncryption },
+        { "C_MessageEncryptFinal", Pkcs11ApiSet.MessageEncryption },
+        { "C_MessageDecryptInit", Pkcs11ApiSet.MessageEncryption },
+        { "C_DecryptMessage", Pkcs11ApiSet.MessageEncryption },
+        { "C_MessageDecryptFinal", Pkcs11ApiSet.MessageEncryption },
+        { "C_MessageSignInit", Pkcs11ApiSet.MessageSigning },
+        { "C_SignMessage", Pkcs11ApiSet.MessageSigning },
+        { "C_MessageSignFinal", Pkcs11ApiSet.MessageSigning },
+        { "C_MessageVerifyInit", Pkcs11ApiSet.MessageSigning },
+        { "C_VerifyMessage", Pkcs11ApiSet.MessageSigning },
+        { "C_MessageVerifyFinal", Pkcs11ApiSet.MessageSigning },
+        { "C_EncapsulateKey", Pkcs11ApiSet.Kem },
+        { "C_DecapsulateKey", Pkcs11ApiSet.Kem },
+        { "C_WrapKeyAuthenticated", Pkcs11ApiSet.AuthenticatedWrap },
+        { "C_UnwrapKeyAuthenticated", Pkcs11ApiSet.AuthenticatedWrap },
+        { "C_VerifySignatureInit", Pkcs11ApiSet.VerifySignature },
+        { "C_VerifySignature", Pkcs11ApiSet.VerifySignature },
+        { "C_VerifySignatureUpdate", Pkcs11ApiSet.VerifySignature },
+        { "C_VerifySignatureFinal", Pkcs11ApiSet.VerifySignature },
+        { "C_GetSessionValidationFlags", Pkcs11ApiSet.ValidationFlags },
+        { "C_AsyncComplete", Pkcs11ApiSet.AsyncCompletion },
+        { "C_AsyncGetID", Pkcs11ApiSet.AsyncCompletion },
+        { "C_AsyncJoin", Pkcs11ApiSet.AsyncCompletion },
+    };
+
+    private const Pkcs11ApiSet EveryGroup = Pkcs11ApiSet.InterfaceDiscovery | Pkcs11ApiSet.LoginUser | Pkcs11ApiSet.SessionCancel
+        | Pkcs11ApiSet.MessageEncryption | Pkcs11ApiSet.MessageSigning | Pkcs11ApiSet.Kem | Pkcs11ApiSet.AuthenticatedWrap
+        | Pkcs11ApiSet.VerifySignature | Pkcs11ApiSet.ValidationFlags | Pkcs11ApiSet.AsyncCompletion;
+
+    [Fact]
+    public void FullV32Table_HasEveryGroup()
+    {
+        var (v32Table, _) = BuildTable(3, 2, CryptokiTable.V32SlotCount, 0x0C00_0000);
+        InstallModule(IntPtr.Zero, BuildInterface(v32Table));
+
+        Assert.Equal(EveryGroup, LowLevelPkcs11Library.LoadTable(BothExports).ApiSet);
+    }
+
+    // A group is present only when every slot it names is: one NULL slot clears that group, and only that one.
+    [Theory]
+    [MemberData(nameof(GroupSlots))]
+    public void ApiSet_ClearsTheGroupOfAMissingSlot_AndNoOther(string missing, Pkcs11ApiSet group)
+    {
+        var (v32Table, sentinels) = BuildTable(3, 2, CryptokiTable.V32SlotCount, 0x0C00_0000);
+        Assert.True(sentinels.Remove(missing), $"{missing} is not a slot of the v3.2 table");
+        NativeFunctionList.Write(v32Table, 3, 2, CryptokiTable.V32SlotCount, sentinels);
+        InstallModule(IntPtr.Zero, BuildInterface(v32Table));
+
+        Assert.Equal(EveryGroup & ~group, LowLevelPkcs11Library.LoadTable(BothExports).ApiSet);
+    }
+
+    // A v3.0 table has no v3.2 slot, so no v3.2 group.
+    [Fact]
+    public void FullV30Table_HasTheV30GroupsOnly()
+    {
+        var (v30Table, _) = BuildTable(3, 0, CryptokiTable.V30SlotCount, 0x0B00_0000);
+        InstallModule(IntPtr.Zero, BuildInterface(v30Table));
+
+        Assert.Equal(Pkcs11ApiSet.InterfaceDiscovery | Pkcs11ApiSet.LoginUser | Pkcs11ApiSet.SessionCancel
+            | Pkcs11ApiSet.MessageEncryption | Pkcs11ApiSet.MessageSigning, LowLevelPkcs11Library.LoadTable(BothExports).ApiSet);
     }
 
     [Fact]

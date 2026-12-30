@@ -26,7 +26,8 @@ public enum Pkcs11ErrorOrigin
     /// The library refused the call or judged its outcome itself, without the module returning
     /// <see cref="Pkcs11Exception.ReturnValue"/> for it: a call PKCS#11 forbids in the state the library knows, a PIN
     /// the token refused before, a login that has ended, a lookup that matched no object or several, a context login
-    /// with no PIN source.
+    /// with no PIN source, a function the interface the module was bound through does not have
+    /// (<see cref="Pkcs11NotSupportedException"/>).
     /// </summary>
     Library = 1,
 }

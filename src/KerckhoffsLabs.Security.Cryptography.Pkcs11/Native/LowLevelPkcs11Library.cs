@@ -71,10 +71,14 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// Path of the module. A bare name is searched for without the current directory or <c>PATH</c>; see
     /// <see cref="ModulePath"/>.
     /// </param>
-    public LowLevelPkcs11Library(string libraryPath)
+    /// <param name="maximumInterfaceVersion">
+    /// The newest interface to bind (<see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/>), or
+    /// <see langword="null"/> for the newest the module offers.
+    /// </param>
+    public LowLevelPkcs11Library(string libraryPath, Version? maximumInterfaceVersion = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(libraryPath);
-        _module = Pkcs11ModuleHandle.Load(libraryPath);
+        _module = Pkcs11ModuleHandle.Load(libraryPath, maximumInterfaceVersion);
     }
 
     /// <summary>
@@ -83,8 +87,9 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// against the entry-point module's own symbol table. All subsequent calls go through the
     /// returned function-pointer table, same as the dynamic-load path.
     /// </summary>
-    internal LowLevelPkcs11Library()
-        : this(() => LoadTable(IntPtr.Zero), Pkcs11ModuleHandle.StaticallyLinked)
+    /// <param name="maximumInterfaceVersion">The newest interface to bind, or <see langword="null"/> for the newest the module offers.</param>
+    internal LowLevelPkcs11Library(Version? maximumInterfaceVersion = null)
+        : this((out Version version) => LoadTable(IntPtr.Zero, maximumInterfaceVersion, out version), Pkcs11ModuleHandle.StaticallyLinked)
     {
     }
 
@@ -95,14 +100,15 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// wrappers, pinning and struct packing as a real module.
     /// </summary>
     /// <param name="resolveExport">Maps an export name to its address, or <see cref="IntPtr.Zero"/> when absent.</param>
-    internal LowLevelPkcs11Library(Func<string, IntPtr> resolveExport)
-        : this(() => LoadTable(resolveExport), resolveExport.Target ?? resolveExport)
+    /// <param name="maximumInterfaceVersion">The newest interface to bind, or <see langword="null"/> for the newest the module offers.</param>
+    internal LowLevelPkcs11Library(Func<string, IntPtr> resolveExport, Version? maximumInterfaceVersion = null)
+        : this((out Version version) => LoadTable(resolveExport, maximumInterfaceVersion, out version), resolveExport.Target ?? resolveExport)
     {
     }
 
     // identity: which module this is, so two bindings of the same one share its Cryptoki state. A test
     // module is identified by the object whose method resolves its exports.
-    private LowLevelPkcs11Library(Func<CryptokiTable> bind, object identity)
+    private LowLevelPkcs11Library(Pkcs11ModuleHandle.TableBinder bind, object identity)
     {
         _module = Pkcs11ModuleHandle.Bind(bind, identity);
     }
@@ -112,13 +118,58 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// functions (C_MessageEncryptInit / C_EncryptMessage / C_MessageEncryptFinal +
     /// matching Decrypt variants). False on v2.40 libraries.
     /// </summary>
-    public unsafe bool IsMessageApiSupported
-        => _module.Table.C_MessageEncryptInit is not null
-           && _module.Table.C_EncryptMessage is not null
-           && _module.Table.C_MessageEncryptFinal is not null
-           && _module.Table.C_MessageDecryptInit is not null
-           && _module.Table.C_DecryptMessage is not null
-           && _module.Table.C_MessageDecryptFinal is not null;
+    public bool IsMessageApiSupported => (ApiSet & Pkcs11ApiSet.MessageEncryption) != 0;
+
+    /// <summary>
+    /// The version of the interface the module was bound through: 3.2, 3.1 or 3.0 for a table from
+    /// <c>C_GetInterface</c>, 2.40 for the one from <c>C_GetFunctionList</c>. See <see cref="Pkcs11Library.InterfaceVersion"/>.
+    /// </summary>
+    public Version InterfaceVersion => _module.InterfaceVersion;
+
+    /// <summary>The v3.x function groups present in the bound table. See <see cref="Pkcs11Library.ApiSet"/>.</summary>
+    public Pkcs11ApiSet ApiSet => _module.ApiSet;
+
+    /// <summary>
+    /// Refuses, before the module, a call that goes through <paramref name="functions"/> when the bound table has a
+    /// NULL slot for one of them: the module could only have answered <c>CKR_FUNCTION_NOT_SUPPORTED</c>, possibly after
+    /// the call's earlier functions had started an operation.
+    /// </summary>
+    /// <param name="group">The group the functions belong to, for <see cref="Exceptions.Pkcs11NotSupportedException.RequiredApi"/>.</param>
+    /// <param name="functions">The v3.x functions the call goes through, by their <c>C_</c> names.</param>
+    /// <exception cref="Exceptions.Pkcs11NotSupportedException">A slot of <paramref name="functions"/> is NULL; it names the first.</exception>
+    internal void ThrowIfNotSupported(Pkcs11ApiSet group, params ReadOnlySpan<string> functions)
+    {
+        foreach (string function in functions)
+        {
+            if (!IsBound(function))
+                throw Exceptions.Pkcs11NotSupportedException.MissingApi(group, function, InterfaceVersion);
+        }
+    }
+
+    // Whether the table has the v3.x function named: the functions a call is refused for when absent.
+    private unsafe bool IsBound(string function) => function switch
+    {
+        nameof(CryptokiTable.C_GetInterfaceList) => _module.Table.C_GetInterfaceList is not null,
+        nameof(CryptokiTable.C_GetInterface) => _module.Table.C_GetInterface is not null,
+        nameof(CryptokiTable.C_LoginUser) => _module.Table.C_LoginUser is not null,
+        nameof(CryptokiTable.C_SessionCancel) => _module.Table.C_SessionCancel is not null,
+        nameof(CryptokiTable.C_MessageEncryptInit) => _module.Table.C_MessageEncryptInit is not null,
+        nameof(CryptokiTable.C_EncryptMessage) => _module.Table.C_EncryptMessage is not null,
+        nameof(CryptokiTable.C_MessageEncryptFinal) => _module.Table.C_MessageEncryptFinal is not null,
+        nameof(CryptokiTable.C_MessageDecryptInit) => _module.Table.C_MessageDecryptInit is not null,
+        nameof(CryptokiTable.C_DecryptMessage) => _module.Table.C_DecryptMessage is not null,
+        nameof(CryptokiTable.C_MessageDecryptFinal) => _module.Table.C_MessageDecryptFinal is not null,
+        nameof(CryptokiTable.C_EncapsulateKey) => _module.Table.C_EncapsulateKey is not null,
+        nameof(CryptokiTable.C_DecapsulateKey) => _module.Table.C_DecapsulateKey is not null,
+        nameof(CryptokiTable.C_WrapKeyAuthenticated) => _module.Table.C_WrapKeyAuthenticated is not null,
+        nameof(CryptokiTable.C_UnwrapKeyAuthenticated) => _module.Table.C_UnwrapKeyAuthenticated is not null,
+        nameof(CryptokiTable.C_VerifySignatureInit) => _module.Table.C_VerifySignatureInit is not null,
+        nameof(CryptokiTable.C_VerifySignature) => _module.Table.C_VerifySignature is not null,
+        nameof(CryptokiTable.C_VerifySignatureUpdate) => _module.Table.C_VerifySignatureUpdate is not null,
+        nameof(CryptokiTable.C_VerifySignatureFinal) => _module.Table.C_VerifySignatureFinal is not null,
+        nameof(CryptokiTable.C_GetSessionValidationFlags) => _module.Table.C_GetSessionValidationFlags is not null,
+        _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Not a v3.x function the library guards."),
+    };
 
     /// <summary>
     /// True when the module was bound through a v3.x interface table from <c>C_GetInterface</c>, false
@@ -158,14 +209,10 @@ internal sealed partial class LowLevelPkcs11Library : IDisposable
     /// encapsulate/decapsulate, authenticated wrap/unwrap, signature-only verify, and
     /// validation-flags inspection). False on v2.40 / v3.0 / v3.1 libraries.
     /// </summary>
-    public unsafe bool IsV32ApiSupported
-        => _module.Table.C_EncapsulateKey is not null
-           && _module.Table.C_DecapsulateKey is not null
-           && _module.Table.C_WrapKeyAuthenticated is not null
-           && _module.Table.C_UnwrapKeyAuthenticated is not null
-           && _module.Table.C_VerifySignatureInit is not null
-           && _module.Table.C_VerifySignature is not null
-           && _module.Table.C_GetSessionValidationFlags is not null;
+    public bool IsV32ApiSupported => (ApiSet & V32Api) == V32Api;
+
+    private const Pkcs11ApiSet V32Api =
+        Pkcs11ApiSet.Kem | Pkcs11ApiSet.AuthenticatedWrap | Pkcs11ApiSet.VerifySignature | Pkcs11ApiSet.ValidationFlags;
 
     /// <summary>
     /// Asks for <c>C_Finalize</c> on the module's last release instead of now. A call still in flight, or

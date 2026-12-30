@@ -148,6 +148,9 @@ something narrower when you need more:
   - `Pkcs11AmbiguousTokenException`: a lookup matched more than one token; `SlotIds` names them.
   - `Pkcs11ModuleContractException`: the module answered `CKR_OK` with an output of the wrong length. A fault of
     the module, to report to its vendor.
+  - `Pkcs11NotSupportedException` with `RequiredApi` set: a v3.x function the module was not bound with
+    (`Pkcs11Library.InterfaceVersion` and `ApiSet` say what it was bound with), refused before the module. A module
+    that answers `CKR_FUNCTION_NOT_SUPPORTED` raises the same type.
 - **`CryptoPolicyViolationException`** is a request the session's crypto policy refused, before any call
   reached the token.
 

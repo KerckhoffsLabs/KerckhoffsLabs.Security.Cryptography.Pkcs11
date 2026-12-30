@@ -4,7 +4,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 /// <summary>
 /// Raised when a PKCS#11 call fails with a return value whose category has no exception type of its own:
 /// <see cref="Pkcs11ErrorCategory.Verification"/>, <see cref="Pkcs11ErrorCategory.OperationState"/>,
-/// <see cref="Pkcs11ErrorCategory.NotSupported"/>, <see cref="Pkcs11ErrorCategory.LibraryState"/>,
+/// <see cref="Pkcs11ErrorCategory.LibraryState"/>,
 /// <see cref="Pkcs11ErrorCategory.Cancelled"/>, <see cref="Pkcs11ErrorCategory.General"/>, and
 /// <see cref="Pkcs11ErrorCategory.Unclassified"/> (a vendor-defined code, or one newer than this library).
 /// </summary>

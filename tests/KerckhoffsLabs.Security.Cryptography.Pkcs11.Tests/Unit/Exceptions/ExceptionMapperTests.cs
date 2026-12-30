@@ -144,8 +144,11 @@ public sealed class ExceptionMapperTests
         { CKR.CKR_SLOT_ID_INVALID, typeof(Pkcs11TokenException) },
         { CKR.CKR_TOKEN_NOT_INITIALIZED, typeof(Pkcs11TokenException) },
 
-        // Told apart by Category, not by type: a NotSupported type is a later change.
-        { CKR.CKR_FUNCTION_NOT_SUPPORTED, typeof(Pkcs11UnclassifiedException) },
+        // The NotSupported category has a type of its own, the one a call refused before the module also raises.
+        { CKR.CKR_FUNCTION_NOT_SUPPORTED, typeof(Pkcs11NotSupportedException) },
+        { CKR.CKR_CURVE_NOT_SUPPORTED, typeof(Pkcs11NotSupportedException) },
+        { CKR.CKR_PARAMETER_SET_NOT_SUPPORTED, typeof(Pkcs11NotSupportedException) },
+        { CKR.CKR_OPERATION_NOT_VALIDATED, typeof(Pkcs11NotSupportedException) },
         { CKR.CKR_SIGNATURE_INVALID, typeof(Pkcs11UnclassifiedException) },
         { CKR.CKR_SIGNATURE_LEN_RANGE, typeof(Pkcs11UnclassifiedException) },
         { CKR.CKR_ENCRYPTED_DATA_INVALID, typeof(Pkcs11UnclassifiedException) },

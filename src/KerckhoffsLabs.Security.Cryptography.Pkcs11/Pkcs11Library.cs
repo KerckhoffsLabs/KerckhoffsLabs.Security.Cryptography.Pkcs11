@@ -169,7 +169,7 @@ public sealed class Pkcs11Library : IDisposable
                 path = Path.GetFullPath(libraryPath);
                 Log.LoadingModuleFromRelativePath(logger, libraryPath, path);
             }
-            return new LowLevelPkcs11Library(path);
+            return new LowLevelPkcs11Library(path, options?.MaximumInterfaceVersion);
         }, options);
 
     /// <summary>
@@ -230,7 +230,7 @@ public sealed class Pkcs11Library : IDisposable
     /// </exception>
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Initialize</c> call.</exception>
     public static Pkcs11Library LoadStaticallyLinked(Pkcs11LibraryOptions? options = null)
-        => new(libraryPath: "<statically-linked>", _ => new LowLevelPkcs11Library(), options);
+        => new(libraryPath: "<statically-linked>", _ => new LowLevelPkcs11Library(options?.MaximumInterfaceVersion), options);
 
     /// <summary>
     /// Test seam: binds to a module whose exports come from <paramref name="resolveExport"/> (a fake
@@ -239,7 +239,7 @@ public sealed class Pkcs11Library : IDisposable
     /// pinning and struct packing.
     /// </summary>
     internal Pkcs11Library(Func<string, IntPtr> resolveExport, Pkcs11LibraryOptions? options = null)
-        : this(libraryPath: "<fake module>", _ => new LowLevelPkcs11Library(resolveExport), options)
+        : this(libraryPath: "<fake module>", _ => new LowLevelPkcs11Library(resolveExport, options?.MaximumInterfaceVersion), options)
     {
     }
 
@@ -409,8 +409,12 @@ public sealed class Pkcs11Library : IDisposable
     /// exception from <see cref="GetInterfaces"/>.
     /// </summary>
     /// <remarks>
-    /// This is what the module claims to be *compatible with*, not which function tables actually
-    /// bound: a module may report 3.2 and still refuse an individual v3.2 entry point. Pass the version
+    /// This is what the module claims, in <c>C_GetInfo</c>, to be compatible with, not the interface its calls go
+    /// through: that is <see cref="InterfaceVersion"/>, and the two can differ. A proxy such as p11-kit reports its
+    /// own version whatever the module behind it binds; a module may report 3.0 and offer no
+    /// <c>C_GetInterface</c>, so it is bound through its v2.40 table; and
+    /// <see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/> lowers the interface bound without changing what
+    /// the module reports. To decide whether a v3.x function can be called, read <see cref="ApiSet"/>. Pass the version
     /// as the PKCS#11 headers define it (<c>CRYPTOKI_VERSION_MAJOR</c>, <c>CRYPTOKI_VERSION_MINOR</c>):
     /// v2.40 is <c>new Version(2, 40)</c>, but v3.0, v3.1 and v3.2 are <c>new Version(3, 0)</c>,
     /// <c>(3, 1)</c> and <c>(3, 2)</c>, not <c>(3, 10)</c> or <c>(3, 20)</c>. Queries the module on
@@ -436,6 +440,56 @@ public sealed class Pkcs11Library : IDisposable
                 "CK_VERSION has only a major and a minor number; pass new Version(major, minor).", nameof(version));
 
         return GetInfo().CryptokiVersion >= version;
+    }
+
+    /// <summary>
+    /// The version of the PKCS#11 interface this library was bound through, which every call goes through: 3.2, 3.1 or
+    /// 3.0 for a table <c>C_GetInterface</c> handed out, 2.40 for the table from <c>C_GetFunctionList</c>. Decided once,
+    /// when the module was loaded.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The library asks <c>C_GetInterface</c> for the "PKCS 11" interface at v3.2, v3.1 and v3.0 in turn (up to
+    /// <see cref="Pkcs11LibraryOptions.MaximumInterfaceVersion"/>), takes the first table whose own version header is
+    /// the one asked for, and failing that the module's default interface if it is a 3.x table; a module with no
+    /// <c>C_GetInterface</c>, or no usable 3.x table, is bound through <c>C_GetFunctionList</c>. A default interface
+    /// newer than v3.2 is bound as its v3.0 part, and reported as 3.0. The v2.40 table is reported as 2.40 whatever
+    /// its header says: it is read as the v2.40 <c>CK_FUNCTION_LIST</c>.
+    /// </para>
+    /// <para>
+    /// This is not <see cref="SupportsCryptokiVersion"/>, which reads the version the module reports in
+    /// <c>C_GetInfo</c>. <see cref="ApiSet"/> says which v3.x functions the bound table has.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if the library has been disposed.</exception>
+    public Version InterfaceVersion
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return LowLevel.InterfaceVersion;
+        }
+    }
+
+    /// <summary>
+    /// The groups of v3.x functions present in the table this library was bound through (see
+    /// <see cref="InterfaceVersion"/>); <see cref="Pkcs11ApiSet.None"/> for the v2.40 table. Decided once, when the
+    /// module was loaded.
+    /// </summary>
+    /// <remarks>
+    /// A call that needs a group not in the set throws <see cref="Pkcs11NotSupportedException"/> before it reaches
+    /// the module. A group in the set means the function is there to call, not that the module implements it for
+    /// every mechanism or token: the module can still answer <c>CKR_FUNCTION_NOT_SUPPORTED</c>, which is raised as
+    /// the same type.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if the library has been disposed.</exception>
+    public Pkcs11ApiSet ApiSet
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return LowLevel.ApiSet;
+        }
     }
 
     /// <summary>
@@ -482,15 +536,17 @@ public sealed class Pkcs11Library : IDisposable
     /// </summary>
     /// <returns>The interface descriptors, or an empty list if the module reports none.</returns>
     /// <exception cref="ObjectDisposedException">Thrown if the library has been disposed.</exception>
-    /// <exception cref="Pkcs11Exception">
-    /// Thrown with <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on v2.40 modules, which have no
-    /// interface concept.
+    /// <exception cref="Pkcs11NotSupportedException">
+    /// The library was bound through the v2.40 table, which has no interface functions (<see cref="ApiSet"/> lacks
+    /// <see cref="Pkcs11ApiSet.InterfaceDiscovery"/>), so nothing was sent.
     /// </exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_GetInterfaceList</c> call.</exception>
     public IReadOnlyList<InterfaceInfo> GetInterfaces()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         Log.LibraryTrace(_logger, _libraryPath, "GetInterfaces");
+        LowLevel.ThrowIfNotSupported(Pkcs11ApiSet.InterfaceDiscovery, Pkcs11Operations.OpGetInterfaceList);
 
         NativeCULong count = new(0);
         CKR rv = LowLevel.C_GetInterfaceList(null, ref count);
@@ -531,15 +587,20 @@ public sealed class Pkcs11Library : IDisposable
     /// <param name="interfaceName">The interface name to request (e.g. <c>"PKCS 11"</c>), or <see langword="null"/> for the module's default interface.</param>
     /// <returns>The matching interface descriptor.</returns>
     /// <exception cref="ObjectDisposedException">Thrown if the library has been disposed.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">
+    /// The library was bound through the v2.40 table, which has no interface functions (<see cref="ApiSet"/> lacks
+    /// <see cref="Pkcs11ApiSet.InterfaceDiscovery"/>), so nothing was sent.
+    /// </exception>
     /// <exception cref="Pkcs11Exception">
-    /// Thrown with <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> on v2.40 modules (which have no interface
-    /// concept), or with the token's error code when the named interface is not available.
+    /// Propagated from the underlying <c>C_GetInterface</c> call: the token's error code when the named interface is
+    /// not available.
     /// </exception>
     public InterfaceInfo GetInterface(string? interfaceName = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         Log.LibraryTrace(_logger, _libraryPath, "GetInterface");
+        LowLevel.ThrowIfNotSupported(Pkcs11ApiSet.InterfaceDiscovery, Pkcs11Operations.OpGetInterface);
 
         // pInterfaceName is a NUL-terminated C string; null requests the module's default interface.
         byte[]? nameBytes = interfaceName is null ? null : Encoding.UTF8.GetBytes(interfaceName + '\0');

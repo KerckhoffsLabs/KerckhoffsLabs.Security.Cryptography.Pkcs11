@@ -3,7 +3,7 @@
   "maxGrowthPercent": 2,
   "metrics": {
     "aot-smoke-linux-x64-bytes": 3437696,
-    "library-il-bytes": 1008640,
+    "library-il-bytes": 1030656,
     "coldstart-jit-methods": 982
   }
 }

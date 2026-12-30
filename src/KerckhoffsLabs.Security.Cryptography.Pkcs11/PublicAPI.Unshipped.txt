@@ -2430,3 +2430,22 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ContextAuthenticati
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ContextAuthenticationException.Pkcs11ContextAuthenticationException(string! method, string? message) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ModuleContractException
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ModuleContractException.Pkcs11ModuleContractException(string! method, string? message) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11NotSupportedException
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11NotSupportedException.Pkcs11NotSupportedException(KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.CKR returnValue, string! method, string? message) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11NotSupportedException.RequiredApi.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.None = 0 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.InterfaceDiscovery = 1 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.LoginUser = 2 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.SessionCancel = 4 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.MessageEncryption = 8 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.MessageSigning = 16 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.Kem = 32 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.AuthenticatedWrap = 64 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.VerifySignature = 128 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.ValidationFlags = 256 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet.AsyncCompletion = 512 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Library.ApiSet.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.Pkcs11ApiSet
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Library.InterfaceVersion.get -> System.Version!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LibraryOptions.MaximumInterfaceVersion.get -> System.Version?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LibraryOptions.MaximumInterfaceVersion.init -> void

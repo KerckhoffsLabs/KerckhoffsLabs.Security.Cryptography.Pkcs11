@@ -8,8 +8,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 /// <para>
 /// Every return value PKCS#11 v3.2 defines (§5.1) has exactly one category. A category with an exception type of its
 /// own (<see cref="Authentication"/>, <see cref="Session"/>, <see cref="Token"/>, <see cref="Mechanism"/>,
-/// <see cref="Key"/>, <see cref="Template"/>, <see cref="Object"/>, <see cref="Argument"/>) is raised as that type; the
-/// others are raised as <see cref="Pkcs11UnclassifiedException"/>, and told apart by this value.
+/// <see cref="Key"/>, <see cref="Template"/>, <see cref="Object"/>, <see cref="Argument"/>, <see cref="NotSupported"/>) is
+/// raised as that type; the others are raised as <see cref="Pkcs11UnclassifiedException"/>, and told apart by this value.
 /// </para>
 /// <para>
 /// A category says what the code means by the specification. A module may answer a code that does not fit what went
@@ -90,7 +90,8 @@ public enum Pkcs11ErrorCategory
 
     /// <summary>
     /// The module does not implement what was asked: a function, curve, parameter set, random seeding, or an
-    /// operation outside its validated (FIPS) set.
+    /// operation outside its validated (FIPS) set. Raised as <see cref="Pkcs11NotSupportedException"/>, which is also
+    /// what the library raises when it refuses a call the bound interface lacks (<see cref="Pkcs11Library.ApiSet"/>).
     /// </summary>
     NotSupported,
 

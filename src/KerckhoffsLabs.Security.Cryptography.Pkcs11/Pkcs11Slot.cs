@@ -626,7 +626,9 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
     /// authentication path; or a PIN source returned <see langword="null"/> or a disposed PIN.</exception>
     /// <exception cref="Pkcs11Exception">Propagated from <c>C_GetTokenInfo</c> (the token is read before the PIN is sent, and a token that cannot be read
     /// is not sent it: <c>CKR_TOKEN_NOT_PRESENT</c> or <c>CKR_DEVICE_REMOVED</c> once removed), <c>C_OpenSession</c>,
-    /// <c>C_Login</c> or <c>C_LoginUser</c> (<c>CKR_FUNCTION_NOT_SUPPORTED</c> from a module before v3.0).</exception>
+    /// <c>C_Login</c> or <c>C_LoginUser</c>. A <paramref name="username"/> needs <c>C_LoginUser</c>: on a library bound
+    /// without it (<see cref="Pkcs11Library.ApiSet"/> lacks <see cref="Pkcs11ApiSet.LoginUser"/>, as below v3.0) the login
+    /// throws <see cref="Exceptions.Pkcs11NotSupportedException"/> without sending the PIN.</exception>
     public Pkcs11Login Login(TokenUser user, LoginCredential credential, string? username = null)
     {
         ArgumentNullException.ThrowIfNull(credential);

@@ -991,11 +991,13 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     /// open; only the targeted operations are unwound (PKCS#11 v3.0 §5.6.8).
     /// </summary>
     /// <param name="flags">Bitmask of operations to cancel.</param>
-    /// <exception cref="Pkcs11Exception">Propagated from C_SessionCancel. <see cref="CKR.CKR_FUNCTION_NOT_SUPPORTED"/> indicates the loaded library is v2.40 or otherwise does not export C_SessionCancel.</exception>
+    /// <exception cref="Pkcs11NotSupportedException">The bound interface has no C_SessionCancel (<see cref="LowLevelPkcs11Library.ApiSet"/>), so nothing was sent.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from C_SessionCancel.</exception>
     public void CancelOperations(ulong flags)
     {
         using var _ = AcquireExclusive();
 
+        _pkcs11Library.ThrowIfNotSupported(Pkcs11ApiSet.SessionCancel, OpSessionCancel);
         Log.SessionCancelOperations(_logger, (ulong)_sessionId, flags);
 
         CKR rv = _pkcs11Library.C_SessionCancel(_sessionId, (NativeCULong)flags);
