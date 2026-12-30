@@ -46,6 +46,20 @@ public sealed partial class ChildProcessTests
     }
 
     [Fact]
+    public void Run_SaysSoWhenTheChildExitsWithoutReadingItsInput()
+    {
+        // More than a pipe holds, so the write is still under way when the child exits.
+        byte[] input = new byte[4 * 1024 * 1024];
+        (string fileName, string[] arguments) = OperatingSystem.IsWindows() ? (Cmd, new[] { "/c", "exit 3" }) : ("/bin/sh", new[] { "-c", "exit 3" });
+
+        ChildProcessResult result = ChildProcess.Run(fileName, arguments, new Dictionary<string, string>(), input, TimeSpan.FromSeconds(30));
+
+        Assert.False(result.TimedOut, result.Output);
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains(ChildProcess.InputRefused, result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Run_KillsAChildThatOutlivesItsTimeout()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Runs PING.EXE.");

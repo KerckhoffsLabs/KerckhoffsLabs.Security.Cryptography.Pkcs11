@@ -66,8 +66,17 @@ internal static class ChildProcess
         var output = new StringBuilder();
         child.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
         child.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
-        Write(child.StandardInput.BaseStream, standardInput);
-        child.StandardInput.Close();
+        bool inputTaken = Write(child.StandardInput.BaseStream, standardInput);
+        try
+        {
+            child.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            inputTaken = false;
+        }
+        if (!inputTaken)
+            output.AppendLine(InputRefused);
         child.BeginOutputReadLine();
         child.BeginErrorReadLine();
         started?.Invoke();
@@ -83,17 +92,22 @@ internal static class ChildProcess
             return new ChildProcessResult(child.ExitCode, TimedOut: false, output.ToString());
     }
 
-    // Writes the bytes. A child that has already exited leaves a broken pipe, which is its answer, not this process's
-    // failure.
-    internal static void Write(Stream input, ReadOnlyMemory<byte> bytes)
+    /// <summary>What the output says when the child closed its standard input before taking all of it.</summary>
+    internal const string InputRefused = "[the child closed its standard input before reading all of it]";
+
+    // Writes the bytes. A child that has already exited, or closed its input, leaves a broken pipe: that is its answer,
+    // reported in its output for whoever reads why it failed, not a failure of this process.
+    internal static bool Write(Stream input, ReadOnlyMemory<byte> bytes)
     {
         try
         {
             input.Write(bytes.Span);
             input.Flush();
+            return true;
         }
         catch (IOException)
         {
+            return false;
         }
     }
 
@@ -238,7 +252,11 @@ internal static unsafe partial class WindowsChildProcess
             using (var inputStream = new FileStream(new SafeFileHandle(inputWrite, ownsHandle: true), FileAccess.Write, 1))
             {
                 inputWrite = 0;
-                ChildProcess.Write(inputStream, standardInput);
+                if (!ChildProcess.Write(inputStream, standardInput))
+                {
+                    lock (output)
+                        output.AppendLine(ChildProcess.InputRefused);
+                }
             }
 
             started?.Invoke();
