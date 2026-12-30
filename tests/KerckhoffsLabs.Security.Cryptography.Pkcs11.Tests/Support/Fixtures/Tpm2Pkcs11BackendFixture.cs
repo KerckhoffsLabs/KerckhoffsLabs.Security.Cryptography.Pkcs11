@@ -77,6 +77,15 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     public static bool TpmDecryptsPkcs1 => TpmDoesUnpaddedRsa;
 
     /// <summary>
+    /// Whether the TPM answers a PKCS#1 v1.5 ciphertext with invalid padding with implicit rejection (a synthetic
+    /// plaintext) rather than an error. tpm2-pkcs11 has the TPM decrypt it (TPM2_RSA_Decrypt), so this is the TPM's
+    /// behaviour, not the module's: libtpms (swtpm, and its minimal profile) hands the decryption to OpenSSL, which
+    /// rejects implicitly since 3.2; the TCG reference TPM and IBM's simulator answer <c>TPM_RC_VALUE</c>, which
+    /// tpm2-pkcs11 returns as <c>CKR_ENCRYPTED_DATA_INVALID</c>, and wolfTPM's fwTPM fails it too.
+    /// </summary>
+    public static bool TpmRejectsPkcs1PaddingImplicitly => TpmKind is SoftwareTpmKind.Swtpm or SoftwareTpmKind.SwtpmMinimal;
+
+    /// <summary>
     /// Whether the TPM's RSASSA signatures under SHA-512 are right: wolfTPM's fwTPM (v4.2.0 and master) puts the
     /// digest three bytes early in the PKCS#1 v1.5 block, so <c>CKM_SHA512_RSA_PKCS</c>, and <c>CKM_RSA_PKCS</c>
     /// over a SHA-512 DigestInfo (which tpm2-pkcs11 has the TPM sign), make signatures nothing verifies.
@@ -103,6 +112,9 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public static bool TpmHasAes192 => TpmKind is not (SoftwareTpmKind.TcgReference or SoftwareTpmKind.Ibm);
 
+    /// <summary>The AES key sizes, in bytes, the TPM has: see <see cref="TpmHasAes192"/>.</summary>
+    internal static int[] TpmAesKeySizes => TpmHasAes192 ? [16, 24, 32] : [16, 32];
+
     /// <summary>
     /// Whether the TPM signs a combined ECDSA hash longer than the curve: tpm2-pkcs11 hands the TPM the whole digest
     /// (see <see cref="Tpm2Pkcs11TruncatesTheCombinedEcdsaHash"/>), which libtpms, the TCG reference TPM and IBM's
@@ -123,6 +135,13 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     {
         if (!TpmDoesUnpaddedRsa)
             Assert.Skip("The TPM refuses unpadded RSA (a FIPS-host profile).");
+    }
+
+    /// <summary>Skips a case that signs RSASSA-PKCS#1 v1.5 under <paramref name="hashName"/>: see <see cref="TpmSignsRsassaSha512"/>.</summary>
+    internal static void SkipUnlessTpmSignsRsassa(string padding, string hashName)
+    {
+        if (padding == "Pkcs1" && hashName == "SHA512" && !TpmSignsRsassaSha512)
+            Assert.Skip("The TPM's RSASSA signatures under SHA-512 don't verify (wolfTPM's fwTPM puts the digest three bytes early).");
     }
 
     /// <summary>Skips a case that decrypts PKCS#1 v1.5: see <see cref="TpmDecryptsPkcs1"/>.</summary>
@@ -299,7 +318,10 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKR_USER_ALREADY_LOGGED_IN</c> (<c>CKR_USER_ANOTHER_ALREADY_LOGGED_IN</c>); and an RSA private key's
     /// <c>CKA_PRIVATE_EXPONENT</c> with <c>CKR_ATTRIBUTE_TYPE_INVALID</c> (<c>CKR_ATTRIBUTE_SENSITIVE</c>); and a secp224r1
     /// key pair, on a TPM that has the curve, with <c>CKR_GENERAL_ERROR</c> (<c>CKR_CURVE_NOT_SUPPORTED</c>, which it
-    /// answers on a TPM without it).
+    /// answers on a TPM without it); and a <c>CKA_PUBLIC_EXPONENT</c> longer than four bytes, which no TPM takes (its
+    /// RSA exponent is a UINT32, TPM 2.0 Part 2 TPMS_RSA_PARMS), with <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (§6.1.4:
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> for an exponent the implementation cannot use; <c>handle_exp</c> in
+    /// <c>src/lib/tpm.c</c>).
     /// </summary>
     public const bool Tpm2Pkcs11AnswersTheSpecifiedErrorCodes = false;
 

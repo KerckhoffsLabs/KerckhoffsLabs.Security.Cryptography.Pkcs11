@@ -33,7 +33,11 @@ public sealed class AlgorithmLawTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backen
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(PropertyTestSupport.RsaSignatureSchemes), MemberType = typeof(PropertyTestSupport))]
-    public void RsaSignature_VerifiesOnlyUnaltered(string padding, string hashName) => AlgorithmLawTestCases.Assert_RsaSignature_VerifiesOnlyUnaltered(_backend, padding, hashName);
+    public void RsaSignature_VerifiesOnlyUnaltered(string padding, string hashName)
+    {
+        Tpm2Pkcs11BackendFixture.SkipUnlessTpmSignsRsassa(padding, hashName);
+        AlgorithmLawTestCases.Assert_RsaSignature_VerifiesOnlyUnaltered(_backend, padding, hashName);
+    }
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(PropertyTestSupport.Sha2Hashes), MemberType = typeof(PropertyTestSupport))]
@@ -41,7 +45,12 @@ public sealed class AlgorithmLawTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backen
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(PropertyTestSupport.CurvesAndSignatureFormats), MemberType = typeof(PropertyTestSupport))]
-    public void EcdsaSignature_VerifiesOnlyUnaltered(string curve, DSASignatureFormat format) => AlgorithmLawTestCases.Assert_EcdsaSignature_VerifiesOnlyUnaltered(_backend, curve, format);
+    public void EcdsaSignature_VerifiesOnlyUnaltered(string curve, DSASignatureFormat format)
+    {
+        // P-521 signs with SHA-512
+        _backend.SkipUnlessTpmImplementsSha512(curve == "P-521");
+        AlgorithmLawTestCases.Assert_EcdsaSignature_VerifiesOnlyUnaltered(_backend, curve, format);
+    }
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(PropertyTestSupport.Curves), MemberType = typeof(PropertyTestSupport))]

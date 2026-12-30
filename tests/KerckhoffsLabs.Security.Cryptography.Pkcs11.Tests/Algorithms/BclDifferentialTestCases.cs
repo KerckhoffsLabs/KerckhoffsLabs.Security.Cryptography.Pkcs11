@@ -99,17 +99,20 @@ internal static partial class BclDifferentialTestCases
 
     private static readonly Gen<byte[]> AesKey = Gen.OneOf(16, 24, 32).SelectMany(CsInputs.Bytes);
 
+    private static Gen<byte[]> AesKeyOf(int[]? keySizes) => keySizes is null ? AesKey : Gen.OneOf(keySizes).SelectMany(CsInputs.Bytes);
+
     // CBC with and without PKCS#7 padding: the token's ciphertext is the BCL's, and the token decrypts
     // the BCL's ciphertext back to the plaintext. Without padding the plaintext is whole blocks. The
-    // default policy refuses an unauthenticated mode; this property opts in for its session.
-    internal static void Assert_AesCbc_MatchesBcl(IPkcs11Backend backend, PaddingMode padding)
+    // default policy refuses an unauthenticated mode; this property opts in for its session. A backend
+    // without every AES key size passes the ones it has.
+    internal static void Assert_AesCbc_MatchesBcl(IPkcs11Backend backend, PaddingMode padding, int[]? keySizes = null)
     {
         backend.RequireMechanism(padding == PaddingMode.PKCS7 ? CKM.CKM_AES_CBC_PAD : CKM.CKM_AES_CBC);
 
         using var session = backend.OpenSession();
         using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
         var inputs =
-            from key in AesKey
+            from key in AesKeyOf(keySizes)
             from iv in CsInputs.Bytes(16)
             from data in padding == PaddingMode.None ? CsInputs.Blocks(16, 1, 64) : CsInputs.Bytes(0, 1024)
             select (key, iv, data);
@@ -129,14 +132,14 @@ internal static partial class BclDifferentialTestCases
 
     // CFB8 takes any length; CFB128 without padding takes whole blocks, as the BCL requires. Opted in
     // like CBC.
-    internal static void Assert_AesCfb_MatchesBcl(IPkcs11Backend backend, int feedbackSizeInBits)
+    internal static void Assert_AesCfb_MatchesBcl(IPkcs11Backend backend, int feedbackSizeInBits, int[]? keySizes = null)
     {
         backend.RequireMechanism(feedbackSizeInBits == 8 ? CKM.CKM_AES_CFB8 : CKM.CKM_AES_CFB128);
 
         using var session = backend.OpenSession();
         using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
         var inputs =
-            from key in AesKey
+            from key in AesKeyOf(keySizes)
             from iv in CsInputs.Bytes(16)
             from data in feedbackSizeInBits == 8 ? CsInputs.Bytes(1, 1024) : CsInputs.Blocks(16, 1, 64)
             select (key, iv, data);
@@ -223,7 +226,7 @@ internal static partial class BclDifferentialTestCases
         RequireHost(tags.Length > 0, "Host BCL's AES-GCM takes none of the token's tag sizes.");
 
         using var session = backend.OpenSession();
-        Gen<byte[]> key = keySizes is null ? AesKey : Gen.OneOf(keySizes).SelectMany(CsInputs.Bytes);
+        Gen<byte[]> key = AesKeyOf(keySizes);
         CsInputs.Check(AeadCases(key, Gen.OneOf(12), Gen.OneOf(tags)), input =>
         {
             var (ciphertext, tag) = Seal(input, (c, t) =>
