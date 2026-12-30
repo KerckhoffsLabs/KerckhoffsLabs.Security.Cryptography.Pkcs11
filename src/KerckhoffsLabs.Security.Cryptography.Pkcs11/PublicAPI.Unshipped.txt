@@ -2449,3 +2449,38 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Library.ApiSet.get -> Kerckhof
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Library.InterfaceVersion.get -> System.Version!
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LibraryOptions.MaximumInterfaceVersion.get -> System.Version?
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LibraryOptions.MaximumInterfaceVersion.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms.ECDsaPkcs11.ECDsaPkcs11(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key! key, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool! pool) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms.MLDsaPkcs11.MLDsaPkcs11(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key! key, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool! pool) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms.RSAPkcs11.RSAPkcs11(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key! key, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool! pool) -> void
+[SYSLIB5006]KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms.SlhDsaPkcs11.SlhDsaPkcs11(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key! key, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool! pool) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Login.CreateSessionPool(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions? options = null) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Slot.CreateSessionPool(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions? options = null) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease.Bind(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key! key) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Key!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease.Discard() -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease.Dispose() -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease.Pool.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease.ReportFailure(System.Exception! exception) -> bool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease.Session.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Session!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.Dispose() -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.LoginInfo.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LoginInfo?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.MaxSessions.get -> int
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.Rent() -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.Rent(System.Threading.CancellationToken cancellationToken) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.Rent(System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.RentAsync() -> System.Threading.Tasks.ValueTask<KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease!>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.RentAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease!>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.RentAsync(System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionLease!>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.Slot.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Slot!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPool.WaitTimeout.get -> System.TimeSpan
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.Access.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.SessionAccess?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.Access.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.LoginCredential.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.LoginCredential?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.LoginCredential.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.MaxSessions.get -> int
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.MaxSessions.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.Pkcs11SessionPoolOptions() -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.WaitTimeout.get -> System.TimeSpan
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.WaitTimeout.init -> void

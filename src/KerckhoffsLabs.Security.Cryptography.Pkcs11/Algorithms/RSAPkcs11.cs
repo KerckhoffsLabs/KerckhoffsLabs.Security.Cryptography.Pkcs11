@@ -34,16 +34,17 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// which code written against the BCL type catches, and are thrown as <see cref="Pkcs11Key"/>'s own methods throw them.
 /// </para>
 /// <para>
-/// Not safe for concurrent use: every operation runs on the key's one session, which refuses a second operation while
-/// one is in progress on another thread with <see cref="System.InvalidOperationException"/>, the BCL's exception for
-/// misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>. A host that
-/// signs from several threads at once (an ASP.NET Core singleton signing key) gives each thread its own session and
-/// key, or serializes its calls.
+/// Made with a key alone, not safe for concurrent use: every operation runs on the key's one session, which refuses a
+/// second operation while one is in progress on another thread with <see cref="System.InvalidOperationException"/>,
+/// the BCL's exception for misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>.
+/// A host that signs from several threads at once (an ASP.NET Core singleton signing key) makes it with a
+/// <see cref="Pkcs11SessionPool"/> instead (<see cref="RSAPkcs11(Pkcs11Key, Pkcs11SessionPool)"/>), which runs each operation
+/// on a session rented for it, so one instance serves every thread.
 /// </para>
 /// </remarks>
 public sealed class RSAPkcs11 : RSA
 {
-    private readonly Pkcs11Key _key;
+    private readonly AdapterKey _keys;
 
     /// <summary>
     /// Wraps a PKCS#11 RSA key as a BCL <see cref="RSA"/> instance. Does not take
@@ -54,22 +55,76 @@ public sealed class RSAPkcs11 : RSA
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="key"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="key"/> is not an RSA key.</exception>
     public RSAPkcs11(Pkcs11Key key)
+        : this(AdapterKey.Fixed(RequireRsa(key)))
     {
-        ArgumentNullException.ThrowIfNull(key);
-        if (key.KeyType != CKK.CKK_RSA)
-            throw new ArgumentException(
-                $"Expected an RSA key, got {key.KeyType}.", nameof(key));
-        _key = key;
+    }
+
+    /// <summary>
+    /// Wraps a PKCS#11 RSA key as a BCL <see cref="RSA"/> instance that runs each operation on a session rented from
+    /// <paramref name="pool"/>, and so is safe to share between threads, as the BCL's own <see cref="RSA"/> types are.
+    /// Does not take ownership of either: disposing this provider disposes neither <paramref name="key"/> nor
+    /// <paramref name="pool"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Rents a session once here, to read the key's other half and its <c>CKA_ALWAYS_AUTHENTICATE</c>, and then once
+    /// per operation, for that operation alone, so concurrent operations run on as many sessions as the pool allows and
+    /// wait for one beyond that (<see cref="Pkcs11SessionPool.WaitTimeout"/>, then <see cref="TimeoutException"/>). A
+    /// key with <c>CKA_ALWAYS_AUTHENTICATE</c> is re-authenticated within each operation, on its own rented session.
+    /// </para>
+    /// <para>
+    /// <paramref name="key"/> may come from any session of the pool's login, which it never uses again: its session
+    /// stays the caller's. A session object (<c>CKA_TOKEN</c> false) dies with the session that made it: one made through
+    /// a session the caller holds is refused with <see cref="ObjectDisposedException"/> once that session is closed, so
+    /// keep it open while this provider is used; one made through a pooled session is refused here. The pool's sessions
+    /// are under the library's policy (<see cref="Pkcs11Library.Policy"/>), not the policy of <paramref name="key"/>'s
+    /// session.
+    /// </para>
+    /// </remarks>
+    /// <param name="key">A token-resident PKCS#11 key whose <see cref="Pkcs11Key.KeyType"/> is <see cref="CKK.CKK_RSA"/>,
+    /// on the token of <paramref name="pool"/>'s sessions.</param>
+    /// <param name="pool">The pool whose sessions run the operations.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="pool"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not an RSA key, is on another token than
+    /// <paramref name="pool"/>'s sessions, or is a session object made through a pooled session.</exception>
+    /// <exception cref="TimeoutException">Every session of <paramref name="pool"/> stayed rented for its wait timeout.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="key"/> or <paramref name="pool"/> is disposed.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the reads of the key, or from renting a session.</exception>
+    public RSAPkcs11(Pkcs11Key key, Pkcs11SessionPool pool)
+        : this(AdapterKey.Pooled(RequireRsa(key), RequirePool(pool)))
+    {
+    }
+
+    private RSAPkcs11(AdapterKey keys)
+    {
+        _keys = keys;
 
         // Reflect the token key's real modulus size. Best-effort: the RSA base constructor leaves
         // KeySize=0 (via KeySizeValue), which we keep if the token exposes neither attribute —
         // callers relying on KeySize/LegalKeySizes would already be broken in that case.
-        int? bits = TryReadKeySizeBits(key);
+        int? bits;
+        using (AdapterKey.Use use = keys.Rent())
+            bits = TryReadKeySizeBits(use.Key);
         if (bits is int b)
         {
             KeySizeValue = b;
             LegalKeySizesValue = [new KeySizes(b, b, 0)];
         }
+    }
+
+    private static Pkcs11Key RequireRsa(Pkcs11Key key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (key.KeyType != CKK.CKK_RSA)
+            throw new ArgumentException(
+                $"Expected an RSA key, got {key.KeyType}.", nameof(key));
+        return key;
+    }
+
+    private static Pkcs11SessionPool RequirePool(Pkcs11SessionPool pool)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        return pool;
     }
 
     // An RSA signature's length: the modulus in bytes, or 0 when the key's size could not be read.
@@ -115,7 +170,15 @@ public sealed class RSAPkcs11 : RSA
         // An RSA signature is as long as the modulus: a shorter destination is refused before the token signs.
         if (SignatureSpan.CannotFit(ModulusLength, destination, out bytesWritten))
             return false;
-        return SignatureSpan.TrySign(_key, mech, data, destination, out bytesWritten);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return SignatureSpan.TrySign(use.Key, mech, data, destination, out bytesWritten);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -144,7 +207,15 @@ public sealed class RSAPkcs11 : RSA
             throw new ArgumentOutOfRangeException(nameof(offset));
 
         var mech = SignMechanismFor(hashAlgorithm, padding);
-        return SignatureSpan.Sign(_key, mech, data.AsSpan(offset, count), ModulusLength);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return SignatureSpan.Sign(use.Key, mech, data.AsSpan(offset, count), ModulusLength);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -187,7 +258,15 @@ public sealed class RSAPkcs11 : RSA
     {
         ArgumentNullException.ThrowIfNull(padding);
         var mech = SignMechanismFor(hashAlgorithm, padding);
-        return _key.Verify(mech, data, signature);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return use.Key.Verify(mech, data, signature);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -215,7 +294,15 @@ public sealed class RSAPkcs11 : RSA
             throw new ArgumentOutOfRangeException(nameof(offset));
 
         var mech = SignMechanismFor(hashAlgorithm, padding);
-        return _key.Verify(mech, data.AsSpan(offset, count), signature);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return use.Key.Verify(mech, data.AsSpan(offset, count), signature);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -241,13 +328,21 @@ public sealed class RSAPkcs11 : RSA
         ThrowIfNoHashName(hashAlgorithm);
         ArgumentNullException.ThrowIfNull(padding);
 
-        GuardHash(hashAlgorithm, CryptoOperation.Sign);
-        if (hash.Length != DigestLength(hashAlgorithm))
-            throw new CryptographicException($"The hash is {hash.Length} bytes; a {hashAlgorithm.Name} digest is {DigestLength(hashAlgorithm)}.");
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            GuardHash(use.Key, hashAlgorithm, CryptoOperation.Sign);
+            if (hash.Length != DigestLength(hashAlgorithm))
+                throw new CryptographicException($"The hash is {hash.Length} bytes; a {hashAlgorithm.Name} digest is {DigestLength(hashAlgorithm)}.");
 
-        return padding == RSASignaturePadding.Pkcs1
-            ? _key.SignPkcs1Digest(hashAlgorithm, hash)
-            : SignatureSpan.Sign(_key, PssDigestMechanism(hashAlgorithm, padding), hash, ModulusLength);
+            return padding == RSASignaturePadding.Pkcs1
+                ? use.Key.SignPkcs1Digest(hashAlgorithm, hash)
+                : SignatureSpan.Sign(use.Key, PssDigestMechanism(hashAlgorithm, padding), hash, ModulusLength);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -268,13 +363,21 @@ public sealed class RSAPkcs11 : RSA
         ThrowIfNoHashName(hashAlgorithm);
         ArgumentNullException.ThrowIfNull(padding);
 
-        GuardHash(hashAlgorithm, CryptoOperation.Verify);
-        if (hash.Length != DigestLength(hashAlgorithm))
-            return false;
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            GuardHash(use.Key, hashAlgorithm, CryptoOperation.Verify);
+            if (hash.Length != DigestLength(hashAlgorithm))
+                return false;
 
-        return padding == RSASignaturePadding.Pkcs1
-            ? _key.VerifyPkcs1Digest(hashAlgorithm, hash, signature)
-            : _key.Verify(PssDigestMechanism(hashAlgorithm, padding), hash, signature);
+            return padding == RSASignaturePadding.Pkcs1
+                ? use.Key.VerifyPkcs1Digest(hashAlgorithm, hash, signature)
+                : use.Key.Verify(PssDigestMechanism(hashAlgorithm, padding), hash, signature);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // Reached only by the non-virtual VerifyData(Stream, ...): the Stream signing overload above hashes
@@ -300,7 +403,15 @@ public sealed class RSAPkcs11 : RSA
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(padding);
         var mech = EncryptMechanismFor(padding);
-        return _key.Encrypt(mech, data);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return use.Key.Encrypt(mech, data);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -337,7 +448,15 @@ public sealed class RSAPkcs11 : RSA
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(padding);
         var mech = EncryptMechanismFor(padding);
-        return _key.Decrypt(mech, data);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return use.Key.Decrypt(mech, data);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -357,7 +476,15 @@ public sealed class RSAPkcs11 : RSA
                 "Refusing to export RSA private parameters. PKCS#11 keys are non-extractable " +
                 "by design; export only public material via ExportParameters(false).");
 
-        return ToRSAParameters(_key.Export(Pkcs11KeyBlobFormat.RawPublicKey));
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return ToRSAParameters(use.Key.Export(Pkcs11KeyBlobFormat.RawPublicKey));
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // Parses the PKCS#1 RSAPublicKey Pkcs11Key.Export writes. Not through RSA.ImportRSAPublicKey: that
@@ -428,8 +555,15 @@ public sealed class RSAPkcs11 : RSA
 
     // The combined mechanisms carry the hash, so the policy judges it there; a digest the caller computed
     // reaches the token through a raw mechanism, so the hash is put to the policy on its own.
+    // The caller's own key is used through its session; a pool-bound one rents a session for the check alone.
     private void GuardHash(HashAlgorithmName hashAlgorithm, CryptoOperation operation)
-        => _key.Session.EnforcePolicy(new HashUseRequest(hashAlgorithm, operation));
+    {
+        using AdapterKey.Use use = _keys.Rent();
+        GuardHash(use.Key, hashAlgorithm, operation);
+    }
+
+    private static void GuardHash(Pkcs11Key key, HashAlgorithmName hashAlgorithm, CryptoOperation operation)
+        => key.Session.EnforcePolicy(new HashUseRequest(hashAlgorithm, operation));
 
     private static int DigestLength(HashAlgorithmName hash) => hash.Name switch
     {

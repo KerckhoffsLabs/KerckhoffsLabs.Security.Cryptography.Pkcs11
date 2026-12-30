@@ -124,6 +124,22 @@ public sealed partial class Pkcs11Session : IDisposable
     /// <summary>The session's native calls and policy enforcement. Used by <c>Pkcs11Key</c> to delegate operations.</summary>
     internal Pkcs11SessionCore Core => _core;
 
+    /// <summary>Whether <see cref="Dispose"/> has run: for a session pool, which closes such a session rather than hand it on.</summary>
+    internal bool IsDisposed => _disposed;
+
+    /// <summary>
+    /// Whether a <see cref="Pkcs11SessionPool"/> opened this session, and so may close it at any return: a session object
+    /// made through it is not bound to another session.
+    /// </summary>
+    internal bool IsPooled { get; private set; }
+
+    /// <summary>Marks this session as a pool's (<see cref="IsPooled"/>).</summary>
+    internal Pkcs11Session MarkPooled()
+    {
+        IsPooled = true;
+        return this;
+    }
+
     /// <summary>
     /// Submits <paramref name="request"/> to the session's effective <see cref="Policy"/>, as every operation
     /// of this library does before it reaches the token, and throws if the policy refuses it. A refusal is

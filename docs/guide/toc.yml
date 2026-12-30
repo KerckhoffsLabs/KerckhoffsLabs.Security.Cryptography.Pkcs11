@@ -16,6 +16,8 @@
           href: policies/cnsa-2.0.md
     - name: Handling errors
       href: error-handling.md
+    - name: Sharing a token between threads
+      href: session-pool.md
 - name: Reference
   expanded: true
   items:

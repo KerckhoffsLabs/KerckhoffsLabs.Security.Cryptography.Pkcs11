@@ -56,16 +56,17 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// which code written against the BCL type catches, and are thrown as <see cref="Pkcs11Key"/>'s own methods throw them.
 /// </para>
 /// <para>
-/// Not safe for concurrent use: every operation runs on the key's one session, which refuses a second operation while
-/// one is in progress on another thread with <see cref="System.InvalidOperationException"/>, the BCL's exception for
-/// misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>. A host that
-/// signs from several threads at once (an ASP.NET Core singleton signing key) gives each thread its own session and
-/// key, or serializes its calls.
+/// Made with a key alone, not safe for concurrent use: every operation runs on the key's one session, which refuses a
+/// second operation while one is in progress on another thread with <see cref="System.InvalidOperationException"/>,
+/// the BCL's exception for misuse of an object's state, not a <see cref="System.Security.Cryptography.CryptographicException"/>.
+/// A host that signs from several threads at once (an ASP.NET Core singleton signing key) makes it with a
+/// <see cref="Pkcs11SessionPool"/> instead (<see cref="ECDsaPkcs11(Pkcs11Key, Pkcs11SessionPool)"/>), which runs each operation
+/// on a session rented for it, so one instance serves every thread.
 /// </para>
 /// </remarks>
 public sealed class ECDsaPkcs11 : ECDsa
 {
-    private readonly Pkcs11Key _key;
+    private readonly AdapterKey _keys;
 
     // The length of r and of s in the token's r‖s signature, (order bits + 7) / 8; 0 for a curve the
     // library's catalog doesn't list.
@@ -80,19 +81,63 @@ public sealed class ECDsaPkcs11 : ECDsa
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="key"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="key"/> is not an EC key.</exception>
     public ECDsaPkcs11(Pkcs11Key key)
+        : this(AdapterKey.Fixed(RequireEc(key)))
+    {
+    }
+
+    /// <summary>
+    /// Wraps a PKCS#11 EC key as a BCL <see cref="ECDsa"/> instance that runs each operation on a session rented from
+    /// <paramref name="pool"/>, and so is safe to share between threads, as the BCL's own <see cref="ECDsa"/> types are.
+    /// Does not take ownership of either: disposing this provider disposes neither <paramref name="key"/> nor
+    /// <paramref name="pool"/>.
+    /// </summary>
+    /// <remarks>
+    /// As <see cref="RSAPkcs11(Pkcs11Key, Pkcs11SessionPool)"/>: a session is rented here to read the key, then once per
+    /// operation; <paramref name="key"/> must be on the token of the pool's sessions, and its own session is never used,
+    /// except that a session object (<c>CKA_TOKEN</c> false) needs it kept open.
+    /// </remarks>
+    /// <param name="key">A token-resident PKCS#11 key whose <see cref="Pkcs11Key.KeyType"/> is <see cref="CKK.CKK_EC"/>,
+    /// on the token of <paramref name="pool"/>'s sessions.</param>
+    /// <param name="pool">The pool whose sessions run the operations.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="pool"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not an EC key, is on another token than
+    /// <paramref name="pool"/>'s sessions, or is a session object made through a pooled session.</exception>
+    /// <exception cref="TimeoutException">Every session of <paramref name="pool"/> stayed rented for its wait timeout.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="key"/> or <paramref name="pool"/> is disposed.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the reads of the key, or from renting a session.</exception>
+    public ECDsaPkcs11(Pkcs11Key key, Pkcs11SessionPool pool)
+        : this(AdapterKey.Pooled(RequireEc(key), RequirePool(pool)))
+    {
+    }
+
+    private static Pkcs11Key RequireEc(Pkcs11Key key)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (key.KeyType != CKK.CKK_EC)
             throw new ArgumentException(
                 $"Expected an EC key, got {key.KeyType}.", nameof(key));
-        _key = key;
+        return key;
+    }
+
+    private static Pkcs11SessionPool RequirePool(Pkcs11SessionPool pool)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        return pool;
+    }
+
+    private ECDsaPkcs11(AdapterKey keys)
+    {
+        _keys = keys;
 
         // Reflect the token key's real curve: KeySize is its field size, and r and s are each as long as
         // its group order. Best-effort: the ECDsa base constructor leaves KeySize=0 (via KeySizeValue),
         // which we keep if the curve can't be identified. Neither size can be derived from the key itself:
         // CKA_EC_PARAMS is only the curve's OID, and CKA_EC_POINT gives the field's byte length, which the
         // order's can exceed by one (secp224k1).
-        if (AsymmetricKeySize.TryReadEcCurve(key) is { } curve)
+        Pkcs11CurveInfo? curve;
+        using (AdapterKey.Use use = keys.Rent())
+            curve = AsymmetricKeySize.TryReadEcCurve(use.Key);
+        if (curve is not null)
         {
             KeySizeValue = curve.FieldSizeBits;
             LegalKeySizesValue = AsymmetricKeySize.Only(curve.FieldSizeBits);
@@ -127,10 +172,19 @@ public sealed class ECDsaPkcs11 : ECDsa
         // a shorter destination is refused before the token signs.
         if (SignatureSpan.CannotFit(2 * _signatureFieldSize, destination, out bytesWritten))
             return false;
-        if (_key.SupportsMechanism(combined.Type))
-            return SignatureSpan.TrySign(_key, combined, data, destination, out bytesWritten);
-        byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
-        return SignatureSpan.TrySign(_key, new Mechanism(CKM.CKM_ECDSA), hash, destination, out bytesWritten);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            Pkcs11Key key = use.Key;
+            if (key.SupportsMechanism(combined.Type))
+                return SignatureSpan.TrySign(key, combined, data, destination, out bytesWritten);
+            byte[] hash = HashData(key, hashAlgorithm, data, CryptoOperation.Sign);
+            return SignatureSpan.TrySign(key, new Mechanism(CKM.CKM_ECDSA), hash, destination, out bytesWritten);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -154,13 +208,22 @@ public sealed class ECDsaPkcs11 : ECDsa
         HashAlgorithmName hashAlgorithm)
     {
         var combined = Pkcs11MechanismMap.EcdsaSign(hashAlgorithm);
-        if (_key.SupportsMechanism(combined.Type))
+        using AdapterKey.Use use = _keys.Rent();
+        try
         {
-            return HasSignatureLength(signature) && _key.Verify(combined, data, signature);
+            Pkcs11Key key = use.Key;
+            if (key.SupportsMechanism(combined.Type))
+            {
+                return HasSignatureLength(signature) && key.Verify(combined, data, signature);
+            }
+            byte[] hash = HashData(key, hashAlgorithm, data, CryptoOperation.Verify);
+            var raw = new Mechanism(CKM.CKM_ECDSA);
+            return HasSignatureLength(signature) && key.Verify(raw, hash, signature);
         }
-        byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Verify);
-        var raw = new Mechanism(CKM.CKM_ECDSA);
-        return HasSignatureLength(signature) && _key.Verify(raw, hash, signature);
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // The BCL routes these verification overloads through the protected HashData overrides, which are
@@ -250,7 +313,15 @@ public sealed class ECDsaPkcs11 : ECDsa
     {
         ArgumentNullException.ThrowIfNull(hash);
         // r‖s, exactly twice the group order's length on a known curve: one C_Sign, no length query.
-        return SignatureSpan.Sign(_key, new Mechanism(CKM.CKM_ECDSA), hash, 2 * _signatureFieldSize);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return SignatureSpan.Sign(use.Key, new Mechanism(CKM.CKM_ECDSA), hash, 2 * _signatureFieldSize);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -261,7 +332,15 @@ public sealed class ECDsaPkcs11 : ECDsa
         ArgumentNullException.ThrowIfNull(hash);
         ArgumentNullException.ThrowIfNull(signature);
         var mech = new Mechanism(CKM.CKM_ECDSA);
-        return HasSignatureLength(signature) && _key.Verify(mech, hash, signature);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return HasSignatureLength(signature) && use.Key.Verify(mech, hash, signature);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     // An IEEE P1363 signature is r || s, each as long as the curve's group order (PKCS#11's r and s): any
@@ -305,8 +384,15 @@ public sealed class ECDsaPkcs11 : ECDsa
     // signing overloads) with Sign, and the Stream HashData override (reached only by the non-virtual
     // Stream verification overload) with Verify. SignHash / VerifyHash(byte[]) take
     // caller-supplied digest bytes and cannot know the algorithm, so they are outside this gate.
+    // The caller's own key is used through its session; a pool-bound one rents a session for the check alone.
     private void GuardWeakHash(HashAlgorithmName hashAlgorithm, CryptoOperation operation)
-        => _key.Session.EnforcePolicy(new HashUseRequest(hashAlgorithm, operation));
+    {
+        using AdapterKey.Use use = _keys.Rent();
+        GuardWeakHash(use.Key, hashAlgorithm, operation);
+    }
+
+    private static void GuardWeakHash(Pkcs11Key key, HashAlgorithmName hashAlgorithm, CryptoOperation operation)
+        => key.Session.EnforcePolicy(new HashUseRequest(hashAlgorithm, operation));
 
     /// <inheritdoc/>
     protected override byte[] HashData(byte[] data, int offset, int count, HashAlgorithmName hashAlgorithm)
@@ -332,13 +418,13 @@ public sealed class ECDsaPkcs11 : ECDsa
     // ECDsa does. .NET has no SHA-224 through any API, so a SHA-224 digest is the token's CKM_SHA224; a
     // token with neither falls through to the NotSupportedException below rather than to a hand-rolled
     // SHA-224 that this adapter has no business owning.
-    private byte[] HashData(HashAlgorithmName hashAlgorithm, ReadOnlySpan<byte> data, CryptoOperation operation)
+    private static byte[] HashData(Pkcs11Key key, HashAlgorithmName hashAlgorithm, ReadOnlySpan<byte> data, CryptoOperation operation)
     {
-        GuardWeakHash(hashAlgorithm, operation);
+        GuardWeakHash(key, hashAlgorithm, operation);
         return hashAlgorithm.Name switch
         {
             "SHA1" => SHA1.HashData(data),
-            "SHA224" when _key.SupportsMechanism(CKM.CKM_SHA224, CKF.CKF_DIGEST) => _key.Session.Digest(new Mechanism(CKM.CKM_SHA224), data),
+            "SHA224" when key.SupportsMechanism(CKM.CKM_SHA224, CKF.CKF_DIGEST) => key.Session.Digest(new Mechanism(CKM.CKM_SHA224), data),
             "SHA256" => SHA256.HashData(data),
             "SHA384" => SHA384.HashData(data),
             "SHA512" => SHA512.HashData(data),
@@ -365,7 +451,15 @@ public sealed class ECDsaPkcs11 : ECDsa
             throw new CryptoPolicyViolationException(
                 "Refusing to export EC private parameters. PKCS#11 keys are non-extractable.");
 
-        return EcSubjectPublicKeyInfo.ToECParameters(_key);
+        using AdapterKey.Use use = _keys.Rent();
+        try
+        {
+            return EcSubjectPublicKeyInfo.ToECParameters(use.Key);
+        }
+        catch (Exception ex) when (use.Observe(ex))
+        {
+            throw;
+        }
     }
 
     /// <inheritdoc/>

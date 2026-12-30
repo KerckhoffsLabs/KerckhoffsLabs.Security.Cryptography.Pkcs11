@@ -46,6 +46,12 @@ public sealed class Pkcs11Login : IDisposable
         _hold = hold;
     }
 
+    /// <summary>This hold of the login, for a view of it (<see cref="Pkcs11LoginInfo"/>).</summary>
+    internal LoginHold Hold => _hold;
+
+    /// <summary>The generation of the token login this hold keeps: another once the login ends and is made again.</summary>
+    internal long Generation => _hold.Generation;
+
     /// <summary>The slot whose token this login is to.</summary>
     public Pkcs11Slot Slot { get; }
 
@@ -277,6 +283,44 @@ public sealed class Pkcs11Login : IDisposable
                 ?? throw new Pkcs11SessionException(CKR.CKR_SESSION_COUNT, Pkcs11Operations.OpOpenSession,
                     refusal!, ex);
         }
+    }
+
+    /// <summary>
+    /// Makes a <see cref="Pkcs11SessionPool"/> of sessions that share this login: the way for several threads to use the
+    /// token at once. The pool takes a hold of its own (<see cref="Share"/>), released when it is disposed, so this
+    /// <see cref="Pkcs11Login"/> may be disposed before it.
+    /// </summary>
+    /// <remarks>
+    /// The pool's sessions use this login's <see cref="ContextAuthentication"/> as it is now. The pool opens no session
+    /// until the first rent. See <see cref="Pkcs11SessionPool"/>.
+    /// </remarks>
+    /// <param name="options">How the pool is sized, waits and logs in again; <see langword="null"/> for the defaults.</param>
+    /// <returns>The pool; the caller disposes it.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <see cref="Pkcs11SessionPoolOptions.MaxSessions"/> is less than 1, or <see cref="Pkcs11SessionPoolOptions.WaitTimeout"/>
+    /// is negative (other than <see cref="Timeout.InfiniteTimeSpan"/>) or too long for a wait, or
+    /// <see cref="Pkcs11SessionPoolOptions.Access"/> is not a defined value.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="Pkcs11SessionPoolOptions.LoginCredential"/> is set for a Security Officer's login, which is logged in
+    /// again only by handing a new <see cref="Pkcs11Login"/> on.
+    /// </exception>
+    /// <exception cref="Pkcs11LoginEndedException">The login has ended.</exception>
+    /// <exception cref="ObjectDisposedException">This login, or the library it came through, is disposed.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from <c>C_GetTokenInfo</c>, which reads the token's session limits.</exception>
+    public Pkcs11SessionPool CreateSessionPool(Pkcs11SessionPoolOptions? options = null)
+    {
+        options ??= new Pkcs11SessionPoolOptions();
+        Pkcs11SessionPool.Validate(options);
+        if (options.LoginCredential is not null && User != TokenUser.User)
+        {
+            throw new ArgumentException(
+                "A session pool logs in again only as the normal user (Pkcs11Slot.ShareOrLogin); a Security Officer's " +
+                "login is not shared from the slot. Leave Pkcs11SessionPoolOptions.LoginCredential unset.", nameof(options));
+        }
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Slot.Library.IsDisposed, Slot.Library);
+        return new Pkcs11SessionPool(Slot, this, options);
     }
 
     /// <summary>

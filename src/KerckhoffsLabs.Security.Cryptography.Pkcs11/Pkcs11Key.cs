@@ -747,7 +747,7 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <see cref="Destroy"/> completed, whose handles may since name other objects. A private half whose login has
     /// ended is refused where it is selected (<see cref="PrivateHandle"/>, <see cref="PublicHandle"/>).
     /// </summary>
-    private void ThrowIfUnusable()
+    internal void ThrowIfUnusable()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_destroyed)

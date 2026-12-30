@@ -109,6 +109,7 @@ internal static partial class ExampleCatalog
         .. DsaCases(),
         .. Md5Cases(),
         .. Sha1Cases(),
+        .. SessionPoolCases(),
     ];
 
     /// <summary>The example names, as theory data (a name serializes; a delegate does not).</summary>

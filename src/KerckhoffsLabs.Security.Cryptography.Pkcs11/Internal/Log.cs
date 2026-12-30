@@ -168,6 +168,18 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session({SessionId}): returning the lent session with operations 0x{Operations:X} still active, which the module cannot cancel; the next session it is lent to cannot start operations of those kinds")]
     public static partial void LentSessionOperationsCarried(ILogger logger, ulong sessionId, ulong operations);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Slot({SlotId}): the session pool closes session {SessionId} rather than hand it on: {Reason}")]
+    public static partial void PoolSessionDiscarded(ILogger logger, ulong slotId, ulong sessionId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Slot({SlotId}): the token allows this application no further session, so the session pool holds {Capacity} from now on")]
+    public static partial void PoolCapacityReduced(ILogger logger, ulong slotId, int capacity);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Slot({SlotId}): the session pool's login has ended; it logs in again through its credential")]
+    public static partial void PoolLoggingInAgain(ILogger logger, ulong slotId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Slot({SlotId}): the session pool's login has ended and it has no credential to log in again with; every rent now fails")]
+    public static partial void PoolLoginLost(ILogger logger, ulong slotId);
+
     /// <summary>
     /// A user type as a log argument: converts from <see cref="CKU"/> without work, and renders as
     /// <see cref="UserTypeName"/> only when a message is formatted, so a disabled level costs nothing.
