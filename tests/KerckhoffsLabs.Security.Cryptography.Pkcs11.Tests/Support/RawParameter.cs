@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
@@ -14,7 +15,7 @@ internal static class RawParameter
 {
     /// <summary>The layout's size on this platform where the mechanism has one, 16 bytes where it does not.</summary>
     internal static byte[] Of(CKM type)
-        => new byte[MechanismParameterLength.For(type) is { } rule ? rule.Lengths.First(length => length > 0) : 16];
+        => new byte[MechanismDescriptors.For(type) is { } rule ? rule.Lengths.First(length => length > 0) : 16];
 
     /// <summary>
     /// The struct as this platform lays it out (packed on Windows, natural elsewhere), as the mechanism's raw
@@ -52,5 +53,20 @@ internal sealed class NativeBuffers : IDisposable
         foreach (IntPtr buffer in _buffers)
             Marshal.FreeHGlobal(buffer);
         _buffers.Clear();
+    }
+}
+
+/// <summary>
+/// A parameter of no library type, laid out as zeros of a length <paramref name="type"/> takes: for the cases
+/// that pass one only to see what a policy or a check makes of a parameter object it does not know. A vendor
+/// descriptor is the only such object a standard mechanism takes, since <see cref="Mechanism"/>'s constructor
+/// refuses a library parameter type built for another mechanism.
+/// </summary>
+internal sealed class ForeignParameters(CKM type) : VendorMechanismParameters
+{
+    protected override void Describe(Pkcs11ParameterWriter writer)
+    {
+        byte[] block = RawParameter.Of(type);
+        writer.InlineBytes(block, block.Length);
     }
 }

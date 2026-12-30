@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
@@ -52,4 +53,12 @@ public abstract class MechanismParameters
     /// result is lost. The session rejects that pairing, and this is how it recognises it.
     /// </remarks>
     internal virtual bool AbsorbsTokenOutput => false;
+
+    /// <summary>
+    /// Whether this descriptor was built for <paramref name="mechanism"/>, among the mechanisms its type
+    /// serves. <see langword="true"/> unless one type builds different layouts for different mechanisms,
+    /// as <see cref="CkmSp800108KdfParams"/> does for the three SP 800-108 modes. <see cref="Mechanism"/>'s
+    /// constructor asks it once the type itself is known to fit (<c>Internal.MechanismDescriptors</c>).
+    /// </summary>
+    internal virtual bool IsFor(CKM mechanism) => true;
 }

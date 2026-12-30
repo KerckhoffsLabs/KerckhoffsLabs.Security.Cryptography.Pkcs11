@@ -1571,17 +1571,17 @@ public sealed partial class Pkcs11Key : IDisposable
         return readBack.Read(grant => DeriveCore(mechanism, template, grant), length, ReadBackFailures.KdfOutput);
     }
 
-    // DeriveBytes' allow-list. The parameters must be the KDF's own: the session raises a key-agreement KDF
-    // request for anything carrying CkmEcdh1DeriveParams, whatever the mechanism, and a parameter block of
-    // another layout is not one the token should be handed. SP 800-108 siblings would be keys this method
-    // neither returns nor destroys, created from a template the read-back tag does not cover.
+    // DeriveBytes' allow-list. The parameters must be the KDF's own descriptor, not a raw or vendor block the
+    // policy cannot read; that the descriptor fits the KDF, and SP 800-108's mode, the Mechanism constructor has
+    // already checked (MechanismDescriptors). SP 800-108 siblings would be keys this method neither returns nor
+    // destroys, created from a template the read-back tag does not cover.
     private static void RequireKdfOutputMechanism(Mechanism mechanism)
     {
         bool fits = mechanism.Type switch
         {
             CKM.CKM_HKDF_DERIVE => mechanism.Parameters is CkmHkdfParams,
             CKM.CKM_SP800_108_COUNTER_KDF or CKM.CKM_SP800_108_FEEDBACK_KDF or CKM.CKM_SP800_108_DOUBLE_PIPELINE_KDF =>
-                mechanism.Parameters is CkmSp800108KdfParams sp800108 && sp800108.IsFor(mechanism.Type),
+                mechanism.Parameters is CkmSp800108KdfParams,
             _ => false,
         };
         if (!fits)

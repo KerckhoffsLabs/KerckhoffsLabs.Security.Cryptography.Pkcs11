@@ -7,10 +7,10 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
 
 /// <summary>
 /// The raw-block constructor of <see cref="Mechanism"/> holds every standard mechanism whose parameter has
-/// a fixed layout to that layout's length (<see cref="MechanismParameterLength"/>), and the struct sizes it
+/// a fixed layout to that layout's length (<see cref="MechanismDescriptors"/>), and the struct sizes it
 /// uses are the sizes PKCS#11 v3.2's <c>pkcs11t.h</c> gives them.
 /// </summary>
-public sealed class MechanismParameterLengthTests
+public sealed class MechanismDescriptorLengthTests
 {
     // One mechanism for each parameter layout, with the length its parameter must be on this platform.
     public static TheoryData<CKM, int> FixedLayouts => new()
@@ -87,9 +87,9 @@ public sealed class MechanismParameterLengthTests
     public void EveryRule_TakesItsLengths_AndRefusesALongerBlock()
     {
         int ruled = 0;
-        foreach (CKM type in Enum.GetValues<CKM>().Distinct().Where(t => MechanismParameterLength.For(t) is not null))
+        foreach (CKM type in Enum.GetValues<CKM>().Distinct().Where(t => MechanismDescriptors.For(t) is not null))
         {
-            MechanismParameterLength.Rule rule = MechanismParameterLength.For(type)!.Value;
+            MechanismDescriptor rule = MechanismDescriptors.For(type)!.Value;
             ruled++;
             Assert.NotEmpty(rule.Lengths);
             foreach (int length in rule.Lengths)

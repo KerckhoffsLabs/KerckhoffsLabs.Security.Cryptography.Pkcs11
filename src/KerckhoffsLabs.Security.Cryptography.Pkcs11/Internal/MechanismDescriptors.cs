@@ -1,13 +1,42 @@
 using System.Collections;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.RawMechanismParams;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 
 /// <summary>
-/// The lengths PKCS#11 allows a standard mechanism's parameter, for the raw-block constructor of
-/// <see cref="Mechanism"/> to check before any call is made.
+/// What a standard mechanism's parameter must be: the lengths PKCS#11 allows its block, and the
+/// <see cref="MechanismParameters"/> types that build it.
+/// </summary>
+/// <param name="What">The parameter as the spec names it, for messages.</param>
+/// <param name="Lengths">The lengths the block may have on this platform.</param>
+internal readonly record struct MechanismDescriptor(string What, int[] Lengths)
+{
+    /// <summary>
+    /// The library's parameter types that build this parameter, or none where the parameter is a bare byte
+    /// string or a struct this library has no type for. A <see cref="VendorMechanismParameters"/> is not
+    /// listed: it is taken for any mechanism, and its block is held to <see cref="Lengths"/> when built.
+    /// </summary>
+    internal Type[] ParameterTypes { get; init; } = [];
+
+    /// <summary>This descriptor, built by <paramref name="types"/>.</summary>
+    internal MechanismDescriptor Taking(params Type[] types) => this with { ParameterTypes = types };
+
+    /// <summary>
+    /// Whether <paramref name="parameter"/> builds this parameter for <paramref name="type"/>: it is one of
+    /// <see cref="ParameterTypes"/> and was built for <paramref name="type"/> (<see cref="MechanismParameters.IsFor"/>),
+    /// or it is a <see cref="VendorMechanismParameters"/>.
+    /// </summary>
+    internal bool Takes(CKM type, MechanismParameters parameter)
+        => parameter is VendorMechanismParameters
+            || (Array.IndexOf(ParameterTypes, parameter.GetType()) >= 0 && parameter.IsFor(type));
+}
+
+/// <summary>
+/// The parameter of every standard mechanism whose parameter has a fixed layout, for <see cref="Mechanism"/>'s
+/// constructors to check before any call is made.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,21 +51,24 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 /// pointers in a raw block stay the caller's to get right; only the length is checked.</item>
 /// </list>
 /// <para>
+/// The same hazard holds for a <see cref="MechanismParameters"/> of the wrong type: a <c>CK_RSA_PKCS_PSS_PARAMS</c>
+/// handed over as AES-GCM's parameter is three <c>CK_ULONG</c>s that a module reads as a <c>CK_GCM_PARAMS</c>,
+/// dereferencing whatever follows them as <c>pIv</c>. Each struct with a parameter type of its own names that
+/// type (<see cref="MechanismDescriptor.ParameterTypes"/>), and any other is refused.
+/// </para>
+/// <para>
 /// A mechanism whose parameter is optional also takes an empty block. A mechanism whose parameter type
 /// depends on the function it is used with (AES-GCM through <c>C_Encrypt</c>, the message API or
-/// <c>C_WrapKey</c>) takes any of those structs' sizes. Mechanisms with a variable-length parameter (a DH
-/// peer value, a GOST OID), with none, and vendor mechanisms have no rule: their block stays the caller's
+/// <c>C_WrapKey</c>) takes any of those structs' sizes and types. Mechanisms with a variable-length parameter (a DH
+/// peer value, a GOST OID), with none, and vendor mechanisms have no descriptor: their parameter stays the caller's
 /// to lay out.
 /// </para>
 /// </remarks>
-internal static class MechanismParameterLength
+internal static class MechanismDescriptors
 {
-    /// <summary>What a mechanism's parameter must be: a description and the lengths it may have.</summary>
-    internal readonly record struct Rule(string What, int[] Lengths);
-
-    // A table, not a switch: one rule per group of mechanisms. A mechanism named in two groups fails the
+    // A table, not a switch: one descriptor per group of mechanisms. A mechanism named in two groups fails the
     // type's initialization, where a switch would have flagged the second arm as subsumed.
-    private static readonly ReadOnlyTable<CKM, Rule> Rules = new(new RuleTable
+    private static readonly ReadOnlyTable<CKM, MechanismDescriptor> Table = new(new DescriptorTable
     {
         // An IV of the cipher's 16-byte block.
         { Iv(16),
@@ -84,19 +116,19 @@ internal static class MechanismParameterLength
             CKM.CKM_CAMELLIA_MAC_GENERAL, CKM.CKM_ARIA_MAC_GENERAL, CKM.CKM_SEED_MAC_GENERAL,
             CKM.CKM_AES_MAC_GENERAL, CKM.CKM_AES_CMAC_GENERAL, CKM.CKM_DES3_CMAC_GENERAL, CKM.CKM_SHA512_T,
             CKM.CKM_SHA512_T_HMAC, CKM.CKM_SSL3_MD5_MAC, CKM.CKM_SSL3_SHA1_MAC },
-        { Struct<CK_RC2_PARAMS>(nameof(CK_RC2_PARAMS)), CKM.CKM_RC2_ECB, CKM.CKM_RC2_MAC },
+        { Struct<CK_RC2_PARAMS>(nameof(CK_RC2_PARAMS)).Taking(typeof(CkmRc2Params)), CKM.CKM_RC2_ECB, CKM.CKM_RC2_MAC },
         { Struct<CK_EXTRACT_PARAMS>(nameof(CK_EXTRACT_PARAMS)), CKM.CKM_EXTRACT_KEY_FROM_KEY },
-        { Struct<CK_XEDDSA_PARAMS>(nameof(CK_XEDDSA_PARAMS)), CKM.CKM_XEDDSA },
+        { Struct<CK_XEDDSA_PARAMS>(nameof(CK_XEDDSA_PARAMS)).Taking(typeof(CkmXeddsaParams)), CKM.CKM_XEDDSA },
         { Struct<NativeCULong>("CK_OBJECT_HANDLE"), CKM.CKM_CONCATENATE_BASE_AND_KEY },
 
         // Structs of CK_ULONGs and bytes.
-        { Struct<CK_RC2_CBC_PARAMS>(nameof(CK_RC2_CBC_PARAMS)), CKM.CKM_RC2_CBC, CKM.CKM_RC2_CBC_PAD },
+        { Struct<CK_RC2_CBC_PARAMS>(nameof(CK_RC2_CBC_PARAMS)).Taking(typeof(CkmRc2CbcParams)), CKM.CKM_RC2_CBC, CKM.CKM_RC2_CBC_PAD },
         { Struct<CK_RC2_MAC_GENERAL_PARAMS>(nameof(CK_RC2_MAC_GENERAL_PARAMS)), CKM.CKM_RC2_MAC_GENERAL },
         { Struct<CK_RC5_PARAMS>(nameof(CK_RC5_PARAMS)), CKM.CKM_RC5_ECB, CKM.CKM_RC5_MAC },
         { Struct<CK_RC5_MAC_GENERAL_PARAMS>(nameof(CK_RC5_MAC_GENERAL_PARAMS)), CKM.CKM_RC5_MAC_GENERAL },
-        { Struct<CK_AES_CTR_PARAMS>(nameof(CK_AES_CTR_PARAMS)), CKM.CKM_AES_CTR },
+        { Struct<CK_AES_CTR_PARAMS>(nameof(CK_AES_CTR_PARAMS)).Taking(typeof(CkmAesCtrParams)), CKM.CKM_AES_CTR },
         { Struct<CK_CAMELLIA_CTR_PARAMS>(nameof(CK_CAMELLIA_CTR_PARAMS)), CKM.CKM_CAMELLIA_CTR },
-        { Struct<CK_RSA_PKCS_PSS_PARAMS>(nameof(CK_RSA_PKCS_PSS_PARAMS)),
+        { Struct<CK_RSA_PKCS_PSS_PARAMS>(nameof(CK_RSA_PKCS_PSS_PARAMS)).Taking(typeof(CkmRsaPkcsPssParams)),
             CKM.CKM_RSA_PKCS_PSS, CKM.CKM_SHA1_RSA_PKCS_PSS, CKM.CKM_SHA224_RSA_PKCS_PSS,
             CKM.CKM_SHA256_RSA_PKCS_PSS, CKM.CKM_SHA384_RSA_PKCS_PSS, CKM.CKM_SHA512_RSA_PKCS_PSS,
             CKM.CKM_SHA3_224_RSA_PKCS_PSS, CKM.CKM_SHA3_256_RSA_PKCS_PSS, CKM.CKM_SHA3_384_RSA_PKCS_PSS,
@@ -107,22 +139,22 @@ internal static class MechanismParameterLength
         { Structs(
                 (nameof(CK_GCM_PARAMS), Pkcs11Marshal.SizeOf<CK_GCM_PARAMS>()),
                 (nameof(CK_GCM_MESSAGE_PARAMS), Pkcs11Marshal.SizeOf<CK_GCM_MESSAGE_PARAMS>()),
-                (nameof(CK_GCM_WRAP_PARAMS), Pkcs11Marshal.SizeOf<CK_GCM_WRAP_PARAMS>())),
+                (nameof(CK_GCM_WRAP_PARAMS), Pkcs11Marshal.SizeOf<CK_GCM_WRAP_PARAMS>())).Taking(typeof(CkmAesGcmParams), typeof(CkmGcmMessageParams)),
             CKM.CKM_AES_GCM },
         { Structs(
                 (nameof(CK_CCM_PARAMS), Pkcs11Marshal.SizeOf<CK_CCM_PARAMS>()),
                 (nameof(CK_CCM_MESSAGE_PARAMS), Pkcs11Marshal.SizeOf<CK_CCM_MESSAGE_PARAMS>()),
-                (nameof(CK_CCM_WRAP_PARAMS), Pkcs11Marshal.SizeOf<CK_CCM_WRAP_PARAMS>())),
+                (nameof(CK_CCM_WRAP_PARAMS), Pkcs11Marshal.SizeOf<CK_CCM_WRAP_PARAMS>())).Taking(typeof(CkmAesCcmParams), typeof(CkmCcmMessageParams)),
             CKM.CKM_AES_CCM },
         { Structs(
                 (nameof(CK_SALSA20_CHACHA20_POLY1305_PARAMS), Pkcs11Marshal.SizeOf<CK_SALSA20_CHACHA20_POLY1305_PARAMS>()),
-                (nameof(CK_SALSA20_CHACHA20_POLY1305_MSG_PARAMS), Pkcs11Marshal.SizeOf<CK_SALSA20_CHACHA20_POLY1305_MSG_PARAMS>())),
+                (nameof(CK_SALSA20_CHACHA20_POLY1305_MSG_PARAMS), Pkcs11Marshal.SizeOf<CK_SALSA20_CHACHA20_POLY1305_MSG_PARAMS>())).Taking(typeof(CkmSalsa20ChaCha20Poly1305Params), typeof(CkmSalsa20ChaCha20Poly1305MsgParams)),
             CKM.CKM_CHACHA20_POLY1305, CKM.CKM_SALSA20_POLY1305 },
-        { Struct<CK_CHACHA20_PARAMS>(nameof(CK_CHACHA20_PARAMS)), CKM.CKM_CHACHA20 },
-        { Struct<CK_SALSA20_PARAMS>(nameof(CK_SALSA20_PARAMS)), CKM.CKM_SALSA20 },
-        { Struct<CK_RSA_PKCS_OAEP_PARAMS>(nameof(CK_RSA_PKCS_OAEP_PARAMS)), CKM.CKM_RSA_PKCS_OAEP },
+        { Struct<CK_CHACHA20_PARAMS>(nameof(CK_CHACHA20_PARAMS)).Taking(typeof(CkmChaCha20Params)), CKM.CKM_CHACHA20 },
+        { Struct<CK_SALSA20_PARAMS>(nameof(CK_SALSA20_PARAMS)).Taking(typeof(CkmSalsa20Params)), CKM.CKM_SALSA20 },
+        { Struct<CK_RSA_PKCS_OAEP_PARAMS>(nameof(CK_RSA_PKCS_OAEP_PARAMS)).Taking(typeof(CkmRsaPkcsOaepParams)), CKM.CKM_RSA_PKCS_OAEP },
         { Struct<CK_RSA_AES_KEY_WRAP_PARAMS>(nameof(CK_RSA_AES_KEY_WRAP_PARAMS)), CKM.CKM_RSA_AES_KEY_WRAP },
-        { Struct<CK_ECDH1_DERIVE_PARAMS>(nameof(CK_ECDH1_DERIVE_PARAMS)),
+        { Struct<CK_ECDH1_DERIVE_PARAMS>(nameof(CK_ECDH1_DERIVE_PARAMS)).Taking(typeof(CkmEcdh1DeriveParams)),
             CKM.CKM_ECDH1_DERIVE, CKM.CKM_ECDH1_COFACTOR_DERIVE },
         { Struct<CK_ECMQV_DERIVE_PARAMS>(nameof(CK_ECMQV_DERIVE_PARAMS)), CKM.CKM_ECMQV_DERIVE },
         { Struct<CK_ECDH_AES_KEY_WRAP_PARAMS>(nameof(CK_ECDH_AES_KEY_WRAP_PARAMS)),
@@ -158,7 +190,7 @@ internal static class MechanismParameterLength
             CKM.CKM_PBE_SHA1_RC2_40_CBC, CKM.CKM_PBA_SHA1_WITH_SHA1_HMAC },
         { Structs(
                 (nameof(CK_PKCS5_PBKD2_PARAMS2), Pkcs11Marshal.SizeOf<CK_PKCS5_PBKD2_PARAMS2>()),
-                (nameof(CK_PKCS5_PBKD2_PARAMS), Pkcs11Marshal.SizeOf<CK_PKCS5_PBKD2_PARAMS>())),
+                (nameof(CK_PKCS5_PBKD2_PARAMS), Pkcs11Marshal.SizeOf<CK_PKCS5_PBKD2_PARAMS>())).Taking(typeof(CkmPkcs5Pbkd2Params)),
             CKM.CKM_PKCS5_PBKD2 },
         { Struct<CK_KEY_WRAP_SET_OAEP_PARAMS>(nameof(CK_KEY_WRAP_SET_OAEP_PARAMS)), CKM.CKM_KEY_WRAP_SET_OAEP },
         { Struct<CK_SSL3_MASTER_KEY_DERIVE_PARAMS>(nameof(CK_SSL3_MASTER_KEY_DERIVE_PARAMS)),
@@ -188,24 +220,24 @@ internal static class MechanismParameterLength
         { OptionalStruct<CK_OTP_PARAMS>(nameof(CK_OTP_PARAMS)), CKM.CKM_SECURID, CKM.CKM_HOTP, CKM.CKM_ACTI },
         { Struct<CK_GOSTR3410_KEY_WRAP_PARAMS>(nameof(CK_GOSTR3410_KEY_WRAP_PARAMS)), CKM.CKM_GOSTR3410_KEY_WRAP },
         { Struct<CK_GOSTR3410_DERIVE_PARAMS>(nameof(CK_GOSTR3410_DERIVE_PARAMS)), CKM.CKM_GOSTR3410_DERIVE },
-        { Struct<CK_SP800_108_KDF_PARAMS>(nameof(CK_SP800_108_KDF_PARAMS)),
+        { Struct<CK_SP800_108_KDF_PARAMS>(nameof(CK_SP800_108_KDF_PARAMS)).Taking(typeof(CkmSp800108KdfParams)),
             CKM.CKM_SP800_108_COUNTER_KDF, CKM.CKM_SP800_108_DOUBLE_PIPELINE_KDF },
-        { Struct<CK_SP800_108_FEEDBACK_KDF_PARAMS>(nameof(CK_SP800_108_FEEDBACK_KDF_PARAMS)),
+        { Struct<CK_SP800_108_FEEDBACK_KDF_PARAMS>(nameof(CK_SP800_108_FEEDBACK_KDF_PARAMS)).Taking(typeof(CkmSp800108KdfParams)),
             CKM.CKM_SP800_108_FEEDBACK_KDF },
-        { Struct<CK_X3DH_INITIATE_PARAMS>(nameof(CK_X3DH_INITIATE_PARAMS)), CKM.CKM_X3DH_INITIALIZE },
-        { Struct<CK_X3DH_RESPOND_PARAMS>(nameof(CK_X3DH_RESPOND_PARAMS)), CKM.CKM_X3DH_RESPOND },
-        { Struct<CK_X2RATCHET_INITIALIZE_PARAMS>(nameof(CK_X2RATCHET_INITIALIZE_PARAMS)),
+        { Struct<CK_X3DH_INITIATE_PARAMS>(nameof(CK_X3DH_INITIATE_PARAMS)).Taking(typeof(CkmX3dhInitiateParams)), CKM.CKM_X3DH_INITIALIZE },
+        { Struct<CK_X3DH_RESPOND_PARAMS>(nameof(CK_X3DH_RESPOND_PARAMS)).Taking(typeof(CkmX3dhRespondParams)), CKM.CKM_X3DH_RESPOND },
+        { Struct<CK_X2RATCHET_INITIALIZE_PARAMS>(nameof(CK_X2RATCHET_INITIALIZE_PARAMS)).Taking(typeof(CkmX2RatchetInitializeParams)),
             CKM.CKM_X2RATCHET_INITIALIZE },
-        { Struct<CK_X2RATCHET_RESPOND_PARAMS>(nameof(CK_X2RATCHET_RESPOND_PARAMS)), CKM.CKM_X2RATCHET_RESPOND },
-        { Struct<CK_HKDF_PARAMS>(nameof(CK_HKDF_PARAMS)), CKM.CKM_HKDF_DERIVE, CKM.CKM_HKDF_DATA },
-        { Struct<CK_IKE2_PRF_PLUS_DERIVE_PARAMS>(nameof(CK_IKE2_PRF_PLUS_DERIVE_PARAMS)),
+        { Struct<CK_X2RATCHET_RESPOND_PARAMS>(nameof(CK_X2RATCHET_RESPOND_PARAMS)).Taking(typeof(CkmX2RatchetRespondParams)), CKM.CKM_X2RATCHET_RESPOND },
+        { Struct<CK_HKDF_PARAMS>(nameof(CK_HKDF_PARAMS)).Taking(typeof(CkmHkdfParams)), CKM.CKM_HKDF_DERIVE, CKM.CKM_HKDF_DATA },
+        { Struct<CK_IKE2_PRF_PLUS_DERIVE_PARAMS>(nameof(CK_IKE2_PRF_PLUS_DERIVE_PARAMS)).Taking(typeof(CkmIke2PrfPlusDeriveParams)),
             CKM.CKM_IKE2_PRF_PLUS_DERIVE },
-        { Struct<CK_IKE_PRF_DERIVE_PARAMS>(nameof(CK_IKE_PRF_DERIVE_PARAMS)), CKM.CKM_IKE_PRF_DERIVE },
-        { Struct<CK_IKE1_PRF_DERIVE_PARAMS>(nameof(CK_IKE1_PRF_DERIVE_PARAMS)), CKM.CKM_IKE1_PRF_DERIVE },
-        { Struct<CK_IKE1_EXTENDED_DERIVE_PARAMS>(nameof(CK_IKE1_EXTENDED_DERIVE_PARAMS)),
+        { Struct<CK_IKE_PRF_DERIVE_PARAMS>(nameof(CK_IKE_PRF_DERIVE_PARAMS)).Taking(typeof(CkmIkePrfDeriveParams)), CKM.CKM_IKE_PRF_DERIVE },
+        { Struct<CK_IKE1_PRF_DERIVE_PARAMS>(nameof(CK_IKE1_PRF_DERIVE_PARAMS)).Taking(typeof(CkmIke1PrfDeriveParams)), CKM.CKM_IKE1_PRF_DERIVE },
+        { Struct<CK_IKE1_EXTENDED_DERIVE_PARAMS>(nameof(CK_IKE1_EXTENDED_DERIVE_PARAMS)).Taking(typeof(CkmIke1ExtendedDeriveParams)),
             CKM.CKM_IKE1_EXTENDED_DERIVE },
-        { OptionalStruct<CK_EDDSA_PARAMS>(nameof(CK_EDDSA_PARAMS)), CKM.CKM_EDDSA },
-        { OptionalStruct<CK_SIGN_ADDITIONAL_CONTEXT>(nameof(CK_SIGN_ADDITIONAL_CONTEXT)),
+        { OptionalStruct<CK_EDDSA_PARAMS>(nameof(CK_EDDSA_PARAMS)).Taking(typeof(CkmEddsaParams)), CKM.CKM_EDDSA },
+        { OptionalStruct<CK_SIGN_ADDITIONAL_CONTEXT>(nameof(CK_SIGN_ADDITIONAL_CONTEXT)).Taking(typeof(CkmPqcSignParams)),
             CKM.CKM_ML_DSA, CKM.CKM_SLH_DSA, CKM.CKM_HASH_ML_DSA_SHA224, CKM.CKM_HASH_ML_DSA_SHA256,
             CKM.CKM_HASH_ML_DSA_SHA384, CKM.CKM_HASH_ML_DSA_SHA512, CKM.CKM_HASH_ML_DSA_SHA3_224,
             CKM.CKM_HASH_ML_DSA_SHA3_256, CKM.CKM_HASH_ML_DSA_SHA3_384, CKM.CKM_HASH_ML_DSA_SHA3_512,
@@ -213,56 +245,68 @@ internal static class MechanismParameterLength
             CKM.CKM_HASH_SLH_DSA_SHA256, CKM.CKM_HASH_SLH_DSA_SHA384, CKM.CKM_HASH_SLH_DSA_SHA512,
             CKM.CKM_HASH_SLH_DSA_SHA3_224, CKM.CKM_HASH_SLH_DSA_SHA3_256, CKM.CKM_HASH_SLH_DSA_SHA3_384,
             CKM.CKM_HASH_SLH_DSA_SHA3_512, CKM.CKM_HASH_SLH_DSA_SHAKE128, CKM.CKM_HASH_SLH_DSA_SHAKE256 },
-        { Struct<CK_HASH_SIGN_ADDITIONAL_CONTEXT>(nameof(CK_HASH_SIGN_ADDITIONAL_CONTEXT)),
+        { Struct<CK_HASH_SIGN_ADDITIONAL_CONTEXT>(nameof(CK_HASH_SIGN_ADDITIONAL_CONTEXT)).Taking(typeof(CkmHashPqcSignParams)),
             CKM.CKM_HASH_ML_DSA, CKM.CKM_HASH_SLH_DSA },
     });
 
-    /// <summary>The rule for <paramref name="type"/>'s parameter, or <see langword="null"/> when it has none.</summary>
-    internal static Rule? For(CKM type) => Rules.TryGetValue(type, out Rule rule) ? rule : null;
+    /// <summary>The descriptor of <paramref name="type"/>'s parameter, or <see langword="null"/> when it has none.</summary>
+    internal static MechanismDescriptor? For(CKM type) => Table.TryGetValue(type, out MechanismDescriptor descriptor) ? descriptor : null;
 
-    /// <summary>The message for a parameter of <paramref name="length"/> bytes that breaks <paramref name="rule"/>.</summary>
-    internal static string Describe(CKM type, Rule rule, int length)
-        => $"{type} takes {rule.What} as its parameter, not {length} bytes.";
+    /// <summary>The message for a parameter of <paramref name="length"/> bytes that <paramref name="descriptor"/> does not allow.</summary>
+    internal static string Describe(CKM type, MechanismDescriptor descriptor, int length)
+        => $"{type} takes {descriptor.What} as its parameter, not {length} bytes.";
 
-    private static Rule Iv(int length) => new($"a {length}-byte IV", [length]);
+    /// <summary>The message for a <paramref name="parameter"/> that <paramref name="descriptor"/> does not take.</summary>
+    internal static string Describe(CKM type, MechanismDescriptor descriptor, MechanismParameters parameter)
+    {
+        Type given = parameter.GetType();
+        if (descriptor.ParameterTypes.Length == 0)
+            return $"{type} takes {descriptor.What} as its parameter, which has no parameter type of its own: pass it as raw bytes or a {nameof(VendorMechanismParameters)}, not a {given.Name}.";
+        string expected = string.Join(" or a ", descriptor.ParameterTypes.Select(t => t.Name));
+        return Array.IndexOf(descriptor.ParameterTypes, given) >= 0
+            ? $"{type} takes a {expected} built for {type} as its parameter, not one built for another mechanism."
+            : $"{type} takes a {expected} as its parameter, not a {given.Name}.";
+    }
 
-    private static Rule OptionalIv(int length) => new($"no parameter or a {length}-byte IV", [0, length]);
+    private static MechanismDescriptor Iv(int length) => new($"a {length}-byte IV", [length]);
 
-    private static Rule Struct<T>(string name) where T : unmanaged
+    private static MechanismDescriptor OptionalIv(int length) => new($"no parameter or a {length}-byte IV", [0, length]);
+
+    private static MechanismDescriptor Struct<T>(string name) where T : unmanaged
     {
         int size = Pkcs11Marshal.SizeOf<T>();
         return new($"a {name} ({size} bytes on this platform)", [size]);
     }
 
-    private static Rule OptionalStruct<T>(string name) where T : unmanaged
+    private static MechanismDescriptor OptionalStruct<T>(string name) where T : unmanaged
     {
         int size = Pkcs11Marshal.SizeOf<T>();
         return new($"no parameter or a {name} ({size} bytes on this platform)", [0, size]);
     }
 
-    private static Rule Structs(params (string Name, int Size)[] structs)
+    private static MechanismDescriptor Structs(params (string Name, int Size)[] structs)
         => new(
             $"a {string.Join(" or a ", structs.Select(s => $"{s.Name} ({s.Size} bytes on this platform)"))}",
             [.. structs.Select(s => s.Size).Distinct()]);
 
-    /// <summary>The rules by mechanism, written as groups of mechanisms that share one.</summary>
-    private sealed class RuleTable : IEnumerable<KeyValuePair<CKM, Rule>>
+    /// <summary>The descriptors by mechanism, written as groups of mechanisms that share one.</summary>
+    private sealed class DescriptorTable : IEnumerable<KeyValuePair<CKM, MechanismDescriptor>>
     {
-        private readonly Dictionary<CKM, Rule> _rules = [];
+        private readonly Dictionary<CKM, MechanismDescriptor> _descriptors = [];
 
         // The enum names some mechanisms twice (CKM_SHA3_256_KEY_DERIVE is CKM_SHA3_256_KEY_DERIVATION), so a value repeated
         // within a group is the same mechanism; one already in an earlier group is a mistake in the table.
-        public void Add(Rule rule, params CKM[] types)
+        public void Add(MechanismDescriptor descriptor, params CKM[] types)
         {
             CKM[] distinct = [.. types.Distinct()];
-            CKM[] taken = [.. distinct.Where(_rules.ContainsKey)];
+            CKM[] taken = [.. distinct.Where(_descriptors.ContainsKey)];
             if (taken.Length > 0)
-                throw new InvalidOperationException($"{string.Join(", ", taken)} already have a parameter rule.");
+                throw new InvalidOperationException($"{string.Join(", ", taken)} already have a parameter descriptor.");
             foreach (CKM type in distinct)
-                _rules.Add(type, rule);
+                _descriptors.Add(type, descriptor);
         }
 
-        public IEnumerator<KeyValuePair<CKM, Rule>> GetEnumerator() => _rules.GetEnumerator();
+        public IEnumerator<KeyValuePair<CKM, MechanismDescriptor>> GetEnumerator() => _descriptors.GetEnumerator();
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }

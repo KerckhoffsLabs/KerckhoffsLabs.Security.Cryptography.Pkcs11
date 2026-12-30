@@ -43,20 +43,35 @@ public sealed class Mechanism
     /// Creates mechanism of given type with object parameter.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The parameter object is a managed descriptor holding nothing unmanaged, so the mechanism only
     /// keeps a reference to it: each native call marshals it into that call's own scope. Sharing one
     /// parameter instance across several mechanisms is therefore safe.
+    /// </para>
+    /// <para>
+    /// For a standard mechanism whose parameter has a fixed layout, the parameter's type is checked here:
+    /// it must be the one built for that layout, such as <see cref="CkmRsaPkcsPssParams"/> for
+    /// <c>CKM_RSA_PKCS_PSS</c> or <see cref="CkmAesGcmParams"/> for <c>CKM_AES_GCM</c>. A token is told the
+    /// parameter's length, but one that reads the whole layout regardless would read a block of another
+    /// type as its own, past its end and through pointers that are not there. A
+    /// <see cref="VendorMechanismParameters"/> is taken for any mechanism; for a standard one, the block it
+    /// builds is held to the layout's length when the mechanism is used. A vendor mechanism, or one this
+    /// library has no layout for, takes any parameter.
+    /// </para>
     /// </remarks>
     /// <param name="type">Mechanism type. A vendor mechanism is passed as its value cast to <see cref="CKM"/>.</param>
     /// <param name="parameter">Mechanism parameter</param>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="parameter"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="type"/> is wider than this platform's <c>CK_ULONG</c> (32 bits on Windows).</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="type"/>'s parameter has a fixed layout that <paramref name="parameter"/> does not build, or <paramref name="parameter"/> was built for another mechanism (an SP 800-108 KDF of another mode).</exception>
     public Mechanism(CKM type, MechanismParameters parameter)
     {
         ArgumentNullException.ThrowIfNull(parameter);
 
-        _mechanismParams = parameter;
         _type = type.ToCULong();
+        if (MechanismDescriptors.For(type) is { } descriptor && !descriptor.Takes(type, parameter))
+            throw new ArgumentException(MechanismDescriptors.Describe(type, descriptor, parameter), nameof(parameter));
+        _mechanismParams = parameter;
     }
 
     /// <summary>
@@ -104,8 +119,8 @@ public sealed class Mechanism
     public Mechanism(CKM type, ReadOnlySpan<byte> parameter)
     {
         _type = type.ToCULong();
-        if (MechanismParameterLength.For(type) is { } rule && !rule.Lengths.Contains(parameter.Length))
-            throw new ArgumentException(MechanismParameterLength.Describe(type, rule, parameter.Length), nameof(parameter));
+        if (MechanismDescriptors.For(type) is { } descriptor && !descriptor.Lengths.Contains(parameter.Length))
+            throw new ArgumentException(MechanismDescriptors.Describe(type, descriptor, parameter.Length), nameof(parameter));
         _rawParameter = parameter.ToArray();
     }
 
@@ -174,6 +189,12 @@ public sealed class Mechanism
         }
 
         Pkcs11ParameterBlock block = _mechanismParams.BuildMarshalable(scope);
+        // A vendor descriptor's block is laid out by the caller, so for a standard mechanism with a fixed
+        // layout it is held to that layout's length here, as the raw-block constructor holds its block.
+        if (_mechanismParams is VendorMechanismParameters
+            && MechanismDescriptors.For(Type) is { } descriptor
+            && !descriptor.Lengths.Contains(block.Length))
+            throw new ArgumentException(MechanismDescriptors.Describe(Type, descriptor, block.Length));
         marshalledParams = block;
 
         return new CK_MECHANISM

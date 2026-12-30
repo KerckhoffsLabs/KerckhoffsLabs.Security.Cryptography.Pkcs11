@@ -549,7 +549,7 @@ public sealed class Pkcs11KeyVerifyManagedFallbackTests
 
     // CKM_SHAx_RSA_PKCS_PSS requires CK_RSA_PKCS_PSS_PARAMS (PKCS#11 v3.1 §2.1.15), so no parameters, a
     // raw block the fallback cannot read, or a parameter object of another type is refused as a token does.
-    public static TheoryData<string> NonPssParameters() => ["none", "raw", "oaep"];
+    public static TheoryData<string> NonPssParameters() => ["none", "raw", "foreign"];
 
     [Theory]
     [MemberData(nameof(NonPssParameters))]
@@ -563,7 +563,7 @@ public sealed class Pkcs11KeyVerifyManagedFallbackTests
         {
             "none" => new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS),
             "raw" => new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, RawParameter.Of(CKM.CKM_SHA256_RSA_PKCS_PSS)),
-            _ => new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)),
+            _ => new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new ForeignParameters(CKM.CKM_SHA256_RSA_PKCS_PSS)),
         };
 
         var ex = Assert.Throws<Pkcs11MechanismException>(() => key.Verify(mechanism, Data, signature));
