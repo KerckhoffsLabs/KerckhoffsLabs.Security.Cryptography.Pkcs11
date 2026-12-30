@@ -12,5 +12,6 @@ public sealed class ModuleBehaviorTests_Nss(NssBackendFixture backend)
 
     [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
     public void ResolvesTheDeclaredBehavior()
-        => ModuleBehaviorTestCases.Assert_ResolvesTheDeclaredBehavior(_backend, _backend.ExpectedModuleBehavior);
+        => ModuleBehaviorTestCases.Assert_ResolvesTheDeclaredBehavior(_backend, _backend.ExpectedModuleBehavior,
+            aesGcmWorks: _backend.SupportsMessageApi);
 }

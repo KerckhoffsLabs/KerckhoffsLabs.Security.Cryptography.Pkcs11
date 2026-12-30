@@ -22,14 +22,20 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
 /// </remarks>
 internal static class ModuleBehaviorTestCases
 {
-    internal static void Assert_ResolvesTheDeclaredBehavior(IPkcs11Backend backend, Pkcs11ModuleBehavior declared)
+    /// <param name="backend">The backend, fresh enough that nothing has resolved a learned fact on it yet.</param>
+    /// <param name="declared">What its fixture declares the library resolves on it.</param>
+    /// <param name="aesGcmWorks">
+    /// <see langword="false"/> for a module that advertises <c>CKM_AES_GCM</c> but cannot run it (NSS before 3.52), so the
+    /// decrypt-buffer fact is left unexercised there; it must then not be declared.
+    /// </param>
+    internal static void Assert_ResolvesTheDeclaredBehavior(IPkcs11Backend backend, Pkcs11ModuleBehavior declared, bool aesGcmWorks = true)
     {
         Pkcs11Library library = backend.Library;
         ulong slot = (ulong)backend.SlotId;
 
         ResolveChaCha20Poly1305(backend, declared);
         ResolveMlKem(backend, declared);
-        ResolveDecryptWantsInputSizedOutput(backend, declared);
+        ResolveDecryptWantsInputSizedOutput(backend, declared, aesGcmWorks);
         ResolvePbkdf2(backend, declared);
 
         Pkcs11EffectiveModuleBehavior effective = library.EffectiveModuleBehavior;
@@ -100,9 +106,9 @@ internal static class ModuleBehaviorTestCases
 
     // An AES-GCM decryption into a buffer exactly the plaintext's length, shorter than the ciphertext and tag C_Decrypt
     // is given: a module that sizes its output from its input asks for more.
-    private static void ResolveDecryptWantsInputSizedOutput(IPkcs11Backend backend, Pkcs11ModuleBehavior declared)
+    private static void ResolveDecryptWantsInputSizedOutput(IPkcs11Backend backend, Pkcs11ModuleBehavior declared, bool aesGcmWorks)
     {
-        if (!Exercisable(backend, backend.Supports(CKM.CKM_AES_GCM) && backend.Supports(CKM.CKM_AES_KEY_GEN),
+        if (!Exercisable(backend, aesGcmWorks && backend.Supports(CKM.CKM_AES_GCM) && backend.Supports(CKM.CKM_AES_KEY_GEN),
             declared.DecryptWantsInputSizedOutput is not null, nameof(Pkcs11ModuleBehavior.DecryptWantsInputSizedOutput)))
             return;
 
