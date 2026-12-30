@@ -66,19 +66,13 @@ public sealed class ResolverlessLoadContextTests
         Type libraryType = library.GetType(LibraryAssembly + ".Pkcs11Library", throwOnError: true)!;
         ConstructorInfo ctor = libraryType.GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(c => c.GetParameters() is [{ ParameterType: var p }, _] && p == typeof(Func<string, IntPtr>));
-        var loaded = (IDisposable)ctor.Invoke([module.Exports, null]);
-        try
-        {
-            object info = libraryType.GetMethod(nameof(Pkcs11Library.GetInfo))!.Invoke(loaded, null)!;
-            Assert.Equal("Width Probe", Read<string>(info, nameof(LibraryInfo.ManufacturerId)));
-            Assert.Equal("Resolver-less load", Read<string>(info, nameof(LibraryInfo.LibraryDescription)));
-            Assert.Equal(new Version(7, 9), Read<Version>(info, nameof(LibraryInfo.LibraryVersion)));
-            Assert.Equal(new Version(3, 2), Read<Version>(info, nameof(LibraryInfo.CryptokiVersion)));
-        }
-        finally
-        {
-            loaded.Dispose();
-        }
+        // Declared after the module, so it is disposed first: the library finalizes before the module goes away.
+        using var loaded = (IDisposable)ctor.Invoke([module.Exports, null]);
+        object info = libraryType.GetMethod(nameof(Pkcs11Library.GetInfo))!.Invoke(loaded, null)!;
+        Assert.Equal("Width Probe", Read<string>(info, nameof(LibraryInfo.ManufacturerId)));
+        Assert.Equal("Resolver-less load", Read<string>(info, nameof(LibraryInfo.LibraryDescription)));
+        Assert.Equal(new Version(7, 9), Read<Version>(info, nameof(LibraryInfo.LibraryVersion)));
+        Assert.Equal(new Version(3, 2), Read<Version>(info, nameof(LibraryInfo.CryptokiVersion)));
     }
 
     private static T Read<T>(object instance, string property)
