@@ -1,9 +1,10 @@
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 
 /// <summary>
-/// The key a BCL adapter works with: the caller's own, used through its one session; or one bound to a
-/// <see cref="Pkcs11SessionPool"/>, used through a session rented for each operation, so that the adapter is safe to
-/// share between threads, as the BCL's own key objects are.
+/// The key a BCL adapter works with: the caller's own, used through its one session; or the caller's, bound for each
+/// operation to a session rented from a <see cref="Pkcs11SessionPool"/>, so that the adapter is safe to share between
+/// threads, as the BCL's own key objects are. Either way the adapter uses the caller's key, and refuses to run once it
+/// is disposed.
 /// </summary>
 /// <remarks>
 /// Each public operation of a pool-bound adapter rents once, at its start, and does all of its work with the key it is
@@ -25,10 +26,10 @@ internal sealed class AdapterKey
     internal static AdapterKey Fixed(Pkcs11Key key) => new(key, pool: null);
 
     /// <summary>
-    /// <paramref name="key"/>, used through <paramref name="pool"/>: rents a session once to read what every operation
-    /// would otherwise read again (the key's other half, whether it needs a context login, whether it is a session
-    /// object), and keeps that as the prototype each operation's view starts from.
+    /// <paramref name="key"/>, used through <paramref name="pool"/>: binds it once here (<see cref="Pkcs11SessionLease.Bind"/>),
+    /// which checks it can be, and has the pool read what every later bind would otherwise read again.
     /// </summary>
+    /// <remarks>Only the library's public API, as every adapter: what a caller's own adapter could do too.</remarks>
     /// <exception cref="ArgumentException">
     /// <paramref name="key"/> is on another token than <paramref name="pool"/>'s sessions, or is a session object made
     /// through a pooled session.
@@ -36,28 +37,20 @@ internal sealed class AdapterKey
     internal static AdapterKey Pooled(Pkcs11Key key, Pkcs11SessionPool pool)
     {
         using Pkcs11SessionLease lease = pool.Rent();
-        // The prototype is never used itself, only rebound (Pkcs11Key.RebindTo): the session it names goes back to the
-        // pool with this lease.
-        Pkcs11Key prototype = lease.BindUntracked(key, ownSessionObjects: false);
         try
         {
-            prototype.ReadAheadForViews();
+            _ = lease.Bind(key);
         }
         catch (Exception ex) when (lease.ReportFailure(ex))
         {
             throw;
         }
-        catch
-        {
-            prototype.Dispose();
-            throw;
-        }
-        return new AdapterKey(prototype, pool);
+        return new AdapterKey(key, pool);
     }
 
     /// <summary>
-    /// The key to run one operation with: the caller's own, or a view over a session rented from the pool, which
-    /// <see cref="Use.Dispose"/> hands back.
+    /// The key to run one operation with: the caller's own, or <see cref="_key"/> bound to a session rented from the
+    /// pool, which <see cref="Use.Dispose"/> hands back.
     /// </summary>
     /// <exception cref="TimeoutException">Every session of the pool stayed rented for its wait timeout.</exception>
     internal Use Rent()
@@ -68,7 +61,11 @@ internal sealed class AdapterKey
         Pkcs11SessionLease lease = _pool.Rent();
         try
         {
-            return new Use(lease.BindView(_key), lease);
+            return new Use(lease.Bind(_key), lease);
+        }
+        catch (Exception ex) when (lease.ReportFailure(ex))
+        {
+            throw;
         }
         catch
         {

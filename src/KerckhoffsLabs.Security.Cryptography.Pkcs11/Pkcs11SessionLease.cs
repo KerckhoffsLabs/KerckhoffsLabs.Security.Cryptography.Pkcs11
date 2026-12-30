@@ -86,6 +86,11 @@ public sealed class Pkcs11SessionLease : IDisposable
     /// close that session at any return. One made through this lease's own session is bound, and lives as long as the
     /// lease.
     /// </para>
+    /// <para>
+    /// The first bind of a key in a pool reads what each bind would otherwise read again (the key's other half, whether
+    /// it needs a context login, whether it is a session object), once, and the pool keeps that for as long as
+    /// <paramref name="key"/> lives: later binds of it, on any lease of the pool, make no call to the module.
+    /// </para>
     /// </remarks>
     /// <param name="key">The key to use through this lease's session. It is neither changed nor disposed.</param>
     /// <returns>The key, bound to <see cref="Session"/>; disposed with this lease.</returns>
@@ -98,24 +103,32 @@ public sealed class Pkcs11SessionLease : IDisposable
     /// The lease, or <paramref name="key"/>, is disposed; or <paramref name="key"/> is a session object whose session is
     /// closed.
     /// </exception>
-    /// <exception cref="Pkcs11Exception">Propagated from the <c>C_GetAttributeValue</c> that reads <c>CKA_TOKEN</c>.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the first bind's reads of the key.</exception>
     public Pkcs11Key Bind(Pkcs11Key key)
     {
         ArgumentNullException.ThrowIfNull(key);
         ThrowIfReturned();
-        Pkcs11Key view = BindUntracked(key, ownSessionObjects: true);
+        Pkcs11Key view;
+        if (ReferenceEquals(key.Session, _session))
+        {
+            // A key of this lease's own session, session objects included: they live as long as the lease.
+            view = key.RebindTo(_session);
+        }
+        else
+        {
+            key.ThrowIfUnusable();
+            view = _pool.PrototypeFor(key, this).RebindTo(_session);
+        }
         (_views ??= []).Add(view);
         return view;
     }
 
-    // Bind without the lease disposing the view: for a pool-bound adapter's prototype, which outlives the lease it was
-    // made in and is only ever rebound, never used. With ownSessionObjects, a session object of this lease's own session
-    // is accepted, as it lives as long as the lease; a prototype outlives the lease, and accepts none of a pooled session.
-    internal Pkcs11Key BindUntracked(Pkcs11Key key, bool ownSessionObjects)
+    // A key over key's objects, bound to this lease's session but not disposed with it: a pool's prototype of key, which
+    // outlives the lease it was made in and is only ever rebound, never used. A session object of a pooled session is
+    // refused, as the pool may close that session at any return.
+    internal Pkcs11Key BindPrototype(Pkcs11Key key)
     {
         Pkcs11Key view = key.RebindTo(_session);
-        if (ownSessionObjects && ReferenceEquals(key.Session, _session))
-            return view;
 
         try
         {
@@ -139,14 +152,6 @@ public sealed class Pkcs11SessionLease : IDisposable
             view.Dispose();
             throw;
         }
-        return view;
-    }
-
-    // A view of a prototype for one operation of a pool-bound adapter, disposed with the lease.
-    internal Pkcs11Key BindView(Pkcs11Key prototype)
-    {
-        Pkcs11Key view = prototype.RebindTo(_session);
-        (_views ??= []).Add(view);
         return view;
     }
 

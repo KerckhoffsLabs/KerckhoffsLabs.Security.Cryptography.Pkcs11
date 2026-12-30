@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
@@ -78,6 +79,8 @@ public sealed class Pkcs11SessionPool : IDisposable
     private readonly Stack<Pkcs11SessionLease> _idle = new(); // the leases of idle sessions, each a fresh one at rent
     private int _open;      // the sessions open: idle and leased. Under _lock.
     private int _capacity;  // the permits that exist: MaxSessions, less those retired on CKR_SESSION_COUNT. Under _lock.
+    // Per key bound through a lease, what Bind would otherwise read again on each bind (see PrototypeFor).
+    private readonly ConditionalWeakTable<Pkcs11Key, Pkcs11Key> _prototypes = [];
     private int _excess;    // permits still to retire, by the rents that next take one, after a CKR_SESSION_COUNT. Under _lock.
     private bool _disposed; // under _lock
 
@@ -155,6 +158,31 @@ public sealed class Pkcs11SessionPool : IDisposable
     /// </summary>
     public Pkcs11LoginInfo? LoginInfo
         => _login is { } login ? new Pkcs11LoginInfo(login.Slot, login.User, login.Username, login.Hold) : null;
+
+    // The prototype every lease of this pool rebinds key from (Pkcs11SessionLease.Bind): made on the first bind, through
+    // that bind's lease, with what each rebind would otherwise read again read once, and kept while key lives. Two first
+    // binds at once both make one; the one stored first is kept.
+    internal Pkcs11Key PrototypeFor(Pkcs11Key key, Pkcs11SessionLease lease)
+    {
+        if (_prototypes.TryGetValue(key, out Pkcs11Key? known))
+            return known;
+
+        Pkcs11Key made = lease.BindPrototype(key);
+        try
+        {
+            made.ReadAheadForViews();
+        }
+        catch
+        {
+            made.Dispose();
+            throw;
+        }
+
+        Pkcs11Key kept = _prototypes.GetValue(key, _ => made);
+        if (!ReferenceEquals(kept, made))
+            made.Dispose();
+        return kept;
+    }
 
     /// <summary>How many sessions are open, idle or leased. A test seam.</summary>
     internal int OpenCount
@@ -422,7 +450,9 @@ public sealed class Pkcs11SessionPool : IDisposable
             {
                 if (_open == 0 || _disposed)
                     throw;
-                _excess += _capacity - _open - 1;
+                // _open leaves out a session another rent is opening right now: the pool then holds one fewer than
+                // the token gave, never more.
+                _excess += Math.Max(0, _capacity - _open - 1);
                 _capacity = _open;
                 retired = true;
                 int capacity = _capacity;
