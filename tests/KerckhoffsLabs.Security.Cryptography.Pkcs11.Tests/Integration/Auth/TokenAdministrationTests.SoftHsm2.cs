@@ -40,7 +40,7 @@ public sealed class TokenAdministrationTests_SoftHsm(SoftHsmBackendFixture backe
     public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
         TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: null);
 
-    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.TokenObjectScopeAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 lets a session read another token's objects by handle")]
     public void ObjectsOfOneToken_AreNotReachedFromAnother() =>
         TokenAdministrationTestCases.Assert_ObjectsOfOneToken_AreNotReachedFromAnother(_backend);
 

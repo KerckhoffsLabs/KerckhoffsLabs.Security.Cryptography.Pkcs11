@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Adapters;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Interop;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
@@ -130,5 +131,16 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
         Assert.True(failure is XunitException && failure.Message.Contains("the old one still logs in here", StringComparison.Ordinal),
             $"This process is now refused the user PIN another process changed ({failure?.Message ?? "the case passes"}): set " +
             "SoftHsmBackendFixture.SoftHsmLogsInWithAPinAnotherProcessSet to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void ObjectOfAnotherToken_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => TokenAdministrationTestCases.Assert_ObjectsOfOneToken_AreNotReachedFromAnother(_backend));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("reads the value of the scratch token's object", StringComparison.Ordinal),
+            $"A session on one token no longer reads another token's object by handle ({failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmKeepsEachTokensObjectsApart to true and delete this test.");
     }
 }

@@ -995,37 +995,36 @@ internal static class TokenAdministrationTestCases
         using Pkcs11Session scratchSession = scratchLogin.OpenSession();
         using Pkcs11Login mainLogin = LogIn(MainSlot(backend), backend.UserPin.Span);
         using Pkcs11Session mainSession = mainLogin.OpenSession();
-        var made = new List<Pkcs11Object>();
+        using Pkcs11Object sessionObject = CreatePublicWitness(scratchSession, label, value, onToken: false);
         try
         {
-            foreach (bool onToken in new[] { false, true })
+            using Pkcs11Object tokenObject = CreatePublicWitness(scratchSession, label, value, onToken: true);
+            try
             {
-                using var template = ObjectTemplate.ForData().Label(label).Value(value)
-                    .OnToken(onToken).Attribute(CKA.CKA_PRIVATE, false).Build();
-                made.Add(scratchSession.CreateObject(template));
+                Assert.Equal(2, CountLabelled(scratchSession, label));
+                Assert.True(CountLabelled(mainSession, label) == 0, "A session on the fixture's token finds the scratch token's objects.");
+                var mainId = (NativeCULong)mainSession.Core.SessionId;
+                foreach (Pkcs11Object scratchObject in new[] { sessionObject, tokenObject })
+                {
+                    byte[] poison = [.. Enumerable.Repeat((byte)0xA5, value.Length)];
+                    byte[] buffer = [.. poison];
+                    CKR rv = ReadValue(lowLevel, mainId, (NativeCULong)scratchObject.Handle.ObjectId, buffer);
+                    Assert.False(rv == CKR.CKR_OK && buffer.AsSpan().SequenceEqual(value),
+                        $"A session on the fixture's token reads the value of the scratch token's object {scratchObject.Handle.ObjectId}.");
+                }
+                Assert.Equal(2, CountLabelled(scratchSession, label));
             }
+            finally { tokenObject.Destroy(); }
+        }
+        finally { sessionObject.Destroy(); }
+    }
 
-            Assert.Equal(2, CountLabelled(scratchSession, label));
-            Assert.True(CountLabelled(mainSession, label) == 0, "A session on the fixture's token finds the scratch token's objects.");
-            var mainId = (NativeCULong)mainSession.Core.SessionId;
-            foreach (Pkcs11Object scratchObject in made)
-            {
-                byte[] poison = [.. Enumerable.Repeat((byte)0xA5, value.Length)];
-                byte[] buffer = [.. poison];
-                CKR rv = ReadValue(lowLevel, mainId, (NativeCULong)scratchObject.Handle.ObjectId, buffer);
-                Assert.False(rv == CKR.CKR_OK && buffer.AsSpan().SequenceEqual(value),
-                    $"A session on the fixture's token reads the value of the scratch token's object {scratchObject.Handle.ObjectId}.");
-            }
-            Assert.Equal(2, CountLabelled(scratchSession, label));
-        }
-        finally
-        {
-            foreach (Pkcs11Object scratchObject in made)
-            {
-                scratchObject.Destroy();
-                scratchObject.Dispose();
-            }
-        }
+    // A public data object, a session or a token one.
+    private static Pkcs11Object CreatePublicWitness(Pkcs11Session session, string label, byte[] value, bool onToken)
+    {
+        using var template = ObjectTemplate.ForData().Label(label).Value(value)
+            .OnToken(onToken).Attribute(CKA.CKA_PRIVATE, false).Build();
+        return session.CreateObject(template);
     }
 
     /// <summary>

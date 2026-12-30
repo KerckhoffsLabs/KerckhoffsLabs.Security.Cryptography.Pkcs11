@@ -605,6 +605,19 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the PIN another process changes: see <see cref="SoftHsmLogsInWithAPinAnotherProcessSet"/>.</summary>
     public static bool PinSetByAnotherProcessAvailable => SoftHsmAvailable && SoftHsmLogsInWithAPinAnotherProcessSet;
+
+    /// <summary>
+    /// False while a session on one token reads, through <c>C_GetAttributeValue</c>, the value of an object made on
+    /// another token: SoftHSM2's object handles are the module's, not the token's, and its attribute functions look a
+    /// handle up without checking the object is on the session's token (<c>C_GetAttributeValue</c> in
+    /// <c>src/lib/SoftHSM.cpp</c>). C_FindObjects keeps to the session's token. PKCS#11 v3.2 §5.6.1: a session is with
+    /// one token; another token's handle is <c>CKR_OBJECT_HANDLE_INVALID</c> there.
+    /// SoftHsmQuirkTests.ObjectOfAnotherToken_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool SoftHsmKeepsEachTokensObjectsApart = false;
+
+    /// <summary>Gate for the case that reads one token's objects from another: see <see cref="SoftHsmKeepsEachTokensObjectsApart"/>.</summary>
+    public static bool TokenObjectScopeAvailable => SoftHsmAvailable && SoftHsmKeepsEachTokensObjectsApart;
 }
 
 /// <summary>

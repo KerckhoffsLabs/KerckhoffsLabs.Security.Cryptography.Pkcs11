@@ -27,10 +27,15 @@ public sealed class ObjectConformanceTests_FreeHsm(FreeHsmBackendFixture backend
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void CopyObject_KeepsTheAllowedMechanisms() => ObjectConformanceTestCases.Assert_CopyObject_KeepsTheAllowedMechanisms(_backend);
 
+    // FreeHSM refuses both: a private key made public with CKR_ATTRIBUTE_READ_ONLY.
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyLooseningChanges), MemberType = typeof(ObjectConformanceTestCases))]
-    public void CopyObject_Loosening_AnswersAsRecorded(string change) =>
-        ObjectConformanceTestCases.Assert_CopyObject_Loosening_AnswersAsRecorded(_backend, change, refused: false);
+    public void CopyObject_Loosening_AnswersAsRecorded(string change)
+    {
+        if (change == "CKA_DECRYPT to true" && !FreeHsmBackendFixture.FreeHsmRefusesAUsageChangeInACopyAsReadOnly)
+            Assert.Skip("FreeHSM refuses a widened usage in a copy with CKR_ATTRIBUTE_TYPE_INVALID (FreeHsmBackendFixture.FreeHsmRefusesAUsageChangeInACopyAsReadOnly).");
+        ObjectConformanceTestCases.Assert_CopyObject_Loosening_AnswersAsRecorded(_backend, change, refused: true);
+    }
 
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]
