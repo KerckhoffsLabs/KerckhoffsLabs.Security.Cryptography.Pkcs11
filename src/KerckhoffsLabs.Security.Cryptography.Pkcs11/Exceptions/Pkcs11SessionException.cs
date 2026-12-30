@@ -3,7 +3,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 
 /// <summary>
 /// Raised when a PKCS#11 call fails with a session-related return value
-/// (CKR_SESSION_*).
+/// (<see cref="Pkcs11ErrorCategory.Session"/>: CKR_SESSION_*).
 /// </summary>
 public sealed class Pkcs11SessionException : Pkcs11Exception
 {

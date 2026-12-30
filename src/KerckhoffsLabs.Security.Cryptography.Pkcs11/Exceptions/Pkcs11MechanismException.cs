@@ -3,7 +3,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 
 /// <summary>
 /// Raised when a PKCS#11 call fails because of a mechanism or key-function constraint
-/// (CKR_MECHANISM_*, CKR_KEY_FUNCTION_NOT_PERMITTED).
+/// (<see cref="Pkcs11ErrorCategory.Mechanism"/>): CKR_MECHANISM_INVALID, CKR_MECHANISM_PARAM_INVALID and
+/// CKR_KEY_FUNCTION_NOT_PERMITTED.
 /// </summary>
 /// <param name="returnValue">The PKCS#11 return value.</param>
 /// <param name="method">Name of the failing PKCS#11 method.</param>

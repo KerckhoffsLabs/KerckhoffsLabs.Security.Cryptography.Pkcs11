@@ -1199,6 +1199,35 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11TokenException
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11TokenException.Pkcs11TokenException(KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.CKR returnValue, string! method, string? message) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11UnclassifiedException
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11UnclassifiedException.Pkcs11UnclassifiedException(KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.CKR returnValue, string! method, string? message) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Unclassified = 0 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.General = 1 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Authentication = 2 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Session = 3 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Token = 4 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Mechanism = 5 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Key = 6 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Template = 7 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Object = 8 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Argument = 9 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Verification = 10 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.OperationState = 11 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.NotSupported = 12 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.LibraryState = 13 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory.Cancelled = 14 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits.None = 0 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits.Transient = 1 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits.InvalidatesSession = 2 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits.InvalidatesLogin = 4 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits.TokenGone = 8 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits.CallerError = 16 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11Exception.Category.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorCategory
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11Exception.Traits.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11ErrorTraits
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11KeyException
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11KeyException.Pkcs11KeyException(KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.CKR returnValue, string! method, string? message) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11TemplateException
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions.Pkcs11TemplateException.Pkcs11TemplateException(KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.CKR returnValue, string! method, string? message) -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.InterfaceFlags
 KerckhoffsLabs.Security.Cryptography.Pkcs11.InterfaceFlags.<Clone>$() -> KerckhoffsLabs.Security.Cryptography.Pkcs11.InterfaceFlags!
 KerckhoffsLabs.Security.Cryptography.Pkcs11.InterfaceFlags.Equals(KerckhoffsLabs.Security.Cryptography.Pkcs11.InterfaceFlags? other) -> bool

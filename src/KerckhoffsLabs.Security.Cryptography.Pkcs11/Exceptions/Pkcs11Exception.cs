@@ -10,9 +10,11 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 /// PKCS#11 native call.
 /// </summary>
 /// <remarks>
-/// Carries the PKCS#11 method name that failed and the underlying CKR. Typed subclasses
-/// (<c>Pkcs11AuthenticationException</c>, <c>Pkcs11SessionException</c>, etc.) categorize
-/// related CKR values so callers can catch by category.
+/// Carries the PKCS#11 method name that failed and the underlying CKR. Every CKR PKCS#11 v3.2 defines has a
+/// <see cref="Category"/> and <see cref="Traits"/>; typed subclasses (<see cref="Pkcs11AuthenticationException"/>,
+/// <see cref="Pkcs11SessionException"/>, <see cref="Pkcs11KeyException"/>, <see cref="Pkcs11TemplateException"/>, etc.)
+/// stand for the categories callers most often catch, and <see cref="Pkcs11UnclassifiedException"/> carries the rest,
+/// told apart by <see cref="Category"/>.
 ///
 /// Derives from <see cref="CryptographicException"/> because the BCL-shaped façades
 /// (<c>RSAPkcs11</c>, <c>ECDsaPkcs11</c>, <c>MLDsaPkcs11</c>, <c>HMACPkcs11</c>) are documented as
@@ -24,7 +26,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 ///
 /// The library raises these from its PKCS#11 call sites; the CKR-to-subclass routing is not part
 /// of the public surface, so which subclass a code maps to can be refined without a breaking change
-/// to any caller other than a <see langword="catch"/>.
+/// to any caller other than a <see langword="catch"/>. Code that must branch on a cause it can name tests
+/// <see cref="Category"/>, <see cref="Traits"/> or <see cref="ReturnValue"/>, which do not move.
 /// </remarks>
 public abstract class Pkcs11Exception : CryptographicException
 {
@@ -51,10 +54,39 @@ public abstract class Pkcs11Exception : CryptographicException
     /// <summary>Name of the PKCS#11 method whose return value triggered this exception.</summary>
     public string Method { get; }
 
+    /// <summary>
+    /// What <see cref="ReturnValue"/> is about, by the specification's meaning of the code;
+    /// <see cref="Pkcs11ErrorCategory.Unclassified"/> for a vendor-defined code or one newer than this library.
+    /// </summary>
+    /// <remarks>
+    /// For an exception the library raises without a module's code (<see cref="ReturnValue"/> is
+    /// <see cref="CKR.CKR_OK"/>, as for <see cref="Pkcs11ObjectNotFoundException"/>), the category of its type.
+    /// </remarks>
+    public Pkcs11ErrorCategory Category
+        => ReturnValue == CKR.CKR_OK ? ExceptionMapper.CategoryOf(this) : ExceptionMapper.Classify(ReturnValue).Category;
+
+    /// <summary>
+    /// What <see cref="ReturnValue"/> implies for retrying, and for the session and login it was returned on;
+    /// <see cref="Pkcs11ErrorTraits.None"/> for a code this library does not know.
+    /// </summary>
+    /// <remarks>
+    /// Hints, not guarantees: see <see cref="Pkcs11ErrorTraits"/>. No authentication code is
+    /// <see cref="Pkcs11ErrorTraits.Transient"/>: never retry a login on a trait.
+    /// </remarks>
+    public Pkcs11ErrorTraits Traits => ExceptionMapper.Classify(ReturnValue).Traits;
+
+    // The runtime's convention for a native failure (CryptoThrowHelper, the OpenSSL error string): a message that says
+    // what failed. Here: the method, the code, and what its name does not say. Never a secret: the table's descriptions
+    // name none, and a caller's message is checked by its call site.
     private static string BuildMessage(string method, CKR returnValue, string? message)
     {
         ArgumentNullException.ThrowIfNull(method);
-        return message ?? $"PKCS#11 method {method} returned {FormatReturnValue(returnValue)}";
+        if (message is not null)
+            return message;
+        string description = ExceptionMapper.Classify(returnValue).Description;
+        return description.Length == 0
+            ? $"PKCS#11 method {method} returned {FormatReturnValue(returnValue)}."
+            : $"PKCS#11 method {method} returned {FormatReturnValue(returnValue)}: {description}.";
     }
 
     // Vendor-defined and not-yet-known codes have no enum name; render them as hex (the form
