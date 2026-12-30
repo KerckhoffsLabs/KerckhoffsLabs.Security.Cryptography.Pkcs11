@@ -109,8 +109,14 @@ internal static class SharedTokenTestCases
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
         foreach (ObjectHandle handle in session.FindAllObjects([attrLabel]))
         {
-            try { session.DestroyObject(handle); }
-            catch (Pkcs11Exception) { }
+            try
+            {
+                session.DestroyObject(handle);
+            }
+            catch (Pkcs11Exception ex)
+            {
+                TestContext.Current.SendDiagnosticMessage($"Cleanup could not destroy an object labelled '{label}': {ex.Message}");
+            }
         }
     }
 }
