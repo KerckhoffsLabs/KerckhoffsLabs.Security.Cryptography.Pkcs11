@@ -60,35 +60,31 @@ public sealed class SecureDefaultsAreAddedTests
     // stays the caller's to free, and each one owns an unmanaged buffer.
     private static List<(ulong Type, byte[] Value)> GenerateWith(params ObjectAttribute[] attributes)
     {
+        using var owned = new CallerAttributes(attributes);
         using var fake = new TemplateCapturingFake();
-        try
-        {
-            using var session = fake.CreateSession(1);
+        using (var session = fake.CreateSession(1))
             session.GenerateKey(new Mechanism(CKM.CKM_AES_KEY_GEN), [.. attributes]);
-        }
-        finally
-        {
-            foreach (ObjectAttribute attribute in attributes)
-                attribute.Dispose();
-        }
         return fake.Captured;
     }
 
     // C_CreateObject with the caller's attributes, under the default policy or the one given.
     private static List<(ulong Type, byte[] Value)> CreateWith(ICryptoPolicy? policy, params ObjectAttribute[] attributes)
     {
+        using var owned = new CallerAttributes(attributes);
         using var fake = new TemplateCapturingFake();
-        try
-        {
-            using var session = fake.CreateSession(1, policy: policy);
+        using (var session = fake.CreateSession(1, policy: policy))
             session.CreateObject([.. attributes]);
-        }
-        finally
+        return fake.Captured;
+    }
+
+    // The caller's attributes, freed when the helper returns: the session frees only the defaults it adds.
+    private sealed class CallerAttributes(ObjectAttribute[] attributes) : IDisposable
+    {
+        public void Dispose()
         {
             foreach (ObjectAttribute attribute in attributes)
                 attribute.Dispose();
         }
-        return fake.Captured;
     }
 
     private static bool BoolAttribute(List<(ulong Type, byte[] Value)> template, CKA type)
