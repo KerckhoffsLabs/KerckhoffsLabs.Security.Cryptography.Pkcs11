@@ -10,8 +10,10 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 /// </summary>
 /// <remarks>
 /// <c>ulNonceLen</c> is written in bytes, as NSS, Kryoptic and FreeHSM read it. The v3.2 text gives it in bits, and
-/// SoftHSM2 reads it so: pass <c>nonceLengthInBits</c> for such a module. <see cref="Algorithms.ChaCha20Poly1305Pkcs11"/>
-/// learns which form a module takes the first time it is used against it.
+/// SoftHSM2 reads it so: pass <c>nonceLengthInBits</c> for such a module, or set
+/// <see cref="Pkcs11ModuleBehavior.ChaCha20Poly1305NonceLengthInBits"/>. <see cref="Algorithms.ChaCha20Poly1305Pkcs11"/>
+/// probes for the form a module takes the first time it is used against it, and a completed single-part
+/// <c>CKM_CHACHA20_POLY1305</c> call teaches the library the form it was given in.
 /// </remarks>
 public sealed class CkmSalsa20ChaCha20Poly1305Params : MechanismParameters
 {
@@ -48,6 +50,9 @@ public sealed class CkmSalsa20ChaCha20Poly1305Params : MechanismParameters
         _aadBytes = aad.IsEmpty ? [] : aad.ToArray();
         _nonceLengthInBits = nonceLengthInBits;
     }
+
+    /// <summary>Whether <c>ulNonceLen</c> is written in bits.</summary>
+    internal bool NonceLengthInBits => _nonceLengthInBits;
 
     /// <inheritdoc/>
     internal override Pkcs11ParameterBlock BuildMarshalable(MechanismParameterScope scope)

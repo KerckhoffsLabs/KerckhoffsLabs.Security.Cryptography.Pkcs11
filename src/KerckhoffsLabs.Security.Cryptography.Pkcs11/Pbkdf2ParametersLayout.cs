@@ -2,7 +2,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11;
 
 /// <summary>
 /// Which structure a module receives as the <c>CKM_PKCS5_PBKD2</c> mechanism parameter; see
-/// <see cref="Pkcs11LibraryOptions.Pbkdf2ParametersLayout"/>.
+/// <see cref="Pkcs11ModuleBehavior.Pbkdf2ParametersLayout"/>.
 /// </summary>
 /// <remarks>
 /// <para>

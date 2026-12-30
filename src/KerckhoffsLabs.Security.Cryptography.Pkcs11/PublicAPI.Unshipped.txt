@@ -2484,3 +2484,55 @@ KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.MaxSessions
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.Pkcs11SessionPoolOptions() -> void
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.WaitTimeout.get -> System.TimeSpan
 KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11SessionPoolOptions.WaitTimeout.init -> void
+~override KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Equals(object obj) -> bool
+~override KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.ToString() -> string
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior.ChaCha20Poly1305NonceLengthInBits.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<bool>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior.Configured.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior.GcmSendsIvBits.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<bool>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior.GetDecryptWantsInputSizedOutput(ulong slotId, KerckhoffsLabs.Security.Cryptography.Pkcs11.Common.CKM mechanism) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<bool>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior.GetPbkdf2ParametersLayout(ulong slotId) -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<KerckhoffsLabs.Security.Cryptography.Pkcs11.Pbkdf2ParametersLayout>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior.MlKemDecapsulateTemplateIncludesValueLen.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<bool>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11Library.EffectiveModuleBehavior.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11EffectiveModuleBehavior!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LibraryOptions.ModuleBehavior.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11LibraryOptions.ModuleBehavior.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.<Clone>$() -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior!
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.ChaCha20Poly1305NonceLengthInBits.get -> bool?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.ChaCha20Poly1305NonceLengthInBits.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.DecryptWantsInputSizedOutput.get -> bool?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.DecryptWantsInputSizedOutput.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.Equals(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior? other) -> bool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.GcmSendsIvBits.get -> bool?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.GcmSendsIvBits.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.MaximumInterfaceVersion.get -> System.Version?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.MaximumInterfaceVersion.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.MlKemDecapsulateTemplateIncludesValueLen.get -> bool?
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.MlKemDecapsulateTemplateIncludesValueLen.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.Pbkdf2ParametersLayout.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pbkdf2ParametersLayout
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.Pbkdf2ParametersLayout.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.Pkcs11ModuleBehavior() -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource.Detected = 2 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource.Explicit = 1 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource.Learned = 3 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource.Unresolved = 0 -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Deconstruct(out T Value, out KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource Source) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Equals(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T> other) -> bool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.IsResolved.get -> bool
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Pkcs11ModuleFact() -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Pkcs11ModuleFact(T Value, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource Source) -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Source.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehaviorSource
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Source.init -> void
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Value.get -> T
+KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.Value.init -> void
+override KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.Equals(object? obj) -> bool
+override KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.GetHashCode() -> int
+override KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.ToString() -> string!
+override KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.GetHashCode() -> int
+static KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.Default.get -> KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior!
+static KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.operator ==(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior? left, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior? right) -> bool
+static KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior.operator !=(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior? left, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleBehavior? right) -> bool
+static KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.operator ==(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T> left, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T> right) -> bool
+static KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T>.operator !=(KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T> left, KerckhoffsLabs.Security.Cryptography.Pkcs11.Pkcs11ModuleFact<T> right) -> bool

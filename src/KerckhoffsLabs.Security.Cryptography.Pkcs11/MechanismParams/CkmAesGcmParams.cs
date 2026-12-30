@@ -52,7 +52,8 @@ public sealed class CkmAesGcmParams : MechanismParameters
             // bound through a v3.x interface implements the reconciled layout, where ulIvBits is the
             // IV length in bits: NSS 3.52 and later reject the call unless it equals ulIvLen * 8, and
             // SoftHSM, Kryoptic and OpenCryptoki accept that value. So the IV length in bits for a
-            // v3.x module, and 0 for a v2.x one or when the call has no session to ask.
+            // v3.x module, and 0 for a v2.x one or when the call has no session to ask, unless
+            // Pkcs11ModuleBehavior.GcmSendsIvBits sets it (SendsGcmIvBits).
             IvBits = scope is SessionParameterScope session && session.Session.SendsGcmIvBits
                 ? (NativeCULong)((ulong)_ivBytes.Length * 8)
                 : (NativeCULong)0,

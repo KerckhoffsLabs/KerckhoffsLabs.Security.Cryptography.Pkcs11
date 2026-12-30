@@ -974,7 +974,7 @@ public sealed class Pkcs11Slot : IEquatable<Pkcs11Slot>
                 policy.Name);
 
             LowLevelPkcs11Library calls = anchor ? _pkcs11Library.ForSessionOutlivingItsLoad() : _pkcs11Library;
-            return new Pkcs11SessionCore(calls, _slotId, sessionHandle, _logger, policy);
+            return new Pkcs11SessionCore(calls, _slotId, sessionHandle, _logger, policy, _library.Behavior);
         }
         catch
         {

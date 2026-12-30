@@ -23,7 +23,7 @@ public sealed class KnownAnswerTests_SoftHsm(SoftHsmBackendFixture f)
 
     [Fact(SkipUnless = nameof(SoftHsmAvailable), Skip = "Requires " + nameof(SoftHsmAvailable))]
     public void ChaCha20Poly1305_Kat() => KnownAnswerTestCases.Assert_ChaCha20Poly1305_Kat(_backend,
-        nonceLengthInBits: !SoftHsmBackendFixture.SoftHsmTakesAChaCha20Poly1305NonceLengthInBytes);
+        nonceLengthInBits: SoftHsmBackendFixture.DeclaredModuleBehavior.ChaCha20Poly1305NonceLengthInBits is true);
 
     [Fact(SkipUnless = nameof(SoftHsmAvailable), Skip = "Requires " + nameof(SoftHsmAvailable))]
     public void HmacSha384_Kat() => KnownAnswerTestCases.Assert_HmacSha384_Kat(_backend);

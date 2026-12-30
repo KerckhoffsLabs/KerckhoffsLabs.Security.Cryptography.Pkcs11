@@ -41,5 +41,5 @@ public sealed class MLKemPkcs11Tests_WolfPkcs11(WolfPkcs11BackendFixture backend
 
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     public void Decapsulate_CachesValueLenQuirkPerLibrary() =>
-        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, expectedOmitsValueLen: false);
+        MLKemPkcs11TestCases.Assert_Decapsulate_CachesValueLenQuirkPerLibrary(_backend, WolfPkcs11BackendFixture.DeclaredModuleBehavior);
 }

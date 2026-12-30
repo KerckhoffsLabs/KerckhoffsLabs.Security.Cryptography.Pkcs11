@@ -6,6 +6,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Quirks;
 
 // MLKem (FIPS 203) is an evaluation-only BCL API (SYSLIB5006); suppress here.
 #pragma warning disable SYSLIB5006
@@ -274,9 +275,10 @@ public sealed class MLKemPkcs11Tests_Managed
 
     // Opens a session over the given managed token under AllowInsecure, generates an ML-KEM-768 key
     // pair, and runs the body with a ciphertext for the key made off the token.
-    private static void WithMisbehavingToken(ManagedSoftToken token, Action<Pkcs11Session, MLKemPkcs11, byte[]> body)
+    private static void WithMisbehavingToken(ManagedSoftToken token, Action<Pkcs11Session, MLKemPkcs11, byte[]> body,
+        Pkcs11LibraryOptions? options = null)
     {
-        using var library = token.Load();
+        using var library = token.Load(options);
         using var session = ManagedToken.OpenSession(library);
         using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
         using var key = GenerateMlKem(session, CkpMlKem.CKP_ML_KEM_768);
@@ -294,13 +296,13 @@ public sealed class MLKemPkcs11Tests_Managed
         WithMisbehavingToken(new ManagedSoftToken { DecapsulateRejectsValueLen = true }, (session, mlkem, _) =>
         {
             mlkem.Encapsulate(out byte[] ciphertext, out byte[] sharedSecret);
-            Assert.Null(session.Library.MlKemDecapsulateOmitsValueLen);
+            Assert.Null(session.Library.MlKemDecapsulateOmitsValueLen());
 
             Assert.Equal(sharedSecret, mlkem.Decapsulate(ciphertext));
-            Assert.True(session.Library.MlKemDecapsulateOmitsValueLen);
+            Assert.True(session.Library.MlKemDecapsulateOmitsValueLen());
 
             Assert.Equal(sharedSecret, mlkem.Decapsulate(ciphertext));
-            Assert.True(session.Library.MlKemDecapsulateOmitsValueLen);
+            Assert.True(session.Library.MlKemDecapsulateOmitsValueLen());
         });
 
     [Theory(SkipUnless = nameof(MLKem.IsSupported), SkipType = typeof(MLKem), Skip = "Requires " + nameof(MLKem.IsSupported))]
@@ -488,4 +490,28 @@ public sealed class MLKemPkcs11Tests_Managed
         var ex = Assert.Throws<ArgumentException>(() => new MLKemPkcs11(key));
         Assert.Equal("key", ex.ParamName);
     }
+
+    // Set explicitly, the template form is used as given: a token that refuses CKA_VALUE_LEN decapsulates at once
+    // when told to leave it out, and the snapshot says it was set.
+    [Fact(SkipUnless = nameof(MLKem.IsSupported), SkipType = typeof(MLKem), Skip = "Requires " + nameof(MLKem.IsSupported))]
+    public void Decapsulate_TemplateFormSetExplicitly_IsUsedAsGiven() =>
+        WithMisbehavingToken(new ManagedSoftToken { DecapsulateRejectsValueLen = true }, (session, mlkem, _) =>
+        {
+            mlkem.Encapsulate(out byte[] ciphertext, out byte[] sharedSecret);
+            Assert.Equal(sharedSecret, mlkem.Decapsulate(ciphertext));
+            Assert.Equal(new Pkcs11ModuleFact<bool>(false, Pkcs11ModuleBehaviorSource.Explicit),
+                session.Library.EffectiveModuleBehavior.MlKemDecapsulateTemplateIncludesValueLen);
+        }, new Pkcs11LibraryOptions { ModuleBehavior = new() { MlKemDecapsulateTemplateIncludesValueLen = false } });
+
+    // The explicit layer wins even where it is wrong: told to give CKA_VALUE_LEN, the library does not fall back
+    // when the token refuses it.
+    [Fact(SkipUnless = nameof(MLKem.IsSupported), SkipType = typeof(MLKem), Skip = "Requires " + nameof(MLKem.IsSupported))]
+    public void Decapsulate_ValueLenSetExplicitly_OnATokenThatRefusesIt_IsNotRetried() =>
+        WithMisbehavingToken(new ManagedSoftToken { DecapsulateRejectsValueLen = true }, (_, mlkem, _) =>
+        {
+            mlkem.Encapsulate(out byte[] ciphertext, out _);
+            var ex = Assert.ThrowsAny<Exception>(() => mlkem.Decapsulate(ciphertext));
+            Pkcs11Exception pkcs11 = ex as Pkcs11Exception ?? Assert.IsAssignableFrom<Pkcs11Exception>(ex.InnerException);
+            Assert.Equal(CKR.CKR_ATTRIBUTE_READ_ONLY, pkcs11.ReturnValue);
+        }, new Pkcs11LibraryOptions { ModuleBehavior = new() { MlKemDecapsulateTemplateIncludesValueLen = true } });
 }

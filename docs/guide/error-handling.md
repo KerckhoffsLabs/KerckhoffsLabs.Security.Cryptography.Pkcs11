@@ -147,6 +147,7 @@ the module claims in `C_GetInfo`. The two differ for a module that claims v3.0 b
 `Pkcs11LibraryOptions.MaximumInterfaceVersion` caps the negotiation: with `new Version(3, 0)` the library asks for no
 newer interface than v3.0, and with `new Version(2, 40)` it binds `C_GetFunctionList` only. Use it for a module whose
 newer interface is broken, or to test that code works against an older module. The cap applies to that load only.
+It is one of the module-behaviour facts described in [Modules that depart from the standard](module-behavior.md).
 
 ## Choosing what to do next
 

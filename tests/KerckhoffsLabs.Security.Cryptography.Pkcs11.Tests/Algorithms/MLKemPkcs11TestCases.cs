@@ -4,6 +4,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Quirks;
 
 // MLKem (FIPS 203) export-to-PKCS#8 etc. are evaluation-only BCL APIs (SYSLIB5006); suppress here.
 #pragma warning disable SYSLIB5006
@@ -159,7 +160,7 @@ internal static class MLKemPkcs11TestCases
             Assert.Throws<CryptoPolicyViolationException>(() => mlkem.ExportPkcs8PrivateKey()));
 
     // Regression guard for MLKemPkcs11's per-library CKA_VALUE_LEN quirk cache
-    // (Pkcs11Library.MlKemDecapsulateOmitsValueLen): every other case above decapsulates at most once
+    // (Pkcs11ModuleBehavior.MlKemDecapsulateTemplateIncludesValueLen): every other case above decapsulates at most once
     // per key/session, so none of them exercises the *cached* branch of DecapsulateCore's switch
     // (`bool omit => DecapsulateWith(...)`) at all -- only DecapsulateProbing's first-call path. A bug
     // that swapped the two outcomes in DecapsulateProbing (recording `true` where SoftHSM's rejection
@@ -167,19 +168,22 @@ internal static class MLKemPkcs11TestCases
     // first call always tries the same order regardless of what gets cached; only a second call reading
     // the wrong cached value back would fail, and would fail loudly with a token-level error rather than
     // a wrong shared secret. Decapsulating twice against the same key forces both branches and pins the
-    // exact per-backend value, per the divergence documented on MlKemDecapsulateOmitsValueLen itself.
-    internal static void Assert_Decapsulate_CachesValueLenQuirkPerLibrary(IPkcs11Backend backend, bool expectedOmitsValueLen) =>
+    // exact per-backend value, per the divergence documented on Pkcs11ModuleBehavior.MlKemDecapsulateTemplateIncludesValueLen.
+    // The form expected is the backend's declared one (its fixture's DeclaredModuleBehavior), the declaration
+    // ModuleBehaviorTestCases also asserts.
+    internal static void Assert_Decapsulate_CachesValueLenQuirkPerLibrary(IPkcs11Backend backend, Pkcs11ModuleBehavior declared) =>
         WithMlKem(backend, CkpMlKem.CKP_ML_KEM_768, (session, mlkem) =>
         {
+            bool expectedOmitsValueLen = !Assert.IsType<bool>(declared.MlKemDecapsulateTemplateIncludesValueLen);
             using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
             mlkem.Encapsulate(out byte[] ciphertext, out byte[] sharedSecretEnc);
 
             byte[] first = mlkem.Decapsulate(ciphertext);
             Assert.Equal(sharedSecretEnc, first);
-            Assert.Equal(expectedOmitsValueLen, session.Library.MlKemDecapsulateOmitsValueLen);
+            Assert.Equal(expectedOmitsValueLen, session.Library.MlKemDecapsulateOmitsValueLen());
 
             byte[] second = mlkem.Decapsulate(ciphertext);
             Assert.Equal(sharedSecretEnc, second);
-            Assert.Equal(expectedOmitsValueLen, session.Library.MlKemDecapsulateOmitsValueLen);
+            Assert.Equal(expectedOmitsValueLen, session.Library.MlKemDecapsulateOmitsValueLen());
         });
 }

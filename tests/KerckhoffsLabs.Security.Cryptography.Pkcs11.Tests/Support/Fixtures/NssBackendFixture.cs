@@ -28,6 +28,36 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 /// </summary>
 public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 {
+    /// <summary>
+    /// What the library detects and learns about the vendored NSS softoken, declared as a <see cref="Pkcs11ModuleBehavior"/>:
+    /// <c>ModuleBehaviorTests_Nss</c> makes the calls that resolve each fact and fails when
+    /// <see cref="Pkcs11Library.EffectiveModuleBehavior"/> differs, so a vendor fix trips it; the declaration also
+    /// renders NSS's row of <c>docs/guide/module-behavior.md</c>. <see langword="null"/> marks a fact the module leaves
+    /// unresolved. Softoken reads the original <c>CK_PKCS5_PBKD2_PARAMS</c> before 3.114, and is recognized by the
+    /// manufacturer and version of its slots.
+    /// </summary>
+    public static Pkcs11ModuleBehavior DeclaredModuleBehavior { get; } = new()
+    {
+        GcmSendsIvBits = true,
+        ChaCha20Poly1305NonceLengthInBits = false,
+        MlKemDecapsulateTemplateIncludesValueLen = true,
+        Pbkdf2ParametersLayout = Pbkdf2ParametersLayout.PasswordLengthByValue,
+    };
+
+    /// <summary>
+    /// What the library resolves on the NSS 3.51 leg, a v2.40 module bound through <c>C_GetFunctionList</c> that reads
+    /// the original <c>CK_PKCS5_PBKD2_PARAMS</c> (see <see cref="DeclaredModuleBehavior"/>).
+    /// </summary>
+    public static Pkcs11ModuleBehavior DeclaredModuleBehaviorOnV240Leg { get; } = new()
+    {
+        GcmSendsIvBits = false,
+        Pbkdf2ParametersLayout = Pbkdf2ParametersLayout.PasswordLengthByReference,
+    };
+
+    /// <summary>The declaration for the softoken this run loads.</summary>
+    public Pkcs11ModuleBehavior ExpectedModuleBehavior
+        => Integration.Compat.NssV240ComplianceTests.ExpectV240 ? DeclaredModuleBehaviorOnV240Leg : DeclaredModuleBehavior;
+
     public string LibraryPath { get; }
     public Pkcs11Library Library { get; } = null!;
     public NativeCULong SlotId { get; }

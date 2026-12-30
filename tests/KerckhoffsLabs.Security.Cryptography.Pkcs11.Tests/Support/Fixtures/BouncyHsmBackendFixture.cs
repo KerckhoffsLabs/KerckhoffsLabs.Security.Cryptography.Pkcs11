@@ -24,6 +24,20 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 /// </summary>
 public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
 {
+    /// <summary>
+    /// What the library detects and learns about this module, declared as a <see cref="Pkcs11ModuleBehavior"/>:
+    /// <c>ModuleBehaviorTests_BouncyHsm</c> makes the calls that resolve each fact and fails when
+    /// <see cref="Pkcs11Library.EffectiveModuleBehavior"/> differs, so a vendor fix trips it; the declaration also
+    /// renders this backend's row of <c>docs/guide/module-behavior.md</c>. <see langword="null"/> marks a fact the module
+    /// leaves unresolved.
+    /// </summary>
+    public static Pkcs11ModuleBehavior DeclaredModuleBehavior { get; } = new()
+    {
+        GcmSendsIvBits = true,
+        ChaCha20Poly1305NonceLengthInBits = false,
+        MlKemDecapsulateTemplateIncludesValueLen = true,
+    };
+
     private readonly BouncyHsmServer? _server;
 
     public string LibraryPath { get; } = string.Empty;

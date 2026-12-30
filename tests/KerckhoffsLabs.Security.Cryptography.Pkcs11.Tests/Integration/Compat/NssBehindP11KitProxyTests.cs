@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Quirks;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
 
@@ -70,7 +71,7 @@ public sealed class NssBehindP11KitProxyTests
         Assert.Equal(Rfc2898DeriveBytes.Pbkdf2(password, salt, 4096, HashAlgorithmName.SHA256, 32), actual);
         Assert.Equal(
             slotInfo.HardwareVersion is { Major: 3, Minor: < 114 },
-            library.LowLevelLibrary!.Pbkdf2PasswordLengthByReferenceBySlot[slot.SlotId.Value]);
+            library.Pbkdf2PasswordLengthByReference(slot.SlotId.Value));
     }
 
     // Loads the proxy with a user configuration that adds the NSS under test as a module, then puts

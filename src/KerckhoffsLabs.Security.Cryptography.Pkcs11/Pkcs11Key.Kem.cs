@@ -124,15 +124,15 @@ public sealed partial class Pkcs11Key
             RequireKemSecretArguments(mechanism, ciphertext, sharedSecret);
 
             using SecretReadBack readBack = _session.BeginReadBack(KeyMaterialExportKind.KemSharedSecret, this);
-            Pkcs11Library library = _session.Library;
+            ModuleBehaviorState behavior = _session.Library.Behavior;
             int length = sharedSecret.Length;
             // A span cannot be captured; the ciphertext is public, so a copy is harmless.
             byte[] ct = ciphertext.ToArray();
             byte[] value = readBack.Read(
-                grant => library.MlKemDecapsulateOmitsValueLen switch
+                grant => behavior.MlKemDecapsulateTemplateIncludesValueLen switch
                 {
-                    bool omit => DecapsulateSecretKey(mechanism, ct, length, includeValueLen: !omit, grant),
-                    null => DecapsulateSecretKeyProbing(mechanism, ct, length, library, grant),
+                    bool include => DecapsulateSecretKey(mechanism, ct, length, includeValueLen: include, grant),
+                    null => DecapsulateSecretKeyProbing(mechanism, ct, length, behavior, grant),
                 },
                 length,
                 KemSecretFailures);
@@ -146,21 +146,21 @@ public sealed partial class Pkcs11Key
     }
 
     // First decapsulation against a module: try the conventional CKA_VALUE_LEN form, fall back to omitting it on
-    // SoftHSM's read-only rejection, and record the form that worked on the library so later calls skip the probe
+    // SoftHSM's read-only rejection, and record the form that worked on the binding so later calls skip the probe
     // (and its failed, side-effect-free first attempt).
     private Pkcs11Key DecapsulateSecretKeyProbing(
-        Mechanism mechanism, byte[] ciphertext, int length, Pkcs11Library library, KeyMaterial.IReadBackGrant readBack)
+        Mechanism mechanism, byte[] ciphertext, int length, ModuleBehaviorState behavior, KeyMaterial.IReadBackGrant readBack)
     {
         try
         {
             Pkcs11Key sharedKey = DecapsulateSecretKey(mechanism, ciphertext, length, includeValueLen: true, readBack);
-            library.MlKemDecapsulateOmitsValueLen = false;
+            behavior.LearnMlKemDecapsulateTemplateIncludesValueLen(true);
             return sharedKey;
         }
         catch (Pkcs11Exception ex) when (ex.ReturnValue == CKR.CKR_ATTRIBUTE_READ_ONLY)
         {
             Pkcs11Key sharedKey = DecapsulateSecretKey(mechanism, ciphertext, length, includeValueLen: false, readBack);
-            library.MlKemDecapsulateOmitsValueLen = true;
+            behavior.LearnMlKemDecapsulateTemplateIncludesValueLen(false);
             return sharedKey;
         }
     }
