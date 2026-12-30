@@ -63,7 +63,7 @@ public sealed class ProtectedAuthenticationPathTests(MockBackendFixture f)
         // Pkcs11Login.InitUserPinWithPinpad makes on the SO login's anchor; that public path is
         // LoginInitUserPinWithPinpad_NoPinpad_RefusedBeforeTheModule below.
         using var soPin = new SecurePin(_backend.SoPin.Span);
-        session.SendLogin(CKU.CKU_SO, soPin.Pin);
+        session.SendLogin(CKU.CKU_SO, SecretBytes.Of(soPin));
 
         AssertRefusedNoPinpad(() => session.SendInitPin(default));
     }

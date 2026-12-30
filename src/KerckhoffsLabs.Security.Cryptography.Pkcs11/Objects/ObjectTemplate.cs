@@ -38,11 +38,9 @@ public sealed class ObjectTemplate : IDisposable
     }
 
     // NOTE: no finalizer, deliberately. A template aggregates ObjectAttribute instances; it does not
-    // own their buffers. Finalizing it would free memory that live attributes still describe — an
-    // attribute handed to a native call outlives the template it came from, because marshalling
-    // copies the CK_ATTRIBUTE structs and drops the reference to the template itself. The safety net
-    // belongs on ObjectAttribute, which owns the buffer and is the right reachability to key on;
-    // it has a finalizer for exactly that reason.
+    // own their buffers. The safety net belongs on each attribute's value buffer (SafeNativeBuffer), which
+    // owns the memory and has a critical finalizer; a native call lent the attributes holds a counted use
+    // of each buffer (TemplateLease), so neither a disposal nor a finalizer frees one under the call.
 
     /// <summary>Begins a fluent template for a secret (symmetric) key of the given type.</summary>
     public static SecretKeyTemplateBuilder ForSecretKey(CKK keyType) => new(keyType);

@@ -146,8 +146,11 @@ public sealed class CkmPkcs5Pbkd2Params : MechanismParameters
     /// <see cref="CK_PKCS5_PBKD2_PARAMS2"/> where both layouts have the same size.</exception>
     internal override Pkcs11ParameterBlock BuildMarshalable(MechanismParameterScope scope)
     {
-        // Read straight from the caller's password into the scope, whose memory is zeroed when the call returns.
-        ReadOnlySpan<byte> password = _borrowedPassword is { } borrowed ? borrowed.Password : _password;
+        // Read straight from the caller's password into the scope, whose memory is zeroed when the call returns. A
+        // borrowed password is read under one use, so a disposal on another thread meanwhile zeroes it only once
+        // copied, never half way through the copy.
+        using SecretLease? use = _borrowedPassword?.Acquire();
+        ReadOnlySpan<byte> password = use is null ? _password : use.Bytes;
 
         // A module that reads the original structure gets ulPasswordLen through a pointer (see the type remarks).
         if (scope is SessionParameterScope session && session.Session.ResolvePbkdf2PasswordLengthByReference())

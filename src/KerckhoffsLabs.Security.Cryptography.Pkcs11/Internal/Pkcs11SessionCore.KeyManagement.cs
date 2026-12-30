@@ -43,14 +43,11 @@ internal sealed partial class Pkcs11SessionCore
         using var scope = new SessionParameterScope(this);
         CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
 
-        CK_ATTRIBUTE[]? template = BuildTemplate(attributes);
+        using TemplateLease template = TemplateLease.Of(attributes);
 
-        CKR rv = _pkcs11Library.C_GenerateKey(_sessionId, in ckMechanism, template, out NativeCULong keyId);
+        CKR rv = _pkcs11Library.C_GenerateKey(_sessionId, in ckMechanism, template.Template, out NativeCULong keyId);
         ThrowIfError(rv, OpGenerateKey);
         RecordCreated(keyId);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
 
         mechanism.AbsorbOutput(mechParams);
 
@@ -115,21 +112,17 @@ internal sealed partial class Pkcs11SessionCore
         using var scope = new SessionParameterScope(this);
         CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
 
-        CK_ATTRIBUTE[]? publicKeyTemplate = BuildTemplate(publicKeyAttributes);
-        CK_ATTRIBUTE[]? privateKeyTemplate = BuildTemplate(privateKeyAttributes);
+        using TemplateLease publicKeyTemplate = TemplateLease.Of(publicKeyAttributes);
+        using TemplateLease privateKeyTemplate = TemplateLease.Of(privateKeyAttributes);
 
         // One native call, never retried here. §11.1.1 says a CKR_FUNCTION_FAILED call might succeed if
         // repeated, not that the failed one left nothing behind: a token can refuse a pair and keep the half
         // it made first (SoftHSM2 does, ObjectConformanceTests.SoftHsm2), so each silent retry could add an
         // orphan with the caller's label. Whether to retry, and what to clean up first, is the caller's call.
-        CKR rv = _pkcs11Library.C_GenerateKeyPair(_sessionId, in ckMechanism, publicKeyTemplate, privateKeyTemplate, out NativeCULong publicKeyId, out NativeCULong privateKeyId);
+        CKR rv = _pkcs11Library.C_GenerateKeyPair(_sessionId, in ckMechanism, publicKeyTemplate.Template, privateKeyTemplate.Template, out NativeCULong publicKeyId, out NativeCULong privateKeyId);
         ThrowIfError(rv, OpGenerateKeyPair);
         RecordCreated(publicKeyId);
         RecordCreated(privateKeyId);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(publicKeyAttributes);
-        GC.KeepAlive(privateKeyAttributes);
 
         mechanism.AbsorbOutput(mechParams);
 
@@ -253,7 +246,7 @@ internal sealed partial class Pkcs11SessionCore
         // template builders establish. Append CKA_SENSITIVE=true / CKA_EXTRACTABLE=false when the
         // caller omitted them; an explicit insecure value requires a policy that permits it (throws otherwise).
         using ReadOnlyDisposableList<ObjectAttribute> secureDefaults = BuildSecureKeyDefaults(attributes, null);
-        CK_ATTRIBUTE[]? template = BuildTemplateWithDefaults(attributes, secureDefaults);
+        using TemplateLease template = TemplateLease.Of(attributes, secureDefaults);
 
         // Unwrap templates often omit CKA_VALUE_LEN (SoftHSM rejects it there): the size is then judged on
         // the key the token unwrapped, below.
@@ -262,13 +255,9 @@ internal sealed partial class Pkcs11SessionCore
         // After every policy check, the template's included.
         checkInput?.Invoke(wrappedKey);
 
-        CKR rv = _pkcs11Library.C_UnwrapKey(_sessionId, in ckMechanism, (NativeCULong)(unwrappingKeyHandle.ObjectId), wrappedKey, template, out NativeCULong unwrappedKey);
+        CKR rv = _pkcs11Library.C_UnwrapKey(_sessionId, in ckMechanism, (NativeCULong)(unwrappingKeyHandle.ObjectId), wrappedKey, template.Template, out NativeCULong unwrappedKey);
         ThrowIfError(rv, OpUnwrapKey);
         RecordCreated(unwrappedKey);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
-        GC.KeepAlive(secureDefaults);
 
         mechanism.AbsorbOutput(mechParams);
 
@@ -471,16 +460,11 @@ internal sealed partial class Pkcs11SessionCore
 
         using var scope = new SessionParameterScope(this) { AdditionalDerivedKeyDefaults = siblingDefaults };
         CK_MECHANISM ckMechanism = mechanism.Marshal(scope, out Pkcs11ParameterBlock? mechParams);
-        CK_ATTRIBUTE[]? template = BuildTemplateWithDefaults(attributes, secureDefaults);
+        using TemplateLease template = TemplateLease.Of(attributes, secureDefaults);
 
-        CKR rv = _pkcs11Library.C_DeriveKey(_sessionId, in ckMechanism, (NativeCULong)(baseKeyHandle.ObjectId), template, out NativeCULong derivedKey);
+        CKR rv = _pkcs11Library.C_DeriveKey(_sessionId, in ckMechanism, (NativeCULong)(baseKeyHandle.ObjectId), template.Template, out NativeCULong derivedKey);
         ThrowIfError(rv, OpDeriveKey);
         RecordCreated(derivedKey);
-        // Root the managed attributes past the native call: the template holds raw copies of
-        // their pValue pointers, and nothing else keeps them reachable once BuildTemplate returns.
-        GC.KeepAlive(attributes);
-        GC.KeepAlive(secureDefaults);
-        GC.KeepAlive(siblingDefaults);
 
         // SP800-108 sibling-key handles live in scope-owned slots the token wrote into; copy them
         // out before `scope` is disposed.

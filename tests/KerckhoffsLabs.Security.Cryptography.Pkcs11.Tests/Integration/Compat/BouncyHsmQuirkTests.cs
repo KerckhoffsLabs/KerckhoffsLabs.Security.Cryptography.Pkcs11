@@ -73,10 +73,10 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
         using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
         using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, true);
         using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, $"quirk-logout-{Guid.NewGuid():N}");
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         ObjectHandle handle = session.CreateObject([attrClass, attrToken, attrPrivate, attrLabel]);
         session.SendLogout();
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         Exception? ex;
         try { ex = Record.Exception(() => { using var read = session.GetAttributeValue(handle, [CKA.CKA_CLASS]); }); }
         finally { session.SendLogout(); }

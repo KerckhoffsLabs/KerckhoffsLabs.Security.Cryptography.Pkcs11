@@ -1190,7 +1190,7 @@ internal static class SessionConformanceTestCases
 
         using var session = Slot(backend).OpenSessionCore();
         using var pin = new SecurePin(backend.UserPin.Span);
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         bool loggedIn = true;
         try
         {
@@ -1277,7 +1277,7 @@ internal static class SessionConformanceTestCases
                 Assert.True(ex.ReturnValue == CKR.CKR_USER_NOT_LOGGED_IN, $"{call} of a private object with nobody logged in returned {ex.ReturnValue}.");
             }
 
-            session.SendLogin(CKU.CKU_USER, pin.Pin);
+            session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
             loggedIn = true;
             Assert.Empty(session.FindAllObjects([attrLabel]));
         }
@@ -1308,7 +1308,7 @@ internal static class SessionConformanceTestCases
         if (backend.RequiresUserLogin)
         {
             using var pin = new SecurePin(backend.UserPin.Span);
-            session.SendLogin(CKU.CKU_USER, pin.Pin);
+            session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         }
         try
         {
@@ -1519,7 +1519,7 @@ internal static class SessionConformanceTestCases
         using var session = Slot(backend).OpenSessionCore();
         var sid = (NativeCULong)session.SessionId;
         using var pin = new SecurePin(backend.UserPin.Span);
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         bool loggedIn = true;
         try
         {
@@ -1566,7 +1566,7 @@ internal static class SessionConformanceTestCases
                 Assert.Equal([publicSessionObject.ObjectId], session.FindAllObjects([attrLabel]).Select(h => h.ObjectId));
             }
 
-            session.SendLogin(CKU.CKU_USER, pin.Pin);
+            session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
             loggedIn = true;
             AssertRv(CKR.CKR_OBJECT_HANDLE_INVALID, ClassOf(lowLevel, sid, privateSessionObject), "C_GetAttributeValue on a destroyed private session object after a new login");
             Assert.DoesNotContain(session.FindAllObjects([attrData, attrLabel]), h => h.ObjectId != publicSessionObject.ObjectId);
@@ -1574,7 +1574,7 @@ internal static class SessionConformanceTestCases
         finally
         {
             if (!loggedIn)
-                session.SendLogin(CKU.CKU_USER, pin.Pin);
+                session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
             // Found again by label: the token key's handle may have changed with the new login.
             foreach (ObjectHandle handle in session.FindAllObjects([attrLabel]))
                 session.DestroyObject(handle);

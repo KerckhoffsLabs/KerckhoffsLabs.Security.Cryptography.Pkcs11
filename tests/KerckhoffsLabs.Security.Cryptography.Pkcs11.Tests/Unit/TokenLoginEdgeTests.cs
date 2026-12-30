@@ -1,6 +1,7 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
@@ -194,22 +195,83 @@ public sealed class TokenLoginEdgeTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => pin.Length);
     }
 
-    // A use of a PIN holds off its zeroing: disposed meanwhile, it stays readable for the use, and is zeroed as the last
-    // use ends.
+    // A use of a PIN holds off its zeroing: disposed meanwhile, it stays readable for the use, and is released as the
+    // last use ends.
     [Fact]
     public void SecurePin_DisposedDuringAUse_ZeroedWhenTheUseEnds()
     {
         var pin = new SecurePin("1234");
-        SecurePin.Use use = pin.BeginUse();
+        SecretLease use = pin.Acquire();
         pin.Dispose();
 
         Assert.True(pin.IsDisposed);
-        Assert.Equal("1234"u8.ToArray(), pin.Pin.ToArray());
-        Assert.Throws<ObjectDisposedException>(() => pin.BeginUse());
+        Assert.Equal("1234"u8.ToArray(), use.Bytes.ToArray());
+        Assert.Throws<ObjectDisposedException>(() => pin.Acquire());
 
         use.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => pin.Pin.Length);
+        Assert.True(SecretBytes.BufferOf(pin).IsClosed);
+        Assert.Throws<ObjectDisposedException>(() => pin.Acquire());
+    }
+
+    // The SO PIN of C_InitToken, disposed on another thread while the call is in flight: the token gets the whole PIN
+    // through a non-NULL pointer (a NULL one is the pinpad), not one zeroed half way, which would spend a Security
+    // Officer retry; and the PIN is released once the call has returned.
+    [Fact]
+    public void InitTokenSoPin_DisposedDuringTheCall_SentWhole_ReleasedAfter()
+    {
+        var soPin = new SecurePin(_module.ExpectedPin);
+        _module.DuringInitToken = () =>
+        {
+            _module.DuringInitToken = null;
+            DisposeOnAnotherThread(soPin);
+            Assert.False(SecretBytes.BufferOf(soPin).IsClosed);
+        };
+
+        Slot.InitTokenWithPin(soPin, "fresh");
+
+        Assert.Equal((_module.ExpectedPin, false), _module.LastInitToken);
+        Assert.True(soPin.IsDisposed);
+        Assert.True(SecretBytes.BufferOf(soPin).IsClosed);
+    }
+
+    // The new user PIN of C_InitPIN, disposed on another thread while the call is in flight: the token is sent it whole,
+    // and it is released once the call has returned.
+    [Fact]
+    public void InitUserPin_DisposedDuringTheCall_SentWhole_ReleasedAfter()
+    {
+        using Pkcs11Login so = Slot.Login(TokenUser.SecurityOfficer, _pin);
+        var userPin = new SecurePin("5678");
+        _module.DuringInitPin = () =>
+        {
+            _module.DuringInitPin = null;
+            DisposeOnAnotherThread(userPin);
+            Assert.False(SecretBytes.BufferOf(userPin).IsClosed);
+        };
+
+        so.InitUserPinWithPin(userPin);
+
+        Assert.Equal("5678"u8.ToArray(), _module.LastInitPin?.Pin);
+        Assert.True(SecretBytes.BufferOf(userPin).IsClosed);
+    }
+
+    // A PIN disposed before the call is refused before the module, never sent as an empty (NULL, pinpad) PIN.
+    [Fact]
+    public void InitTokenSoPin_DisposedBefore_RefusedBeforeTheModule()
+    {
+        var soPin = new SecurePin(_module.ExpectedPin);
+        soPin.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => Slot.InitTokenWithPin(soPin, "fresh"));
+
+        Assert.Null(_module.LastInitToken);
+    }
+
+    private static void DisposeOnAnotherThread(IDisposable disposable)
+    {
+        var disposing = new Thread(disposable.Dispose);
+        disposing.Start();
+        Assert.True(disposing.Join(TimeSpan.FromSeconds(30)));
     }
 
     // A login left on the token, carried from a registry dropped with the module still initialized to the next one: taken

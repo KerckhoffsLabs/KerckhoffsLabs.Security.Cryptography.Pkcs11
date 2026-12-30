@@ -1,5 +1,4 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
-using System.Runtime.InteropServices;
 using System.Text;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
@@ -10,27 +9,21 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 /// Attribute of a cryptoki object — managed wrapper around CK_ATTRIBUTE.
 /// Owns an unmanaged buffer for the value; callers MUST dispose to free it.
 /// </summary>
+/// <remarks>
+/// The value buffer is reference counted (<see cref="SafeNativeBuffer"/>): every read, and every native call the
+/// attribute is lent to through a template (<see cref="TemplateLease"/>), holds a use of it. A <see cref="Dispose"/>
+/// that lands during one refuses every later read at once, and zeroes and frees the buffer when the last use ends,
+/// never under it.
+/// </remarks>
 public sealed class ObjectAttribute : IDisposable
 {
-    private CK_ATTRIBUTE _ckAttribute;
+    private readonly NativeCULong _type;
+    private readonly NativeCULong _valueLen;
+
+    // The value's bytes, or null for an attribute with no value (pValue NULL_PTR). Owned outright: no other object
+    // points into it, so its uses are the only thing that can hold off its release.
+    private readonly SafeNativeBuffer? _value;
     private volatile bool _disposed;
-
-    /// <summary>
-    /// Whether this instance owns the unmanaged buffer <c>_ckAttribute.value</c> points at, and so
-    /// must free it. False for the read-only views <see cref="GetValueAsAttributeArray"/> hands back:
-    /// those point inside the array attribute's own block, and freeing one from here would release
-    /// memory that attribute still owns.
-    /// </summary>
-    /// <remarks>Defaults to <see langword="true"/>: every value-constructing overload allocates its own buffer.
-    /// Only the explicit view constructor opts out.</remarks>
-    private readonly bool _ownsValue = true;
-
-    /// <summary>
-    /// Set once, atomically, by whichever of <see cref="Dispose()"/> or the finalizer arrives first.
-    /// <c>UnmanagedMemory.Free</c> throws on a second free, and a throw on the finalizer thread is
-    /// fatal to the process, so the claim has to be atomic rather than a plain flag test.
-    /// </summary>
-    private int _releaseClaimed;
 
     // --- Public read surface -------------------------------------------------
 
@@ -44,7 +37,7 @@ public sealed class ObjectAttribute : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return (CKA)(ulong)_ckAttribute.type;
+            return (CKA)(ulong)_type;
         }
     }
 
@@ -55,8 +48,8 @@ public sealed class ObjectAttribute : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (CannotBeRead) return 0;
-            return (int)_ckAttribute.valueLen;
+            if (IsUnavailable) return 0;
+            return (int)_valueLen;
         }
     }
 
@@ -70,48 +63,66 @@ public sealed class ObjectAttribute : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            // PKCS#11 sentinel: valueLen set to the all-bits-set value of CK_ULONG
-            // (uint.MaxValue on Windows, ulong.MaxValue on Linux-LP64). The module
-            // uses this to signal that the attribute is sensitive or unextractable.
-            // NativeCULong.MaxValue is exactly that on both platforms.
-            return _ckAttribute.valueLen == NativeCULong.MaxValue;
+            return IsUnavailable;
         }
     }
 
+    // PKCS#11 sentinel: valueLen set to the all-bits-set value of CK_ULONG
+    // (uint.MaxValue on Windows, ulong.MaxValue on Linux-LP64). The module
+    // uses this to signal that the attribute is sensitive or unextractable.
+    // NativeCULong.MaxValue is exactly that on both platforms.
+    private bool IsUnavailable => _valueLen == NativeCULong.MaxValue;
+
     // --- Marshalling adapter (internal-only; not exposed publicly) ----------
 
-    internal CK_ATTRIBUTE CkAttribute
+    /// <summary>
+    /// Lends this attribute to a native call: takes a use of its value buffer, returned in <paramref name="held"/>
+    /// (<see langword="null"/> for an attribute with no value), and returns the <c>CK_ATTRIBUTE</c> that points at it.
+    /// The caller releases <paramref name="held"/> once the call has returned; <see cref="TemplateLease"/> is the only
+    /// caller.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">Thrown if the attribute has been disposed.</exception>
+    internal CK_ATTRIBUTE Lend(out SafeNativeBuffer? held)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _value?.AddRef(this);
+        held = _value;
+        return new CK_ATTRIBUTE { type = _type, value = _value?.DangerousPointer ?? IntPtr.Zero, valueLen = _valueLen };
+    }
+
+    /// <summary>
+    /// A copy of the native struct, taken without a use: its <c>pValue</c> stays valid only while this attribute is
+    /// neither disposed nor collected, which nothing enforces. For the tests, which inspect a value's layout and drive
+    /// the low-level calls by hand over attributes they keep alive; the library itself reaches an attribute's buffer only
+    /// through a use (<see cref="TemplateLease"/>, the readers), which <c>TemplateLeaseArchitectureTests</c> checks.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">Thrown if the attribute has been disposed.</exception>
+    internal CK_ATTRIBUTE DangerousCkAttribute
     {
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _ckAttribute;
+            return new CK_ATTRIBUTE { type = _type, value = _value?.DangerousPointer ?? IntPtr.Zero, valueLen = _valueLen };
         }
     }
 
     // --- Constructors --------------------------------------------------------
 
-    /// <summary>Wraps an existing low-level CK_ATTRIBUTE struct. The instance takes ownership of any unmanaged buffer the struct points at and frees it on <see cref="Dispose"/>.</summary>
-    internal ObjectAttribute(CK_ATTRIBUTE attribute) : this(attribute, ownsValue: true) { }
-
     /// <summary>
-    /// Wraps an existing low-level CK_ATTRIBUTE struct, stating explicitly whether this instance
-    /// owns the buffer it points at. A non-owning instance is a read-only view: it never frees, and
-    /// it suppresses its own finalizer, because the memory belongs to someone still using it.
+    /// Wraps an existing low-level CK_ATTRIBUTE struct and takes ownership of the buffer it points at, which must be a
+    /// block from <see cref="UnmanagedMemory.Allocate"/> that nothing else frees (a value <c>C_GetAttributeValue</c>
+    /// filled). The instance frees it on <see cref="Dispose"/>.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3971:Do not call 'GC.SuppressFinalize'",
-        Justification = "The rule guards against suppressing finalization outside Dispose to paper over a " +
-        "finalization bug. Here it states a fact fixed at construction: a non-owning view has no cleanup " +
-        "obligation for the whole of its life, so it has no reason to sit on the finalization queue. " +
-        "Correctness does not depend on it — Release() is already a no-op when _ownsValue is false — so this " +
-        "only keeps the read-only views GetValueAsAttributeArray hands back, which are created in bulk and " +
-        "die immediately, from being promoted for a finalizer that would do nothing.")]
-    internal ObjectAttribute(CK_ATTRIBUTE attribute, bool ownsValue)
+    internal ObjectAttribute(CK_ATTRIBUTE attribute)
+        : this(attribute.type, attribute.valueLen, attribute.value == IntPtr.Zero ? null : SafeNativeBuffer.Adopt(attribute.value))
     {
-        _ckAttribute = attribute;
-        _ownsValue = ownsValue;
-        if (!ownsValue)
-            GC.SuppressFinalize(this);
+    }
+
+    private ObjectAttribute(NativeCULong type, NativeCULong valueLen, SafeNativeBuffer? value)
+    {
+        _type = type;
+        _valueLen = valueLen;
+        _value = value;
     }
 
     // One constructor per value shape. A vendor-defined attribute is a CKA value too: CKA is ulong-backed
@@ -121,7 +132,7 @@ public sealed class ObjectAttribute : IDisposable
 
     /// <summary>Creates an attribute of the given type with no value.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="type"/> is wider than this platform's <c>CK_ULONG</c>.</exception>
-    public ObjectAttribute(CKA type) { _ckAttribute = CreateAttribute(type.ToCULong(), []); }
+    public ObjectAttribute(CKA type) { (_type, _valueLen, _value) = CreateAttribute(type.ToCULong(), []); }
 
     /// <summary>Creates an attribute holding a <c>CK_ULONG</c> value.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="type"/> or <paramref name="value"/> is wider than this platform's <c>CK_ULONG</c>.</exception>
@@ -129,7 +140,7 @@ public sealed class ObjectAttribute : IDisposable
     {
         Span<byte> buf = stackalloc byte[UnmanagedMemory.NativeULongSize];
         WriteCULong(buf, value, nameof(value));
-        _ckAttribute = CreateAttribute(type.ToCULong(), buf);
+        (_type, _valueLen, _value) = CreateAttribute(type.ToCULong(), buf);
     }
     /// <summary>Creates an attribute holding a <see cref="CKC"/> value.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="type"/> or <paramref name="value"/> is wider than this platform's <c>CK_ULONG</c>.</exception>
@@ -146,7 +157,7 @@ public sealed class ObjectAttribute : IDisposable
     public ObjectAttribute(CKA type, bool value)
     {
         Span<byte> buf = [value ? (byte)0x01 : (byte)0x00];
-        _ckAttribute = CreateAttribute(type.ToCULong(), buf);
+        (_type, _valueLen, _value) = CreateAttribute(type.ToCULong(), buf);
     }
 
     /// <summary>Creates an attribute holding a UTF-8 string with no null terminator.</summary>
@@ -156,7 +167,7 @@ public sealed class ObjectAttribute : IDisposable
     {
         ArgumentNullException.ThrowIfNull(value);
         ReadOnlySpan<byte> bytes = Encoding.UTF8.GetBytes(value); // no null terminator
-        _ckAttribute = CreateAttribute(type.ToCULong(), bytes);
+        (_type, _valueLen, _value) = CreateAttribute(type.ToCULong(), bytes);
     }
 
     /// <summary>
@@ -166,7 +177,7 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="type"/> is wider than this platform's <c>CK_ULONG</c>.</exception>
     public ObjectAttribute(CKA type, ReadOnlySpan<byte> value)
     {
-        _ckAttribute = CreateAttribute(type.ToCULong(), value);
+        (_type, _valueLen, _value) = CreateAttribute(type.ToCULong(), value);
     }
 
     /// <summary>Creates an attribute holding a date value (encoded as 8-byte ASCII "yyyyMMdd").</summary>
@@ -176,7 +187,7 @@ public sealed class ObjectAttribute : IDisposable
         // CK_DATE wire format: 8 ASCII bytes "YYYYMMDD"
         string formatted = value.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
         ReadOnlySpan<byte> bytes = Encoding.ASCII.GetBytes(formatted);
-        _ckAttribute = CreateAttribute(type.ToCULong(), bytes);
+        (_type, _valueLen, _value) = CreateAttribute(type.ToCULong(), bytes);
     }
 
     /// <summary>Creates an attribute holding a list of nested attributes (encoded as a contiguous CK_ATTRIBUTE[] in unmanaged memory).</summary>
@@ -193,20 +204,20 @@ public sealed class ObjectAttribute : IDisposable
         NativeCULong nativeType = type.ToCULong();
         if (value.Count == 0)
         {
-            _ckAttribute = CreateAttribute(nativeType, []);
+            (_type, _valueLen, _value) = CreateAttribute(nativeType, []);
             return;
         }
 
-        // Read through CkAttribute, not the field: a disposed child would otherwise be copied as
-        // {type, NULL, 0}, an attribute that is present but empty, which in a CKA_WRAP_TEMPLATE is a
-        // different filter than the caller wrote. The property's guard turns that into a throw.
-        var members = new CK_ATTRIBUTE[value.Count];
-        for (int i = 0; i < members.Length; i++)
-            members[i] = value[i].CkAttribute;
-
-        IntPtr block = AttributeArrayBlock.Create(members, out NativeCULong arrayLength);
-        GC.KeepAlive(value); // the children's buffers are read until Create returns
-        _ckAttribute = new CK_ATTRIBUTE { type = nativeType, value = block, valueLen = arrayLength };
+        // Each child is lent under a use, so one disposed is refused (ObjectDisposedException) rather than copied as
+        // {type, NULL, 0}, an attribute that is present but empty, which in a CKA_WRAP_TEMPLATE is a different filter
+        // than the caller wrote; and one disposed on another thread meanwhile is copied whole, not freed under the copy.
+        IntPtr block;
+        NativeCULong arrayLength;
+        using (TemplateLease children = TemplateLease.Of(value))
+            block = AttributeArrayBlock.Create(children.Template, out arrayLength);
+        _type = nativeType;
+        _valueLen = arrayLength;
+        _value = SafeNativeBuffer.Adopt(block);
     }
 
     /// <summary>Creates an attribute holding a list of <c>CK_ULONG</c> values (encoded as a contiguous CK_ULONG[] in unmanaged memory).</summary>
@@ -220,7 +231,7 @@ public sealed class ObjectAttribute : IDisposable
         byte[] flat = new byte[stride * value.Count];
         for (int i = 0; i < value.Count; i++)
             WriteCULong(flat.AsSpan(i * stride, stride), value[i], nameof(value));
-        _ckAttribute = CreateAttribute(nativeType, flat);
+        (_type, _valueLen, _value) = CreateAttribute(nativeType, flat);
     }
 
     /// <summary>Creates an attribute holding a list of <see cref="CKM"/> values (encoded as a contiguous CK_ULONG[] in unmanaged memory).</summary>
@@ -234,7 +245,7 @@ public sealed class ObjectAttribute : IDisposable
         byte[] flat = new byte[stride * value.Count];
         for (int i = 0; i < value.Count; i++)
             WriteCULong(flat.AsSpan(i * stride, stride), (ulong)value[i], nameof(value));
-        _ckAttribute = CreateAttribute(nativeType, flat);
+        (_type, _valueLen, _value) = CreateAttribute(nativeType, flat);
     }
 
     // Writes one CK_ULONG at the platform's width (4 bytes on Windows, 8 on 64-bit Unix), little-endian,
@@ -250,17 +261,47 @@ public sealed class ObjectAttribute : IDisposable
 
     // --- Read-back -----------------------------------------------------------
 
+    /// <summary>
+    /// Starts a use of the value buffer for one read and hands back the value's bytes: exactly the value's length of
+    /// them, valid until the returned use is disposed. Every reader goes through here, so none reads the buffer outside
+    /// a use, and a <see cref="Dispose"/> on another thread meanwhile frees it only once the read is done.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">Thrown if the attribute has been disposed.</exception>
+    /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable), or has a length and no buffer.</exception>
+    private SafeNativeBuffer.Use UseValue(out ReadOnlySpan<byte> value)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (IsUnavailable) throw new Pkcs11AttributeException((CKA)(ulong)_type);
+        int length = (int)_valueLen;
+        if (_value is null)
+        {
+            if (length != 0) throw new Pkcs11AttributeException((CKA)(ulong)_type);
+            value = default;
+            return default;
+        }
+
+        SafeNativeBuffer.Use use = _value.Acquire(this);
+        ReadOnlySpan<byte> bytes = use.Bytes;
+        if ((uint)length > (uint)bytes.Length)
+        {
+            // Not reached for the library's own attributes: a read-back value's length is checked against its buffer
+            // (GuardReportedLength) before the buffer is adopted, and every other buffer is sized to its value.
+            use.Dispose();
+            throw new Pkcs11AttributeException((CKA)(ulong)_type);
+        }
+        value = bytes[..length];
+        return use;
+    }
+
     /// <summary>Reads the value as a PKCS#11 <c>CK_BBOOL</c> (single byte; non-zero is <see langword="true"/>).</summary>
     /// <exception cref="ObjectDisposedException">Thrown if the attribute has been disposed.</exception>
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable) or is not exactly one byte.</exception>
     public bool GetValueAsBool()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        if ((int)_ckAttribute.valueLen != 1)
-            throw new Pkcs11AttributeException(Type);
-        byte b = Marshal.ReadByte(_ckAttribute.value);
-        return b != 0;
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
+        if (value.Length != 1)
+            throw new Pkcs11AttributeException((CKA)(ulong)_type);
+        return value[0] != 0;
     }
 
     /// <summary>Reads the value as a platform-width PKCS#11 <c>CK_ULONG</c>.</summary>
@@ -268,16 +309,12 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable) or its length is not that of a platform-width <c>CK_ULONG</c>.</exception>
     public ulong GetValueAsUlong()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        int len = (int)_ckAttribute.valueLen;
-        if (len != UnmanagedMemory.NativeULongSize)
-            throw new Pkcs11AttributeException(Type);
-        Span<byte> tmp = stackalloc byte[8];
-        UnmanagedMemory.Read(_ckAttribute.value, tmp[..len]);
-        return len == 4
-            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(tmp[..4])
-            : System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(tmp[..8]);
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
+        if (value.Length != UnmanagedMemory.NativeULongSize)
+            throw new Pkcs11AttributeException((CKA)(ulong)_type);
+        return value.Length == 4
+            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(value)
+            : System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(value);
     }
 
     /// <summary>Reads the value as a UTF-8 string (trailing NUL padding trimmed).</summary>
@@ -285,13 +322,9 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable).</exception>
     public string GetValueAsString()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        int len = (int)_ckAttribute.valueLen;
-        if (len == 0) return string.Empty;
-        byte[] buf = new byte[len];
-        UnmanagedMemory.Read(_ckAttribute.value, buf);
-        return Encoding.UTF8.GetString(buf).TrimEnd('\0');
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
+        if (value.IsEmpty) return string.Empty;
+        return Encoding.UTF8.GetString(value).TrimEnd('\0');
     }
 
     /// <summary>Returns a copy of the raw value bytes.</summary>
@@ -299,12 +332,8 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable).</exception>
     public byte[] GetValueAsByteArray()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        int len = (int)_ckAttribute.valueLen;
-        byte[] buf = new byte[len];
-        if (len > 0) UnmanagedMemory.Read(_ckAttribute.value, buf);
-        return buf;
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
+        return value.ToArray();
     }
 
     /// <summary>
@@ -317,13 +346,11 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="ArgumentException">Thrown if <paramref name="destination"/> is too small.</exception>
     public int CopyValueTo(Span<byte> destination)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        int len = (int)_ckAttribute.valueLen;
-        if (destination.Length < len)
-            throw new ArgumentException($"Destination too small: needs {len} bytes, got {destination.Length}.", nameof(destination));
-        if (len > 0) UnmanagedMemory.Read(_ckAttribute.value, destination[..len]);
-        return len;
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
+        if (destination.Length < value.Length)
+            throw new ArgumentException($"Destination too small: needs {value.Length} bytes, got {destination.Length}.", nameof(destination));
+        value.CopyTo(destination);
+        return value.Length;
     }
 
     /// <summary>Reads the value as a PKCS#11 <c>CK_DATE</c> (UTC); returns <see langword="null"/> when empty or unparseable.</summary>
@@ -331,14 +358,13 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable) or its length is neither 0 nor 8 bytes.</exception>
     public DateTime? GetValueAsDateTime()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        int len = (int)_ckAttribute.valueLen;
-        if (len == 0) return null;
-        if (len != 8) throw new Pkcs11AttributeException(Type);
-        byte[] buf = new byte[8];
-        UnmanagedMemory.Read(_ckAttribute.value, buf);
-        string s = Encoding.ASCII.GetString(buf);
+        string s;
+        using (SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value))
+        {
+            if (value.IsEmpty) return null;
+            if (value.Length != 8) throw new Pkcs11AttributeException((CKA)(ulong)_type);
+            s = Encoding.ASCII.GetString(value);
+        }
         if (!DateTime.TryParseExact(s, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture,
                                     System.Globalization.DateTimeStyles.None, out DateTime dt))
         {
@@ -348,27 +374,65 @@ public sealed class ObjectAttribute : IDisposable
     }
 
     /// <summary>Reads the value as a PKCS#11 attribute array (a contiguous <c>CK_ATTRIBUTE[]</c>).</summary>
+    /// <remarks>
+    /// Each member is a copy that owns its own value, as any other attribute does: it stays readable after this
+    /// attribute is disposed or collected, and should be disposed in turn (a member that is not is zeroed and freed
+    /// once collected). A copy rather than a view into this attribute's block, which a view could outlive: there is
+    /// nothing a member could hold that would keep the block alive without making every member that is never disposed
+    /// keep it forever.
+    /// </remarks>
     /// <exception cref="ObjectDisposedException">Thrown if the attribute has been disposed.</exception>
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable) or its length is not a whole multiple of the <c>CK_ATTRIBUTE</c> size.</exception>
     public ObjectAttribute[] GetValueAsAttributeArray()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
-        int total = (int)_ckAttribute.valueLen;
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
         int stride = UnmanagedMemory.SizeOf<CK_ATTRIBUTE>();
-        int n = total / stride;
-        if (total % stride != 0)
-            throw new Pkcs11AttributeException(Type);
-        ObjectAttribute[] result = new ObjectAttribute[n];
-        for (int i = 0; i < n; i++)
+        if (value.Length % stride != 0)
+            throw new Pkcs11AttributeException((CKA)(ulong)_type);
+        if (value.IsEmpty)
+            return [];
+
+        // The members' values lie inside this attribute's block (AttributeArrayBlock), read here under the use.
+        CK_ATTRIBUTE[] members = AttributeArrayBlock.ReadMembers(_type, use.Pointer, _valueLen);
+        var result = new ObjectAttribute[members.Length];
+        int created = 0;
+        try
         {
-            IntPtr slot = new(_ckAttribute.value.ToInt64() + (long)i * stride);
-            CK_ATTRIBUTE attr = UnmanagedMemory.Read<CK_ATTRIBUTE>(slot);
-            // Non-owning view: attr.value points inside this attribute's own block, which outlives
-            // the view only as long as this attribute is not disposed.
-            result[i] = new ObjectAttribute(attr, ownsValue: false);
+            for (; created < members.Length; created++)
+                result[created] = CopyOfMember(members[created]);
+        }
+        catch
+        {
+            for (int i = 0; i < created; i++)
+                result[i].Dispose();
+            throw;
         }
         return result;
+    }
+
+    // A member of an attribute array, with a value of its own: its bytes copied, or for an array member its own
+    // block laid out afresh. A member with no value keeps its length and no buffer, as AttributeArrayBlock stored it.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "S6640:Using unsafe code blocks is security-sensitive",
+        Justification = "The member's value lives in its parent's native block, which only a pointer reaches. It is read "
+        + "once, for the valueLen the parent's block records for it, and copied into a buffer of its own while the "
+        + "caller holds a use of the parent's block, so that block cannot be freed under the read.")]
+    private static ObjectAttribute CopyOfMember(in CK_ATTRIBUTE member)
+    {
+        if (!AttributeArrayBlock.HasValue(member))
+            return new ObjectAttribute(member.type, member.valueLen, value: null);
+
+        if (AttributeArrayBlock.IsAttributeArray(member.type))
+        {
+            CK_ATTRIBUTE[] inner = AttributeArrayBlock.ReadMembers(member.type, member.value, member.valueLen);
+            IntPtr block = AttributeArrayBlock.Create(inner, out NativeCULong arrayLength);
+            return new ObjectAttribute(member.type, arrayLength, SafeNativeBuffer.Adopt(block));
+        }
+
+        unsafe
+        {
+            var bytes = new ReadOnlySpan<byte>((void*)member.value, checked((int)(ulong)member.valueLen));
+            return new ObjectAttribute(member.type, member.valueLen, SafeNativeBuffer.CopyOf(bytes));
+        }
     }
 
     /// <summary>Reads the value as a contiguous array of platform-width <c>CK_ULONG</c> values.</summary>
@@ -376,19 +440,14 @@ public sealed class ObjectAttribute : IDisposable
     /// <exception cref="Pkcs11AttributeException">Thrown if the value is unreadable (sensitive or unextractable) or its length is not a whole multiple of the <c>CK_ULONG</c> size.</exception>
     public ulong[] GetValueAsUlongArray()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (CannotBeRead) throw new Pkcs11AttributeException(Type);
+        using SafeNativeBuffer.Use use = UseValue(out ReadOnlySpan<byte> value);
         int stride = UnmanagedMemory.NativeULongSize;
-        int total = (int)_ckAttribute.valueLen;
-        int n = total / stride;
-        if (total % stride != 0)
-            throw new Pkcs11AttributeException(Type);
-        ulong[] result = new ulong[n];
-        byte[] buf = new byte[total];
-        if (total > 0) UnmanagedMemory.Read(_ckAttribute.value, buf);
-        for (int i = 0; i < n; i++)
+        if (value.Length % stride != 0)
+            throw new Pkcs11AttributeException((CKA)(ulong)_type);
+        ulong[] result = new ulong[value.Length / stride];
+        for (int i = 0; i < result.Length; i++)
         {
-            ReadOnlySpan<byte> slice = buf.AsSpan(i * stride, stride);
+            ReadOnlySpan<byte> slice = value.Slice(i * stride, stride);
             result[i] = stride == 4
                 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(slice)
                 : System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(slice);
@@ -441,17 +500,28 @@ public sealed class ObjectAttribute : IDisposable
     /// <returns>A description of the attribute that never contains a byte or string value.</returns>
     public override string ToString()
     {
-        if (_disposed) return "ObjectAttribute (disposed)";
+        if (_disposed) return Disposed;
 
-        var type = (CKA)(ulong)_ckAttribute.type;
+        var type = (CKA)(ulong)_type;
         string name = Pkcs11AttributeException.Describe(type);
 
-        if (_ckAttribute.valueLen == NativeCULong.MaxValue) return $"{name} (unavailable)";
+        if (IsUnavailable) return $"{name} (unavailable)";
 
-        int length = (int)_ckAttribute.valueLen;
-        string? value = DescribeNonSecretValue(type, length);
+        int length = (int)_valueLen;
+        string? value;
+        try
+        {
+            value = DescribeNonSecretValue(type, length);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Disposed on another thread between the check above and the read: the read was refused, not torn.
+            return Disposed;
+        }
         return value is null ? $"{name} ({length} bytes)" : $"{name} = {value}";
     }
+
+    private const string Disposed = "ObjectAttribute (disposed)";
 
     // The printable value for an allow-listed attribute of the expected width; null for anything else.
     private string? DescribeNonSecretValue(CKA type, int length)
@@ -484,53 +554,25 @@ public sealed class ObjectAttribute : IDisposable
 
     // --- IDisposable ---------------------------------------------------------
 
-    /// <summary>Frees the unmanaged buffer backing this attribute's value.</summary>
+    /// <summary>
+    /// Frees the unmanaged buffer backing this attribute's value, zeroing it first. Every later read is refused at once;
+    /// a read or a native call still using the buffer finishes on intact bytes, and the buffer is freed when it ends.
+    /// </summary>
+    /// <remarks>
+    /// An attribute nobody disposes has its buffer zeroed and freed by the buffer's own critical finalizer once it is
+    /// collected, so key material — a <c>CKA_VALUE</c> holding imported key bytes, say — does not outlive it in
+    /// unmanaged memory. The attribute itself has no finalizer.
+    /// </remarks>
     public void Dispose()
     {
-        Release();
-        GC.SuppressFinalize(this);
-    }
-
-    /// <summary>
-    /// Safety net for an attribute that was never disposed. <c>UnmanagedMemory.Free</c> zeroizes
-    /// before releasing, so this is what wipes key material — a <c>CKA_VALUE</c> holding imported
-    /// key bytes, say — out of unmanaged memory when a caller forgets. Non-owning views suppress
-    /// this in their constructor and never reach it.
-    /// </summary>
-    ~ObjectAttribute() => Release();
-
-    private void Release()
-    {
-        // Claim atomically: Dispose and the finalizer can race, and UnmanagedMemory.Free throws on a
-        // second free — an exception escaping the finalizer thread would tear the process down.
-        if (Interlocked.Exchange(ref _releaseClaimed, 1) != 0) return;
-
-        // Publish disposal before freeing, so a concurrent reader is refused rather than handed a
-        // pointer that is about to be zeroized.
         _disposed = true;
-
-        if (_ownsValue && _ckAttribute.value != IntPtr.Zero)
-            UnmanagedMemory.Free(ref _ckAttribute.value);
-
-        _ckAttribute.valueLen = (NativeCULong)0;
+        _value?.Dispose();
     }
 
     // --- Private marshalling kernel ------------------------------------------
 
-    private static CK_ATTRIBUTE CreateAttribute(NativeCULong type, ReadOnlySpan<byte> value)
-    {
-        CK_ATTRIBUTE a = new() { type = type };
-        if (value.Length > 0)
-        {
-            a.value = UnmanagedMemory.Allocate(value.Length);
-            UnmanagedMemory.Write(a.value, value);
-            a.valueLen = (NativeCULong)value.Length;
-        }
-        else
-        {
-            a.value = IntPtr.Zero;
-            a.valueLen = (NativeCULong)0;
-        }
-        return a;
-    }
+    private static (NativeCULong Type, NativeCULong ValueLen, SafeNativeBuffer? Value) CreateAttribute(NativeCULong type, ReadOnlySpan<byte> value)
+        => value.IsEmpty
+            ? (type, (NativeCULong)0, null)
+            : (type, (NativeCULong)value.Length, SafeNativeBuffer.CopyOf(value));
 }

@@ -12,7 +12,7 @@
 
 **What differs from `Rfc2898DeriveBytes`:**
 
-- `Pbkdf2Key` takes the password as a `SecurePassword`, which keeps it in a pinned buffer that is zeroed
+- `Pbkdf2Key` takes the password as a `SecurePassword`, which keeps it in unmanaged memory that is zeroed
   on disposal; create it from characters (`new SecurePassword(chars)`) so no string holds the password.
   See [Secrets in memory](../guide/security-model.md#secrets-in-memory).
 - The hash and the iteration count are always explicit, as for the BCL's `Rfc2898DeriveBytes.Pbkdf2`.

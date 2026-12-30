@@ -156,12 +156,11 @@ public abstract class ObjectTemplateBuilderBase<TSelf> : IDisposable
     /// on the deterministic (<paramref name="disposing"/> = <see langword="true"/>) path.
     /// </summary>
     /// <remarks>
-    /// This type has no finalizer, and neither does <see cref="ObjectAttribute"/>. A builder that is
-    /// neither built nor disposed therefore leaks its attribute buffers with nothing to reclaim
-    /// them. That is the deliberate trade: a finalizer here could free a buffer that a produced
-    /// <see cref="ObjectTemplate"/> — or a native call already holding the pointer — still needs,
-    /// and freeing memory out from under a token is far worse than leaking it. Dispose, or call
-    /// <see cref="Build"/> and dispose the template it returns.
+    /// This type has no finalizer, and neither does <see cref="ObjectAttribute"/>: each attribute's value
+    /// buffer has its own critical finalizer, which zeroes and frees a buffer nobody disposed once it is
+    /// collected, and never while a native call still holds a use of it. Dispose all the same, or call
+    /// <see cref="Build"/> and dispose the template it returns: finalization is a safety net, not a
+    /// substitute for deterministic disposal.
     /// </remarks>
     /// <param name="disposing"><see langword="true"/> when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)

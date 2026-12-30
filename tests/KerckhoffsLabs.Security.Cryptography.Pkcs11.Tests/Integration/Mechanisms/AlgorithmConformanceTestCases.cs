@@ -1539,7 +1539,7 @@ internal static class AlgorithmConformanceTestCases
             using var scope = new MechanismParameterScope();
             CK_MECHANISM mech = EcdhWithFault(buffers, fault, out ulong valueLen).Marshal(scope, out _);
             using var length = new ObjectAttribute(CKA.CKA_VALUE_LEN, valueLen);
-            CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, length, sensitive, extractable }.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, length, sensitive, extractable }.Select(a => a.DangerousCkAttribute)];
             CKR rv = lowLevel.C_DeriveKey((NativeCULong)session.SessionId, in mech, (NativeCULong)priv.ObjectId, template, out NativeCULong handle);
             if (rv != CKR.CKR_OK)
                 return (rv, null);
@@ -1583,7 +1583,7 @@ internal static class AlgorithmConformanceTestCases
         using var labelAttribute = new ObjectAttribute(CKA.CKA_LABEL, label);
         using var scope = new MechanismParameterScope();
         CK_MECHANISM mech = mechanism.Marshal(scope, out _);
-        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, length, sign, labelAttribute }.Select(a => a.CkAttribute)];
+        CK_ATTRIBUTE[] template = [.. new[] { keyClass, keyType, token, length, sign, labelAttribute }.Select(a => a.DangerousCkAttribute)];
         CKR rv = lowLevel.C_DeriveKey((NativeCULong)session.SessionId, in mech, (NativeCULong)baseKey.ObjectId, template, out NativeCULong handle);
         derived = new ObjectHandle((ulong)handle);
         return rv;
@@ -1885,7 +1885,7 @@ internal static class AlgorithmConformanceTestCases
                 ObjectAttribute[] attributes = keyType == CKK.CKK_AES
                     ? [keyClass, keyTypeAttr, token, encrypt, labelAttr, valueLen]
                     : [keyClass, keyTypeAttr, token, encrypt, labelAttr];
-                CK_ATTRIBUTE[] template = [.. attributes.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] template = [.. attributes.Select(a => a.DangerousCkAttribute)];
                 using var scope = new MechanismParameterScope();
                 CK_MECHANISM mech = new Mechanism(CKM.CKM_AES_KEY_WRAP).Marshal(scope, out _);
                 CKR rv = lowLevel.C_UnwrapKey(sid, in mech, (NativeCULong)kek.ObjectId, blob, template, out NativeCULong made);

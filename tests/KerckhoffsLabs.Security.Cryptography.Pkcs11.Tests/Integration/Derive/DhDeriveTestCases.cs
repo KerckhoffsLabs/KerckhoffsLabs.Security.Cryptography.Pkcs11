@@ -400,7 +400,7 @@ internal static class DhDeriveTestCases
                 new(CKA.CKA_TOKEN, false), new(CKA.CKA_VALUE_LEN, (ulong)Width),
                 new(CKA.CKA_SENSITIVE, false), new(CKA.CKA_EXTRACTABLE, true),
             ]);
-            CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.DangerousCkAttribute)];
             CKR rv = backend.Library.LowLevelLibrary!.C_DeriveKey((NativeCULong)session.SessionId, in mech,
                 (NativeCULong)priv.ObjectId, attributes, out NativeCULong handle);
             if (rv != CKR.CKR_OK)
@@ -432,7 +432,7 @@ internal static class DhDeriveTestCases
         ]);
         using var scope = new MechanismParameterScope();
         CK_MECHANISM mech = new Mechanism(CKM.CKM_DH_PKCS_DERIVE, peer).Marshal(scope, out _);
-        CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.CkAttribute)];
+        CK_ATTRIBUTE[] attributes = [.. template.Attributes.Select(a => a.DangerousCkAttribute)];
         CKR rv = lowLevel.C_DeriveKey((NativeCULong)session.SessionId, in mech, (NativeCULong)baseKey.ObjectId, attributes, out NativeCULong handle);
         derived = new ObjectHandle((ulong)handle);
         return rv;

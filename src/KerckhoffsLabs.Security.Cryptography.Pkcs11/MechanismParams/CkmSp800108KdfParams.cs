@@ -364,16 +364,15 @@ public sealed class CkmSp800108KdfParams : MechanismParameters
     {
         // The caller's attributes, then the secure defaults the session appended for any it omitted
         // — the same layout the primary key's template gets.
+        // The scope holds the lease until the call returns: the template points into the attributes' buffers, and a
+        // disposal of one meanwhile must not free it under the module.
         int count = template.Count + secureDefaults.Count;
         IntPtr templatePtr = IntPtr.Zero;
         if (count > 0)
         {
-            var attributes = new CK_ATTRIBUTE[count];
-            for (int k = 0; k < template.Count; k++)
-                attributes[k] = template[k].CkAttribute;
-            for (int k = 0; k < secureDefaults.Count; k++)
-                attributes[template.Count + k] = secureDefaults[k].CkAttribute;
-            templatePtr = scope.WriteStructArray<CK_ATTRIBUTE>(attributes);
+            TemplateLease lease = TemplateLease.Of(template, secureDefaults);
+            scope.Keep(lease);
+            templatePtr = scope.WriteStructArray<CK_ATTRIBUTE>(lease.Template);
         }
 
         return new CK_DERIVED_KEY

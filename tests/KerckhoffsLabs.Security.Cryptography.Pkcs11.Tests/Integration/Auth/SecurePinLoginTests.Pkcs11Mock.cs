@@ -16,7 +16,7 @@ internal static class SecurePinLoginTestCases
             .First(s => (NativeCULong)s.SlotId.Value == backend.SlotId);
         using var session = slot.OpenSessionCore();
         using var pin = new SecurePin(backend.UserPin.Span);
-        session.SendLogin(CKU.CKU_USER, pin.Pin);
+        session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
         session.SendLogout();
     }
 

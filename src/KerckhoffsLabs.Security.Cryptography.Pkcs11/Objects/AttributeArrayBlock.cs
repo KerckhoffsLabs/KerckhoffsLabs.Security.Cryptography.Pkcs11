@@ -116,7 +116,7 @@ internal static class AttributeArrayBlock
         return cursor;
     }
 
-    private static bool HasValue(in CK_ATTRIBUTE member)
+    internal static bool HasValue(in CK_ATTRIBUTE member)
         => member.value != IntPtr.Zero && member.valueLen != NativeCULong.MaxValue && (ulong)member.valueLen != 0;
 
     // Every value starts on a pointer boundary, as it would in a separately allocated buffer.

@@ -500,11 +500,13 @@ would let an attacker who controls the ciphertext submit a forged tag of the sho
 <a id="secrets-in-memory"></a>
 ## Secrets in memory
 
-- **PINs: `SecurePin`.** Holds the PIN in a buffer on the pinned object heap, so the garbage collector
-  never moves it and cannot leave stale copies, and zeroes it on disposal (a finalizer is the safety net,
-  not a substitute). Prefer the `SecurePin(ReadOnlySpan<char>)` constructor: the characters are encoded
-  straight into the pinned buffer, so no string or intermediate array holds the PIN; zero your own buffer
-  afterwards. The `SecurePin(string)` constructor works, but the string itself cannot be reliably zeroed.
+- **PINs: `SecurePin`.** Holds the PIN in unmanaged memory, outside the garbage-collected heap, so the
+  collector never moves it and cannot leave stale copies, and zeroes it on disposal (a finalizer is the
+  safety net, not a substitute). The library reads it only inside a counted use: disposed on another thread
+  while a login, `C_InitToken` or `C_InitPIN` is in flight, it is zeroed once that call is done, so the token
+  is never sent a PIN zeroed half way (which would cost a retry). Prefer the `SecurePin(ReadOnlySpan<char>)`
+  constructor: the characters are encoded straight into that buffer, so no string or intermediate array
+  holds the PIN; zero your own buffer afterwards. The `SecurePin(string)` constructor works, but the string itself cannot be reliably zeroed.
   No Unicode normalization is applied: tokens compare PIN bytes exactly.
 - **Passwords for key derivation: `SecurePassword`.** The same design, for the input of PBKDF2
   (`Rfc2898DeriveBytesPkcs11`).
@@ -512,8 +514,10 @@ would let an attacker who controls the ciphertext submit a forged tag of the sho
   imported key's `CKA_VALUE`), mechanism parameters (IVs, nonces, AAD, contexts) and values read back from
   the token are released through one routine that zeroes them with `CryptographicOperations.ZeroMemory`
   first. Attribute buffers
-  are owned by `ObjectTemplate` and `ObjectAttribute`: dispose them; their finalizers zero what a caller
-  forgets.
+  are owned by `ObjectTemplate` and `ObjectAttribute`: dispose them; a finalizer zeroes what a caller
+  forgets. Each read of an attribute, and each native call it is lent to, holds a counted use of its buffer,
+  so a disposal on another thread frees it only once the read or the call is done. The members
+  `ObjectAttribute.GetValueAsAttributeArray` returns are copies that own their values: dispose them too.
 - **Intermediate managed buffers.** Where an adapter receives a plaintext or a secret into a temporary
   array before copying it into your destination (AES-GCM, AES-CCM and ChaCha20-Poly1305 decryption, the
   ECDH shared secret before its KDF, ML-KEM, HKDF, PBKDF2), it zeroes that array afterwards.

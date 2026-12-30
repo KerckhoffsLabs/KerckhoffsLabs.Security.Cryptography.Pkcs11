@@ -48,6 +48,7 @@ internal class MechanismParameterScope : IDisposable
     private IntPtr _chunk;
     private int _used;
     private List<IntPtr>? _more;
+    private List<IDisposable>? _kept;
     private bool _disposed;
 
     /// <summary>
@@ -145,6 +146,22 @@ internal class MechanismParameterScope : IDisposable
         return p;
     }
 
+    /// <summary>
+    /// Keeps <paramref name="lease"/> until the scope is disposed, which disposes it before any block is freed: a use a
+    /// parameter's pointers depend on for the length of the call, such as the template an SP 800-108 additional derived
+    /// key points into.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">Thrown if the scope has been disposed; <paramref name="lease"/> is then disposed.</exception>
+    internal void Keep(IDisposable lease)
+    {
+        if (_disposed)
+        {
+            lease.Dispose();
+            ThrowIfDisposed();
+        }
+        (_kept ??= []).Add(lease);
+    }
+
     /// <summary>Releases every block, newest first. <see cref="UnmanagedMemory.Free"/> zeroizes each one whole.</summary>
     public void Dispose()
     {
@@ -158,6 +175,12 @@ internal class MechanismParameterScope : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (_kept is not null)
+        {
+            for (int i = _kept.Count - 1; i >= 0; i--)
+                _kept[i].Dispose();
+            _kept = null;
+        }
         Release(ref _chunk);
         if (_more is null) return;
         for (int i = _more.Count - 1; i >= 0; i--)

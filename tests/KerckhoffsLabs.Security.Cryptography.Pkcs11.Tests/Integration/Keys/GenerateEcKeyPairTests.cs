@@ -109,8 +109,8 @@ internal static class GenerateEcKeyPairTestCases
             using var parameters = new ObjectAttribute(CKA.CKA_EC_PARAMS, ecParams);
             using var scope = new MechanismParameterScope();
             CK_MECHANISM mech = new Mechanism(CKM.CKM_EC_KEY_PAIR_GEN).Marshal(scope, out _);
-            CK_ATTRIBUTE[] pubTemplate = [.. new[] { pubClass, keyType, token, verify, parameters }.Select(a => a.CkAttribute)];
-            CK_ATTRIBUTE[] privTemplate = [.. new[] { privClass, keyType, token, sign }.Select(a => a.CkAttribute)];
+            CK_ATTRIBUTE[] pubTemplate = [.. new[] { pubClass, keyType, token, verify, parameters }.Select(a => a.DangerousCkAttribute)];
+            CK_ATTRIBUTE[] privTemplate = [.. new[] { privClass, keyType, token, sign }.Select(a => a.DangerousCkAttribute)];
             CKR rv = backend.Library.LowLevelLibrary!.C_GenerateKeyPair((NativeCULong)session.SessionId, in mech, pubTemplate, privTemplate,
                 out NativeCULong pub, out NativeCULong priv);
             if (rv == CKR.CKR_OK)

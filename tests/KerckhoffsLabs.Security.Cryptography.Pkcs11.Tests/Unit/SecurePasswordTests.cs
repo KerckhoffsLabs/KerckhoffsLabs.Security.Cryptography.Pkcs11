@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit;
 
@@ -18,7 +19,7 @@ public sealed class SecurePasswordTests
 
         source.AsSpan().Clear();
 
-        Assert.Equal("hunter2"u8.ToArray(), password.Password.ToArray());
+        Assert.Equal("hunter2"u8.ToArray(), SecretBytes.Of(password));
     }
 
     [Fact]
@@ -27,8 +28,8 @@ public sealed class SecurePasswordTests
         using var fromString = new SecurePassword("pässwörd");
         using var fromChars = new SecurePassword("pässwörd".AsSpan());
 
-        Assert.Equal("pässwörd"u8.ToArray(), fromString.Password.ToArray());
-        Assert.Equal("pässwörd"u8.ToArray(), fromChars.Password.ToArray());
+        Assert.Equal("pässwörd"u8.ToArray(), SecretBytes.Of(fromString));
+        Assert.Equal("pässwörd"u8.ToArray(), SecretBytes.Of(fromChars));
     }
 
     [Fact]
@@ -38,7 +39,7 @@ public sealed class SecurePasswordTests
         // as SecurePin does, would derive a different key from the same password.
         using var password = new SecurePassword("1\uD8002");
 
-        Assert.Equal(Encoding.UTF8.GetBytes("1\uD8002"), password.Password.ToArray());
+        Assert.Equal(Encoding.UTF8.GetBytes("1\uD8002"), SecretBytes.Of(password));
     }
 
     [Fact]
@@ -56,7 +57,7 @@ public sealed class SecurePasswordTests
     {
         using var password = new SecurePassword("pässwörd".AsSpan(), Encoding.Latin1);
 
-        Assert.Equal(Encoding.Latin1.GetBytes("pässwörd"), password.Password.ToArray());
+        Assert.Equal(Encoding.Latin1.GetBytes("pässwörd"), SecretBytes.Of(password));
     }
 
     // A throwing encoding refuses an unpaired surrogate while counting, before the pinned buffer exists.
@@ -73,24 +74,21 @@ public sealed class SecurePasswordTests
     public void Constructor_RejectsNullString() =>
         Assert.Throws<ArgumentNullException>(() => new SecurePassword((string)null!));
 
-    /// <summary>A secret container offers no public read-back; only the interop layer sees the bytes.</summary>
+    /// <summary>
+    /// A secret container offers no read-back outside a counted use, public or internal: the lease is the only way to the
+    /// bytes, so a derivation marshalling the password cannot read one its caller is disposing.
+    /// </summary>
     [Fact]
-    public void PasswordBytes_AreNotPubliclyReadable()
-    {
-        var property = typeof(SecurePassword).GetProperty(
-            "Password",
-            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        Assert.NotNull(property);
-        Assert.False(property!.GetMethod!.IsPublic);
-    }
+    public void PasswordBytes_AreReachableOnlyThroughALease()
+        => Assert.Empty(SecretBytes.UnleasedByteAccessors(typeof(SecurePassword)));
 
     [Fact]
-    public void AfterDispose_PasswordAndLengthThrow_AndDisposeIsIdempotent()
+    public void AfterDispose_AcquireAndLengthThrow_AndDisposeIsIdempotent()
     {
         var password = new SecurePassword("hunter2");
         password.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => _ = password.Password);
+        Assert.Throws<ObjectDisposedException>(() => password.Acquire());
         Assert.Throws<ObjectDisposedException>(() => _ = password.Length);
         Assert.Null(Record.Exception(password.Dispose));
     }
@@ -104,29 +102,57 @@ public sealed class SecurePasswordTests
     }
 
     [Fact]
-    public unsafe void Password_IsThePinnedBuffer_NotACopy()
+    public unsafe void Lease_IsTheOwnedBuffer_NotACopy()
     {
         using var password = new SecurePassword("hunter2");
 
         IntPtr first, second;
-        fixed (byte* p = password.Password) first = (IntPtr)p;
+        using (SecretLease lease = password.Acquire())
+            fixed (byte* p = lease.Bytes) first = (IntPtr)p;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-        fixed (byte* p = password.Password) second = (IntPtr)p;
+        using (SecretLease lease = password.Acquire())
+            fixed (byte* p = lease.Bytes) second = (IntPtr)p;
 
         Assert.Equal(first, second);
     }
 
+    // Disposed during a use (a derivation marshalling it on another thread), the password stays whole for that use and
+    // is released as it ends; a new use is refused at once.
     [Fact]
-    public void Dispose_ZeroesUnderlyingBuffer()
+    public void DisposedDuringALease_StaysWholeUntilTheLeaseEnds()
     {
         var password = new SecurePassword("hunter2");
-        var field = typeof(SecurePassword).GetField("_buffer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        Assert.NotNull(field);
-        byte[] buffer = (byte[])field!.GetValue(password)!;
-        Assert.NotEqual(0, buffer[0]);
+        SecretLease lease = password.Acquire();
 
         password.Dispose();
 
-        Assert.All(buffer, b => Assert.Equal(0, b));
+        Assert.Equal("hunter2"u8.ToArray(), lease.Bytes.ToArray());
+        Assert.Throws<ObjectDisposedException>(() => password.Acquire());
+        Assert.False(SecretBytes.BufferOf(password).IsClosed);
+
+        lease.Dispose();
+
+        Assert.True(SecretBytes.BufferOf(password).IsClosed);
+    }
+
+    // An empty password is a valid, empty lease (PBKDF2 accepts it): not a disposed one.
+    [Fact]
+    public void EmptyPassword_LeasesAnEmptySpan()
+    {
+        using var password = new SecurePassword(ReadOnlySpan<byte>.Empty);
+        using SecretLease lease = password.Acquire();
+
+        Assert.True(lease.Bytes.IsEmpty);
+    }
+
+    [Fact]
+    public void Dispose_ReleasesTheBuffer()
+    {
+        var password = new SecurePassword("hunter2");
+        SafeNativeBuffer buffer = SecretBytes.BufferOf(password);
+
+        password.Dispose();
+
+        Assert.True(buffer.IsClosed);
     }
 }

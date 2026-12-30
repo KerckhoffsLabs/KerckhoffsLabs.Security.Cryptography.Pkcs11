@@ -300,28 +300,28 @@ public sealed class ObjectAttributeTests
     }
 
     /// <summary>
-    /// The views handed back by <c>GetValueAsAttributeArray</c> point at buffers the nested
-    /// children own. They must not free on disposal, or a stray <see langword="using"/> over the read-back
-    /// array would release memory the original children still describe — and, now that
-    /// ObjectAttribute has a finalizer, would do so unprompted at the next GC.
+    /// The members <c>GetValueAsAttributeArray</c> hands back are copies that own their values: disposing them, as a
+    /// <see langword="using"/> over the read-back array would, releases nothing the parent or the original children
+    /// still describe.
     /// </summary>
     [Fact]
-    public void GetValueAsAttributeArray_ReturnsNonOwningViews()
+    public void GetValueAsAttributeArray_ReturnsCopiesThatOwnTheirValues()
     {
         using var child = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
         using var parent = new ObjectAttribute(CKA.CKA_WRAP_TEMPLATE, [child]);
 
-        foreach (ObjectAttribute view in parent.GetValueAsAttributeArray())
-            view.Dispose();
+        foreach (ObjectAttribute member in parent.GetValueAsAttributeArray())
+            member.Dispose();
 
-        // The child's buffer survived the views being disposed: still readable, still its value.
+        // Neither the child's buffer nor the parent's block went with the members.
         Assert.True(child.GetValueAsBool());
+        Assert.True(parent.GetValueAsAttributeArray().Single().GetValueAsBool());
     }
 
     /// <summary>
-    /// Dispose and the finalizer can both reach the release path. UnmanagedMemory.Free throws on a
-    /// second free, and that throw on the finalizer thread would tear the process down, so the
-    /// claim is atomic and a repeated Dispose must be silent.
+    /// Dispose and the buffer's finalizer can both reach the release path. UnmanagedMemory.Free throws on a
+    /// second free, and that throw on the finalizer thread would tear the process down, so a repeated
+    /// Dispose must be silent.
     /// </summary>
     [Fact]
     public void Dispose_IsIdempotent()

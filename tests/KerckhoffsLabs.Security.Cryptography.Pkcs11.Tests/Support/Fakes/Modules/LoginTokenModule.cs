@@ -242,6 +242,32 @@ internal sealed class LoginTokenModule : FakeModule
     /// </summary>
     public Action<NativeCULong>? DuringLogout { get; set; }
 
+    /// <summary>
+    /// Runs at the start of every <c>C_InitToken</c>, before the token's lock and before the PIN is read: lets a test
+    /// dispose the caller's PIN while the call is in flight.
+    /// </summary>
+    public Action? DuringInitToken { get; set; }
+
+    /// <summary>
+    /// Runs at the start of every <c>C_InitPIN</c>, before the token's lock and before the PIN is read: lets a test
+    /// dispose the caller's PIN while the call is in flight.
+    /// </summary>
+    public Action? DuringInitPin { get; set; }
+
+    /// <summary>
+    /// Runs at the start of every <c>C_CreateObject</c>, before the template is read: lets a test dispose the caller's
+    /// attributes while the call is in flight.
+    /// </summary>
+    public Action? DuringCreateObject { get; set; }
+
+    /// <summary>The last <c>C_InitToken</c>: the SO PIN it was sent, whether its pointer was NULL, and the label.</summary>
+    public (byte[] Pin, bool PinIsNull)? LastInitToken
+    {
+        get { lock (_lock) return _lastInitToken; }
+    }
+
+    private (byte[] Pin, bool PinIsNull)? _lastInitToken;
+
     /// <summary>The label <c>C_GetTokenInfo</c> reports; <see cref="TokenLabel"/> unless a test swaps the token.</summary>
     public string Label { get; set; } = TokenLabel;
 
@@ -587,6 +613,7 @@ internal sealed class LoginTokenModule : FakeModule
     // PKCS#11 v3.2 C_InitPIN: only in the "R/W SO Functions" state, else CKR_USER_NOT_LOGGED_IN.
     protected override CKR C_InitPIN(NativeCULong session, ReadOnlySpan<byte> pin)
     {
+        DuringInitPin?.Invoke();
         lock (_lock)
         {
             if (_failing.TryGetValue((ulong)session, out CKR failure))
@@ -838,11 +865,14 @@ internal sealed class LoginTokenModule : FakeModule
         }
     }
 
-    protected override CKR C_InitToken(NativeCULong slotId, ReadOnlySpan<byte> pin, ReadOnlySpan<byte> label)
+    protected override unsafe CKR C_InitToken(NativeCULong slotId, ReadOnlySpan<byte> pin, ReadOnlySpan<byte> label)
     {
+        DuringInitToken?.Invoke();
         lock (_lock)
         {
             _initTokenCalls++;
+            fixed (byte* p = pin)
+                _lastInitToken = (pin.ToArray(), p == null);
             if ((ulong)slotId != SlotId)
                 return CKR.CKR_SLOT_ID_INVALID;
             if (_sessions.Count > 0)
@@ -936,7 +966,10 @@ internal sealed class LoginTokenModule : FakeModule
 
     // A private object needs a login, as on a real token; CKA_PRIVATE defaults to false here.
     protected override CKR C_CreateObject(NativeCULong session, CK_ATTRIBUTE[] template, ref NativeCULong objectId)
-        => Create(session, template, defaultClass: null, ref objectId);
+    {
+        DuringCreateObject?.Invoke();
+        return Create(session, template, defaultClass: null, ref objectId);
+    }
 
     /// <summary>The length of the ciphertext <c>C_EncapsulateKey</c> produces.</summary>
     public const int CiphertextLength = 16;

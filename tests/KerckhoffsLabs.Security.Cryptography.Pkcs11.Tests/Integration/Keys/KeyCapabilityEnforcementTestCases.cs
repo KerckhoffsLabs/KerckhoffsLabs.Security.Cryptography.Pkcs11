@@ -254,7 +254,7 @@ internal static class KeyCapabilityEnforcementTestCases
                 LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
                 using var scope = new MechanismParameterScope();
                 CK_MECHANISM mech = mechanism.Marshal(scope, out _);
-                CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrGeneric, attrToken, attrLen32, attrLabel }.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrGeneric, attrToken, attrLen32, attrLabel }.Select(a => a.DangerousCkAttribute)];
                 CKR rv = lowLevel.C_DeriveKey((NativeCULong)session.SessionId, in mech, (NativeCULong)baseKey.ObjectId, template, out NativeCULong derived);
                 if (rv == CKR.CKR_OK)
                     lowLevel.C_DestroyObject((NativeCULong)session.SessionId, derived);
@@ -293,7 +293,7 @@ internal static class KeyCapabilityEnforcementTestCases
                 var sid = (NativeCULong)session.SessionId;
                 using var scope = new MechanismParameterScope();
                 CK_MECHANISM mech = new Mechanism(CKM.CKM_ML_KEM).Marshal(scope, out _);
-                CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrGeneric, attrToken, attrLabel }.Select(a => a.CkAttribute)];
+                CK_ATTRIBUTE[] template = [.. new[] { attrSecret, attrGeneric, attrToken, attrLabel }.Select(a => a.DangerousCkAttribute)];
                 CKR rv = encapsulate
                     ? lowLevel.C_EncapsulateKey(sid, in mech, (NativeCULong)publicKey.ObjectId, template, new byte[1088], lengthOnly: false, out _, out NativeCULong made)
                     : lowLevel.C_DecapsulateKey(sid, in mech, (NativeCULong)privateKey.ObjectId, template, System.Security.Cryptography.RandomNumberGenerator.GetBytes(1088), out made);

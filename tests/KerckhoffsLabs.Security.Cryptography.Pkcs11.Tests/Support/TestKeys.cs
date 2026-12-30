@@ -150,7 +150,7 @@ internal static class TestKeys
             if (backend.RequiresUserLogin)
             {
                 using var pin = new SecurePin(backend.UserPin.Span);
-                session.SendLogin(CKU.CKU_USER, pin.Pin);
+                session.SendLogin(CKU.CKU_USER, SecretBytes.Of(pin));
             }
             return session;
         }

@@ -20,7 +20,7 @@ internal sealed partial class Pkcs11SessionCore
     /// is meant for the read/write anchor session of a Security Officer login (see <see cref="TokenLoginRecord"/>).
     /// </summary>
     /// <param name="pin">
-    /// The new normal-user PIN, straight from the pinned buffer its owner holds, with no transient copy; empty for
+    /// The new normal-user PIN, straight from the buffer its owner holds under a lease, with no transient copy; empty for
     /// the protected authentication path, which the interop layer marshals to <c>pPin = NULL_PTR</c>,
     /// <c>ulPinLen = 0</c>.
     /// </param>
@@ -106,8 +106,8 @@ internal sealed partial class Pkcs11SessionCore
         // nor a refusal remembered (Pkcs11Exception from C_GetTokenInfo).
         string identity = TokenFacts().Identity;
         RefusedPins refused = _record.RefusedPins;
-        using SecurePin.Use oldUse = oldPin.BeginUse();
-        using SecurePin.Use newUse = newPin.BeginUse();
+        using SecretLease oldUse = oldPin.Acquire();
+        using SecretLease newUse = newPin.Acquire();
         CKR rv = refused.Serialized(() =>
         {
             // Whose PIN this changes, read in the same step as the send; read again after it, so a login or logout of
@@ -115,9 +115,9 @@ internal sealed partial class Pkcs11SessionCore
             TokenLoginRecord.PinScope scope = _record.SetPinScope(identity);
             // The normal user's PIN is usually the context PIN too: one refused as a stale context PIN is not sent as the
             // old PIN either, as for a login.
-            bool refusedBefore = refused.IsRefused(scope.Scope, oldPin.Pin);
+            bool refusedBefore = refused.IsRefused(scope.Scope, oldUse.Bytes);
             bool refusedAsContext = scope.Purpose == RefusedPins.Purposes.User
-                && refused.IsRefused(refused.ContextScope(scope.Identity), oldPin.Pin);
+                && refused.IsRefused(refused.ContextScope(scope.Identity), oldUse.Bytes);
             if (refusedBefore || refusedAsContext)
             {
                 throw new Pkcs11AuthenticationException(CKR.CKR_PIN_INCORRECT, OpSetPIN,
@@ -126,27 +126,27 @@ internal sealed partial class Pkcs11SessionCore
                     "changed outside this library (to this PIN, or after it was put in the secret store), call " +
                     "Pkcs11Slot.ForgetRefusedPins().");
             }
-            CKR answer = _pkcs11Library.C_SetPIN(_sessionId, oldPin.Pin, newPin.Pin);
+            CKR answer = _pkcs11Library.C_SetPIN(_sessionId, oldUse.Bytes, newUse.Bytes);
             // Whose PIN it was is not known if another user (or username) logged in or out meanwhile: nothing remembered,
             // nothing forgotten.
             if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(_record.SetPinScope(identity).Scope, scope.Scope))
                 return answer;
             // CKR_PIN_INCORRECT is the old PIN's (a retry spent); CKR_PIN_INVALID and CKR_PIN_LEN_RANGE, the new one's.
             if (answer == CKR.CKR_PIN_INCORRECT)
-                refused.Refuse(scope.Purpose, scope.Identity, scope.Scope, oldPin.Pin, refusedPinLifetime);
+                refused.Refuse(scope.Purpose, scope.Identity, scope.Scope, oldUse.Bytes, refusedPinLifetime);
             if (answer != CKR.CKR_OK)
                 return answer;
 
             // The PIN changed: a refusal of the new one is wrong now, for the user's PIN as a stale context PIN too.
             // The user's PIN remembered for the login held is the new one. In the same step as the send, so a context
             // login meanwhile sees either the old state or the new.
-            refused.ForgetPin(scope.Scope, newPin.Pin);
+            refused.ForgetPin(scope.Scope, newUse.Bytes);
             if (scope.Purpose == RefusedPins.Purposes.User)
             {
-                refused.ForgetPin(refused.ContextScope(scope.Identity), newPin.Pin);
+                refused.ForgetPin(refused.ContextScope(scope.Identity), newUse.Bytes);
                 // Whether the user's login is held, decided under the record's lock in the same step that remembers its
                 // PIN, so a logout that lands meanwhile cannot leave the new PIN remembered with no login.
-                _record.ReplaceUserPin(scope.Identity, newPin.Pin);
+                _record.ReplaceUserPin(scope.Identity, newUse.Bytes);
             }
             return answer;
         });
@@ -252,7 +252,7 @@ internal sealed partial class Pkcs11SessionCore
     /// </summary>
     /// <param name="userType">Type of user.</param>
     /// <param name="pin">
-    /// The PIN, straight from the pinned buffer its owner holds, with no transient copy; empty for the
+    /// The PIN, straight from the buffer its owner holds under a lease, with no transient copy; empty for the
     /// protected authentication path, which the interop layer marshals to <c>pPin = NULL_PTR</c>,
     /// <c>ulPinLen = 0</c>.
     /// </param>
@@ -301,25 +301,26 @@ internal sealed partial class Pkcs11SessionCore
             }
             return;
         }
-        if (IsContextPinRefused(context))
+        using SecretLease pin = context.Pin.Acquire();
+        if (IsContextPinRefused(context, pin.Bytes))
             throw ContextPinRefusedBefore();
     }
 
     // Whether the token refused the context PIN before: for all its keys (a stale PIN), or for this key.
-    private bool IsContextPinRefused(ContextLogin context)
+    private bool IsContextPinRefused(ContextLogin context, ReadOnlySpan<byte> pin)
     {
         (string identity, byte[] tokenScope, byte[] keyScope) = ContextScopes(context);
         RefusedPins refused = _record.RefusedPins;
         // Each checked, whatever the others say. A PIN the token refused as the normal user's login PIN is not tried as a
         // context PIN either, which is usually the user's: a stale secret costs one retry in all.
-        bool forToken = refused.IsRefused(tokenScope, context.Pin!.Pin);
-        bool forKey = refused.IsRefused(keyScope, context.Pin.Pin);
+        bool forToken = refused.IsRefused(tokenScope, pin);
+        bool forKey = refused.IsRefused(keyScope, pin);
         // The user's: the one logged in, named or not (whose PIN the context login takes), or the unnamed user's.
         TokenLoginRecord.PinScope held = _record.SetPinScope(identity);
         byte[] userScope = held.Purpose == RefusedPins.Purposes.User
             ? held.Scope
             : _record.PinScopeOf(identity, TokenUser.User, username: null).Scope;
-        bool asUser = refused.IsRefused(userScope, context.Pin.Pin);
+        bool asUser = refused.IsRefused(userScope, pin);
         return forToken || forKey || asUser;
     }
 
@@ -500,8 +501,9 @@ internal sealed partial class Pkcs11SessionCore
     {
         // A PIN its caller keeps (ContextAuthentication.FromPin(SecurePin)) may be disposed meanwhile: zeroed only once
         // checked, sent and recorded.
-        using SecurePin.Use use = context.Pin!.BeginUse();
-        if (IsContextPinRefused(context))
+        using SecretLease use = context.Pin!.Acquire();
+        ReadOnlySpan<byte> pin = use.Bytes;
+        if (IsContextPinRefused(context, pin))
         {
             // Refused by another session since this one's check, after this operation's C_*Init: no context login was
             // sent for this operation, which must be ended without being finished (CancelAbandoned).
@@ -510,7 +512,6 @@ internal sealed partial class Pkcs11SessionCore
         }
         (string identity, byte[] tokenScope, byte[] keyScope) = ContextScopes(context);
         RefusedPins refused = _record.RefusedPins;
-        ReadOnlySpan<byte> pin = context.Pin.Pin;
         CKR rv = _pkcs11Library.C_Login(_sessionId, CKU.CKU_CONTEXT_SPECIFIC, pin);
         if (rv == CKR.CKR_OK)
         {
