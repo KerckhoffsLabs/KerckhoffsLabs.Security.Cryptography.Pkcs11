@@ -41,7 +41,7 @@ public sealed class AlgorithmLawTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backen
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(PropertyTestSupport.Sha2Hashes), MemberType = typeof(PropertyTestSupport))]
-    public void RsaOaep_OpensWhatItSeals(string hashName) => AlgorithmLawTestCases.Assert_RsaOaep_OpensWhatItSeals(_backend, hashName);
+    public void RsaOaep_OpensWhatItSeals(string hashName) => AlgorithmLawTestCases.Assert_RsaOaep_OpensWhatItSeals(_backend, hashName, emptyData: Tpm2Pkcs11BackendFixture.TpmDecryptsAnEmptyOaepMessage);
 
     [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     [MemberData(nameof(PropertyTestSupport.CurvesAndSignatureFormats), MemberType = typeof(PropertyTestSupport))]

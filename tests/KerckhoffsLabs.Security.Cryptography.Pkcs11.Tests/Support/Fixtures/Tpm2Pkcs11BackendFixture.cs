@@ -99,6 +99,13 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     public static bool TpmSignsZeroEcdsaDigest => TpmKind is not (SoftwareTpmKind.Fwtpm);
 
     /// <summary>
+    /// Whether the TPM decrypts an RSA-OAEP ciphertext of the empty message, as OAEP allows: wolfTPM's fwTPM (both builds
+    /// CI runs) answers TPM2_RSA_Decrypt with <c>TPM_RC_FAILURE</c>, which tpm2-pkcs11 returns as
+    /// <c>CKR_GENERAL_ERROR</c>.
+    /// </summary>
+    public static bool TpmDecryptsAnEmptyOaepMessage => TpmKind is not (SoftwareTpmKind.Fwtpm);
+
+    /// <summary>
     /// Whether the TPM has NIST P-224 (secp224r1): swtpm's minimal profile and wolfTPM's fwTPM haven't, and tpm2-pkcs11
     /// then answers <c>CKR_CURVE_NOT_SUPPORTED</c>; on a TPM that has it, it answers <c>CKR_GENERAL_ERROR</c> (see
     /// <see cref="Tpm2Pkcs11AnswersTheSpecifiedErrorCodes"/>).
