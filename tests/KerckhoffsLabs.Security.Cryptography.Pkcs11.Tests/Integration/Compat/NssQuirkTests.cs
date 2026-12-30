@@ -487,4 +487,15 @@ public sealed class NssQuirkTests(NssBackendFixture backend)
         }
         finally { TestKeys.LogoutIfRequired(_backend, session); }
     }
+
+    [Fact(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    public void CbcPadUpdateInOneBuffer_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, CKM.CKM_AES_CBC_PAD));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("in one buffer per part differ", StringComparison.Ordinal),
+            $"A CKM_AES_CBC_PAD C_EncryptUpdate into its own input buffer no longer writes a wrong ciphertext ({failure?.Message ?? "the case passes"}): set " +
+            "NssBackendFixture.NssEncryptsACbcPadPartInPlace to true and delete this test.");
+    }
 }

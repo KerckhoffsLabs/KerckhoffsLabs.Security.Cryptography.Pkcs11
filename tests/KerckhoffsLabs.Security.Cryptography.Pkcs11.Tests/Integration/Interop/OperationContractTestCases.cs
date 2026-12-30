@@ -870,6 +870,113 @@ internal static class OperationContractTestCases
         });
     }
 
+    // === Input and output in one buffer ======================================
+
+    public static TheoryData<CKM> InOneBufferBlockModes =>
+        [CKM.CKM_AES_ECB, CKM.CKM_AES_CBC, CKM.CKM_AES_CBC_PAD, CKM.CKM_DES3_ECB, CKM.CKM_DES3_CBC, CKM.CKM_DES3_CBC_PAD];
+
+    // C_EncryptUpdate and C_DecryptUpdate may read and write the same buffer (PKCS#11 v3.2 §5.8 and §5.9: pPart and
+    // pEncryptedPart may point to the same location). Each part is copied to the start of a buffer of its own, with
+    // room for the block the mode may still hold, and the call writes its output there, over the part. A padded
+    // encryption, which takes a part of any length, is fed parts that are not whole blocks, so most parts follow an
+    // incomplete block; everything else is fed whole blocks, which every module takes in each part of an unpadded mode
+    // (NSS refuses less), and under which every part of a padded decryption follows the block it held back. The same
+    // parts go first through separate buffers, the control: both ways the ciphertext must be the BCL's and decrypt to
+    // the plaintext. After FreeHSM 2.12.0, which overwrote such a part before reading it and answered CKR_OK.
+    internal static void Assert_Update_InOneBuffer_MatchesBcl(IPkcs11Backend backend, CKM mode)
+    {
+        backend.RequireMechanismFlags(mode, f => f.Encrypt && f.Decrypt, "CKF_ENCRYPT and CKF_DECRYPT");
+        bool des3 = mode is CKM.CKM_DES3_ECB or CKM.CKM_DES3_CBC or CKM.CKM_DES3_CBC_PAD;
+        bool ecb = mode is CKM.CKM_AES_ECB or CKM.CKM_DES3_ECB;
+        bool padded = mode is CKM.CKM_AES_CBC_PAD or CKM.CKM_DES3_CBC_PAD;
+        int block = des3 ? 8 : 16;
+        WithSession(backend, (lowLevel, sid, session) =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure);
+            byte[] rawKey = des3 ? RandomDes3Key() : RandomNumberGenerator.GetBytes(32);
+            ObjectHandle key = des3 ? CreateDes3Key(session, rawKey) : TestKeys.CreateAes256Key(session, rawKey);
+            try
+            {
+                using SymmetricAlgorithm cipher = des3 ? TripleDES.Create() : Aes.Create();
+                cipher.Key = rawKey;
+                byte[] plaintext = RandomNumberGenerator.GetBytes((5 * block) + (padded ? 3 : 0));
+                PaddingMode padding = padded ? PaddingMode.PKCS7 : PaddingMode.None;
+                int[] wholeBlocks = [block, 2 * block];
+                int[] encryptParts = padded ? [5, block + 3, 1, (2 * block) - 1] : wholeBlocks;
+
+                foreach (bool oneBuffer in (bool[])[false, true])
+                {
+                    // An IV of its own for each pass: Craton HSM refuses a CBC encryption under a key and IV it has used.
+                    byte[] iv = ecb ? [] : RandomNumberGenerator.GetBytes(block);
+                    byte[] expected = ecb ? cipher.EncryptEcb(plaintext, padding) : cipher.EncryptCbc(plaintext, iv, padding);
+                    var mechanism = ecb ? new Mechanism(mode) : new Mechanism(mode, iv);
+                    string how = oneBuffer ? "in one buffer per part" : "in separate buffers";
+                    InputsOnFailure.Run(() =>
+                    {
+                        AssertOk(Init(lowLevel.C_EncryptInit, sid, mechanism, key), "EncryptInit");
+                        byte[] encrypted = UpdateInParts(plaintext, encryptParts, block, oneBuffer, $"EncryptUpdate {how}",
+                            (input, output) => (lowLevel.C_EncryptUpdate(sid, input.Span, output.Span, lengthOnly: false, out NativeCULong n), n));
+                        // Room for the whole message: Craton HSM writes nothing until the final.
+                        byte[] last = new byte[expected.Length + block];
+                        AssertOk(lowLevel.C_EncryptFinal(sid, last, lengthOnly: false, out NativeCULong lastLen), $"EncryptFinal {how}");
+                        byte[] ciphertext = [.. encrypted, .. last.AsSpan(0, (int)lastLen)];
+                        Assert.True(expected.AsSpan().SequenceEqual(ciphertext),
+                            $"{mode}: {plaintext.Length} bytes encrypted {how} differ from the BCL's ciphertext.");
+
+                        AssertOk(Init(lowLevel.C_DecryptInit, sid, mechanism, key), "DecryptInit");
+                        byte[] decrypted = UpdateInParts(expected, wholeBlocks, block, oneBuffer, $"DecryptUpdate {how}",
+                            (input, output) => (lowLevel.C_DecryptUpdate(sid, input.Span, output.Span, lengthOnly: false, out NativeCULong n), n));
+                        AssertOk(lowLevel.C_DecryptFinal(sid, last, lengthOnly: false, out lastLen), $"DecryptFinal {how}");
+                        byte[] recovered = [.. decrypted, .. last.AsSpan(0, (int)lastLen)];
+                        Assert.True(plaintext.AsSpan().SequenceEqual(recovered),
+                            $"{mode}: the BCL's ciphertext decrypted {how} is not the plaintext.");
+                    }, ("key", rawKey), ("plaintext", plaintext), ("iv", iv));
+                }
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
+    // Feeds input to update in parts of the lengths given, in turn. Each part is at the start of a buffer block bytes
+    // longer than it, which is also the call's output when oneBuffer; otherwise the output is a buffer of its own.
+    private static byte[] UpdateInParts(byte[] input, int[] parts, int block, bool oneBuffer, string step,
+        Func<ReadOnlyMemory<byte>, Memory<byte>, (CKR Rv, NativeCULong Written)> update)
+    {
+        using var output = new MemoryStream();
+        for (int offset = 0, i = 0; offset < input.Length; i++)
+        {
+            int length = Math.Min(parts[i % parts.Length], input.Length - offset);
+            byte[] buffer = new byte[length + block];
+            input.AsSpan(offset, length).CopyTo(buffer);
+            byte[] target = oneBuffer ? buffer : new byte[length + block];
+            (CKR rv, NativeCULong written) = update(buffer.AsMemory(0, length), target);
+            AssertOk(rv, $"{step} of bytes {offset} to {offset + length}");
+            output.Write(target, 0, (int)written);
+            offset += length;
+        }
+        return output.ToArray();
+    }
+
+    // Three random 8-byte DES keys, each byte of odd parity (FIPS 46-3 §3), as some modules check.
+    private static byte[] RandomDes3Key()
+    {
+        byte[] key = RandomNumberGenerator.GetBytes(24);
+        for (int i = 0; i < key.Length; i++)
+            key[i] = (byte)((key[i] & 0xFE) | (System.Numerics.BitOperations.PopCount((uint)(key[i] & 0xFE)) % 2 == 0 ? 1 : 0));
+        return key;
+    }
+
+    private static ObjectHandle CreateDes3Key(Pkcs11SessionCore session, byte[] rawKey)
+    {
+        using var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var attrKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_DES3);
+        using var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var attrEncrypt = new ObjectAttribute(CKA.CKA_ENCRYPT, true);
+        using var attrDecrypt = new ObjectAttribute(CKA.CKA_DECRYPT, true);
+        using var attrValue = new ObjectAttribute(CKA.CKA_VALUE, rawKey);
+        return session.CreateObject([attrClass, attrKeyType, attrToken, attrEncrypt, attrDecrypt, attrValue]);
+    }
+
     // === Multi-part digests and MACs =========================================
 
     public static TheoryData<CKM> MultipartDigests =>

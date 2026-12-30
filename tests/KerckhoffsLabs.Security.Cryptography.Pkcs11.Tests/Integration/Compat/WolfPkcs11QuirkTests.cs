@@ -648,4 +648,26 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"C_SetAttributeValue of a 4-byte CKA_SIGN no longer answers CKR_BUFFER_TOO_SMALL ({failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11RefusesAWrongWidthValueAsInvalid to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void CbcPadUpdateInOneBuffer_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, CKM.CKM_AES_CBC_PAD));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("in one buffer per part differ", StringComparison.Ordinal),
+            $"A CKM_AES_CBC_PAD C_EncryptUpdate into its own input buffer no longer writes a wrong ciphertext ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11EncryptsACbcPadPartInPlace to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void ObjectMadeByAnotherProcess_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => Lifecycle.SharedTokenTestCases.Assert_ObjectMadeByAnotherProcess_IsFoundAndKept(_backend));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("is not found here", StringComparison.Ordinal),
+            $"A token object another process makes is now found here ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11SeesAnotherProcessesTokenObjects to true and delete this test.");
+    }
 }

@@ -109,4 +109,26 @@ public sealed class SoftHsmQuirkTests(SoftHsmBackendFixture backend)
             $"SoftHSM2 now ends a digest on a C_DigestInit with a NULL mechanism ({failure?.Message ?? "the case passes"}): set " +
             "SoftHsmBackendFixture.SoftHsmEndsAnOperationOnANullMechanism to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void NestedTemplateSearch_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => Objects.ObjectConformanceTestCases.Assert_FindObjects_ByANestedTemplate_FindsTheKey(_backend, CKA.CKA_WRAP_TEMPLATE));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("does not find it", StringComparison.Ordinal),
+            $"A search by a CKA_WRAP_TEMPLATE now finds the key that holds it ({failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmFindsAKeyByANestedTemplate to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void PinSetByAnotherProcess_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => Auth.TokenAdministrationTestCases.Assert_PinChangedByAnotherProcess_Holds(_backend, new Lifecycle.SharedTokenTestCases.Child(Environment: ((SoftHsmBackendFixture)_backend).ChildEnvironment)));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("the old one still logs in here", StringComparison.Ordinal),
+            $"This process is now refused the user PIN another process changed ({failure?.Message ?? "the case passes"}): set " +
+            "SoftHsmBackendFixture.SoftHsmLogsInWithAPinAnotherProcessSet to true and delete this test.");
+    }
 }

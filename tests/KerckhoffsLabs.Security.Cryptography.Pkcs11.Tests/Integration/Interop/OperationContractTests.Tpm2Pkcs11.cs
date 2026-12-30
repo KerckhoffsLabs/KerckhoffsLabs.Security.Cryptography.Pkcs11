@@ -61,4 +61,8 @@ public sealed class OperationContractTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture b
             answer: Tpm2Pkcs11BackendFixture.Tpm2Pkcs11NamesAnObjectHandleInvalid ? CKR.CKR_OBJECT_HANDLE_INVALID : CKR.CKR_KEY_HANDLE_INVALID,
             // C_GetObjectSize and C_CopyObject, new in e9ba66a, answer the spec's code already.
             copyAndSizeAnswer: CKR.CKR_OBJECT_HANDLE_INVALID);
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    [MemberData(nameof(OperationContractTestCases.InOneBufferBlockModes), MemberType = typeof(OperationContractTestCases))]
+    public void Update_InOneBuffer_MatchesBcl(CKM mode) => OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, mode);
 }

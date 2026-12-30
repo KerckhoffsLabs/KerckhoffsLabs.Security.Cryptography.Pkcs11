@@ -78,4 +78,13 @@ public sealed class OperationContractTests_Kryoptic(KryopticBackendFixture backe
     [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     [MemberData(nameof(OperationContractTestCases.HandlesThatNameNothing), MemberType = typeof(OperationContractTestCases))]
     public void HandleThatNamesNothing_IsObjectHandleInvalid(string row) => OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid(_backend, row);
+
+    [Theory(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    [MemberData(nameof(OperationContractTestCases.InOneBufferBlockModes), MemberType = typeof(OperationContractTestCases))]
+    public void Update_InOneBuffer_MatchesBcl(CKM mode)
+    {
+        if (mode == CKM.CKM_AES_CBC_PAD && !KryopticBackendFixture.KryopticEncryptsACbcPadPartInPlace)
+            Assert.Skip("Kryoptic writes a wrong CBC-PAD ciphertext into the part's own buffer");
+        OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, mode);
+    }
 }

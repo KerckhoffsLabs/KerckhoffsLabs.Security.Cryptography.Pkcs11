@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Lifecycle;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
@@ -46,4 +47,10 @@ public sealed class TokenAdministrationTests_SoftHsm(SoftHsmBackendFixture backe
     [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
         TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.PinSetByAnotherProcessAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "SoftHSM2 keeps the PIN it read when it loaded the token")]
+    public void PinChangedByAnotherProcess_Holds() => TokenAdministrationTestCases.Assert_PinChangedByAnotherProcess_Holds(_backend, new SharedTokenTestCases.Child(Environment: _backend.ChildEnvironment));
+
+    [Fact(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    public void WrongPinsInTwoProcesses_AreCountedTogether() => TokenAdministrationTestCases.Assert_WrongPinsInTwoProcesses_AreCountedTogether(_backend, tries: null, new SharedTokenTestCases.Child(Environment: _backend.ChildEnvironment));
 }

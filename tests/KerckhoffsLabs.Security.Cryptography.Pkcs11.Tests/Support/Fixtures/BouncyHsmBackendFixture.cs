@@ -713,6 +713,19 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
     /// <see cref="BouncyHsmEndsAnOperationOnANullMechanism"/>.</summary>
     public static bool NullMechanismInitAvailable => BouncyHsmAvailable && BouncyHsmEndsAnOperationOnANullMechanism;
+
+    // === A short member of a nested template ===
+
+    /// <summary>
+    /// False while <c>C_GetAttributeValue</c> of a <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> or
+    /// <c>CKA_DERIVE_TEMPLATE</c> whose <c>CKA_KEY_TYPE</c> member has a 1-byte buffer answers
+    /// <c>CKR_BUFFER_TOO_SMALL</c> but sets that member's <c>ulValueLen</c> to the length it needs (8), where PKCS#11
+    /// v3.2 §5.7.5, applied to each member, sets it to <c>CK_UNAVAILABLE_INFORMATION</c>.
+    /// </summary>
+    public const bool BouncyHsmMarksAShortNestedMemberUnavailable = false;
+
+    /// <summary>Gate for the short nested member case: see <see cref="BouncyHsmMarksAShortNestedMemberUnavailable"/>.</summary>
+    public static bool ShortNestedMemberAvailable => BouncyHsmAvailable && BouncyHsmMarksAShortNestedMemberUnavailable;
 }
 
 /// <summary>

@@ -3013,4 +3013,143 @@ internal static class ObjectConformanceTestCases
         });
     }
 #pragma warning restore KLPKCS11009
+
+    // === Searches by a nested template and by a long value, and a nested read into a short buffer ===
+
+    public static TheoryData<CKA> NestedTemplates => [CKA.CKA_WRAP_TEMPLATE, CKA.CKA_UNWRAP_TEMPLATE, CKA.CKA_DERIVE_TEMPLATE];
+
+    // The usage each nested template goes with: a key holds a CKA_WRAP_TEMPLATE for the keys it wraps, a
+    // CKA_UNWRAP_TEMPLATE for those it unwraps, a CKA_DERIVE_TEMPLATE for those derived from it (PKCS#11 v3.2 §4.9).
+    private static CKA UsageOf(CKA nested) => nested switch
+    {
+        CKA.CKA_WRAP_TEMPLATE => CKA.CKA_WRAP,
+        CKA.CKA_UNWRAP_TEMPLATE => CKA.CKA_UNWRAP,
+        _ => CKA.CKA_DERIVE,
+    };
+
+    // A generated AES key with the nested template given (CKA_CLASS = CKO_SECRET_KEY, CKA_KEY_TYPE = CKK_AES) and its
+    // usage, labelled; skips when the token makes no key with that attribute.
+    private static ObjectHandle GenerateKeyWithANestedTemplate(Pkcs11SessionCore session, CKA nested, string label)
+    {
+        using var innerClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var innerKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+        using var template = new ObjectAttribute(nested, [innerClass, innerKeyType]);
+        using var usage = new ObjectAttribute(UsageOf(nested), true);
+        using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+        try
+        {
+            return GenerateAesKey(session, usage, template, attrLabel);
+        }
+        catch (Pkcs11Exception ex) when (ex.ReturnValue is CKR.CKR_ATTRIBUTE_TYPE_INVALID or CKR.CKR_ATTRIBUTE_VALUE_INVALID or CKR.CKR_TEMPLATE_INCONSISTENT)
+        {
+            Assert.Skip($"The token makes no key with a {nested} ({ex.ReturnValue}).");
+            throw;
+        }
+    }
+
+    // C_FindObjectsInit matches an object whose attributes have the values given (PKCS#11 v3.2 §5.7, C_FindObjectsInit),
+    // the nested templates too: a search by the key's label and its template, in the order it was given, finds the key;
+    // a template with another CKA_KEY_TYPE does not. After FreeHSM 2.12.0 (GHSA-36hm-2ff8-352m), whose search read the
+    // object's template into memory it had not cleared, wrote the values through whatever pointers were there, and
+    // found nothing.
+    internal static void Assert_FindObjects_ByANestedTemplate_FindsTheKey(IPkcs11Backend backend, CKA nested)
+    {
+        WithSession(backend, session =>
+        {
+            string label = $"kl-find-{nested}-{Guid.NewGuid():N}";
+            ObjectHandle key = GenerateKeyWithANestedTemplate(session, nested, label);
+            try
+            {
+                using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+                using var innerClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                using var innerKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_AES);
+                using var sameTemplate = new ObjectAttribute(nested, [innerClass, innerKeyType]);
+                using var otherKeyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+                using var otherTemplate = new ObjectAttribute(nested, [innerClass, otherKeyType]);
+
+                Assert.Equal([key.ObjectId], session.FindAllObjects([attrLabel]).Select(h => h.ObjectId));
+                Assert.True(session.FindAllObjects([attrLabel, sameTemplate]).Select(h => h.ObjectId).SequenceEqual([key.ObjectId]),
+                    $"A search by the key's label and its {nested} does not find it.");
+                Assert.True(session.FindAllObjects([attrLabel, otherTemplate]).Count == 0,
+                    $"A search by the key's label and a {nested} with another CKA_KEY_TYPE finds it.");
+            }
+            finally { session.DestroyObject(key); }
+        });
+    }
+
+    public static TheoryData<int> LongValueLengths => [8193, 20000];
+
+    // A search by a CKA_VALUE longer than 8192 bytes finds the data object that holds it, and one by the same value with
+    // its last byte changed does not (PKCS#11 v3.2 §5.7, C_FindObjectsInit). A token that stores no data object that
+    // long skips. After FreeHSM 2.12.0, whose search never found a value above 8192 bytes.
+    internal static void Assert_FindObjects_ByALongValue_FindsTheObject(IPkcs11Backend backend, int length)
+    {
+        WithSession(backend, session =>
+        {
+            byte[] value = RandomNumberGenerator.GetBytes(length);
+            string label = $"kl-find-long-{Guid.NewGuid():N}";
+            ObjectHandle data;
+            try { data = CreateDataObject(session, label, value); }
+            catch (Pkcs11Exception ex) when (ex.ReturnValue is CKR.CKR_ATTRIBUTE_VALUE_INVALID or CKR.CKR_DEVICE_MEMORY or CKR.CKR_HOST_MEMORY)
+            {
+                Assert.Skip($"The token stores no {length}-byte data object ({ex.ReturnValue}).");
+                throw;
+            }
+            try
+            {
+                using var dataClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA);
+                using var sameValue = new ObjectAttribute(CKA.CKA_VALUE, value);
+                byte[] changed = [.. value];
+                changed[^1] ^= 0x01;
+                using var otherValue = new ObjectAttribute(CKA.CKA_VALUE, changed);
+                Assert.True(session.FindAllObjects([dataClass, sameValue]).Select(h => h.ObjectId).SequenceEqual([data.ObjectId]),
+                    $"A search by a {length}-byte CKA_VALUE does not find the data object that holds it.");
+                Assert.True(session.FindAllObjects([dataClass, otherValue]).Count == 0,
+                    $"A search by a {length}-byte CKA_VALUE with its last byte changed finds the data object.");
+            }
+            finally { session.DestroyObject(data); }
+        });
+    }
+
+    // C_GetAttributeValue of a nested template into an array whose CKA_KEY_TYPE entry has a 1-byte buffer: the entry
+    // is too small for its CK_ULONG, so its ulValueLen becomes CK_UNAVAILABLE_INFORMATION and the call answers
+    // CKR_BUFFER_TOO_SMALL (PKCS#11 v3.2 §5.7, C_GetAttributeValue, applied to each attribute of a CKF_ARRAY_ATTRIBUTE
+    // array), with nothing written past that buffer, while the CKA_CLASS entry beside it, given room, is read. Through
+    // the raw call: the library sizes every buffer itself. After FreeHSM 2.12.0, which answered CKR_OK.
+    internal static unsafe void Assert_GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(IPkcs11Backend backend, CKA nested)
+    {
+        WithSession(backend, session =>
+        {
+            ObjectHandle key = GenerateKeyWithANestedTemplate(session, nested, $"kl-nested-short-{Guid.NewGuid():N}");
+            int entry = Pkcs11Marshal.SizeOf<CK_ATTRIBUTE>();
+            int ulong_ = sizeof(NativeCULong);
+            byte* block = (byte*)NativeMemory.AllocZeroed((nuint)((2 * entry) + ulong_ + 1 + 16));
+            try
+            {
+                byte* classValue = block + (2 * entry);
+                byte* keyTypeValue = classValue + ulong_;
+                Pkcs11Marshal.WriteStructure((IntPtr)block, new CK_ATTRIBUTE { type = (NativeCULong)(ulong)CKA.CKA_CLASS, value = (IntPtr)classValue, valueLen = (NativeCULong)ulong_ });
+                Pkcs11Marshal.WriteStructure((IntPtr)(block + entry), new CK_ATTRIBUTE { type = (NativeCULong)(ulong)CKA.CKA_KEY_TYPE, value = (IntPtr)keyTypeValue, valueLen = (NativeCULong)1 });
+                Span<CK_ATTRIBUTE> outer = [new CK_ATTRIBUTE { type = (NativeCULong)(ulong)nested, value = (IntPtr)block, valueLen = (NativeCULong)(2 * entry) }];
+
+                CKR rv = backend.Library.LowLevelLibrary!.C_GetAttributeValue((NativeCULong)session.SessionId, (NativeCULong)key.ObjectId, outer);
+                CK_ATTRIBUTE readClass = Pkcs11Marshal.ReadStructure<CK_ATTRIBUTE>((IntPtr)block);
+                CK_ATTRIBUTE readKeyType = Pkcs11Marshal.ReadStructure<CK_ATTRIBUTE>((IntPtr)(block + entry));
+
+                Assert.True(rv == CKR.CKR_BUFFER_TOO_SMALL,
+                    $"C_GetAttributeValue of a {nested} whose CKA_KEY_TYPE entry has a 1-byte buffer returned {rv}.");
+                Assert.True((ulong)readClass.valueLen == (ulong)ulong_ && *(NativeCULong*)classValue == (NativeCULong)(ulong)CKO.CKO_SECRET_KEY,
+                    $"The CKA_CLASS entry beside it reads {(ulong)readClass.valueLen} bytes.");
+                Assert.True(CK.IsCkInformationUnavailable((ulong)readKeyType.valueLen),
+                    $"The 1-byte CKA_KEY_TYPE entry's ulValueLen is {(ulong)readKeyType.valueLen}, not CK_UNAVAILABLE_INFORMATION.");
+                for (int i = 1; i < 1 + 16; i++)
+                    Assert.True(keyTypeValue[i] == 0, $"C_GetAttributeValue wrote past the 1-byte CKA_KEY_TYPE buffer, at byte {i}.");
+            }
+            finally
+            {
+                NativeMemory.Free(block);
+                session.DestroyObject(key);
+            }
+        });
+    }
 }

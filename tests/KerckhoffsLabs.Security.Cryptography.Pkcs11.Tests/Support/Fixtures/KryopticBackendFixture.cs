@@ -544,6 +544,16 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <c>CK_UNAVAILABLE_INFORMATION</c>, so the read-back cases run; this records what a zero-filled call gets.
     /// </summary>
     public const bool KryopticIgnoresANestedMembersTypeOnInput = false;
+
+    // === Updates in one buffer ===
+
+    /// <summary>
+    /// False while a <c>CKM_AES_CBC_PAD</c> <c>C_EncryptUpdate</c> whose output is its input buffer, as PKCS#11 v3.2 §5.8
+    /// allows, writes a wrong ciphertext and answers <c>CKR_OK</c> once the parts are not whole blocks: the same parts
+    /// through separate buffers give the right one. Whole-block parts in one buffer, AES-ECB and AES-CBC are right. The
+    /// data encrypted that way cannot be recovered.
+    /// </summary>
+    public const bool KryopticEncryptsACbcPadPartInPlace = false;
 }
 
 /// <summary>xUnit collection definition for the Kryoptic backend.</summary>

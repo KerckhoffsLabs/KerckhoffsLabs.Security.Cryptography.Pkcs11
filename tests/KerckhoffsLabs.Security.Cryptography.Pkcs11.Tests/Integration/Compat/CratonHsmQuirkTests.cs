@@ -299,4 +299,15 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"{mode} with an all-zero IV is no longer refused with CKR_MECHANISM_PARAM_INVALID " +
             $"(got {ex?.Message ?? "no exception"}): set CratonHsmBackendFixture.CratonHsmTakesAnAllZeroIv to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void UnwrapAPrivateKey_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => AlgorithmConformanceTestCases.Assert_AesKeyWrap_ZeroPaddedPrivateKey_Unwraps(_backend));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("returned CKR_TEMPLATE_INCONSISTENT", StringComparison.Ordinal),
+            $"C_UnwrapKey now makes a private key ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmUnwrapsPrivateKeys to true and delete this test.");
+    }
 }

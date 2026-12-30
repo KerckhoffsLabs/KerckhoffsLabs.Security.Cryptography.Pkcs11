@@ -8,6 +8,9 @@ public sealed class TokenAdministrationTests_CratonHsm(CratonHsmBackendFixture b
 {
     private readonly CratonHsmBackendFixture _backend = backend;
 
+    private const string CrossProcessSkip =
+        "The fixture keeps Craton HSM's tokens in this process's memory (persist_objects = false), so another process has tokens of its own.";
+
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void LogoutOfOneToken_LeavesTheOtherLoggedIn() =>
         TokenAdministrationTestCases.Assert_LogoutOfOneToken_LeavesTheOtherLoggedIn(_backend,
@@ -51,4 +54,10 @@ public sealed class TokenAdministrationTests_CratonHsm(CratonHsmBackendFixture b
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
         TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
+
+    [Fact(Skip = CrossProcessSkip)]
+    public void PinChangedByAnotherProcess_Holds() => TokenAdministrationTestCases.Assert_PinChangedByAnotherProcess_Holds(_backend);
+
+    [Fact(Skip = CrossProcessSkip)]
+    public void WrongPinsInTwoProcesses_AreCountedTogether() => TokenAdministrationTestCases.Assert_WrongPinsInTwoProcesses_AreCountedTogether(_backend, tries: 10);
 }

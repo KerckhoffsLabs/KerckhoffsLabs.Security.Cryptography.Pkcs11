@@ -496,6 +496,26 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// WolfPkcs11QuirkTests.UnwrapAsAnotherLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool WolfPkcs11ChecksAnUnwrappedKeysLength = false;
+
+    // === Updates in one buffer, and another process ===
+
+    /// <summary>
+    /// False while a <c>CKM_AES_CBC_PAD</c> <c>C_EncryptUpdate</c> whose output is its input buffer, as PKCS#11 v3.2 §5.8
+    /// allows, writes a wrong ciphertext and answers <c>CKR_OK</c> once the parts are not whole blocks: the same parts
+    /// through separate buffers give the right one. AES-CBC in whole blocks is right. The data encrypted that way cannot
+    /// be recovered.
+    /// </summary>
+    public const bool WolfPkcs11EncryptsACbcPadPartInPlace = false;
+
+    /// <summary>
+    /// False while a token object another process makes, on the same token store, is not found here, and one it destroys
+    /// still is: the module reads the store when it starts and does not read it again. PKCS#11 v3.2 §4.4: a token object
+    /// is visible to every application with the token open.
+    /// </summary>
+    public const bool WolfPkcs11SeesAnotherProcessesTokenObjects = false;
+
+    /// <summary>Gate for the two-process cases: see <see cref="WolfPkcs11SeesAnotherProcessesTokenObjects"/>.</summary>
+    public static bool SharedTokenAvailable => WolfPkcs11Available && WolfPkcs11SeesAnotherProcessesTokenObjects;
 }
 
 /// <summary>xUnit collection definition for the wolfPKCS11 backend.</summary>
