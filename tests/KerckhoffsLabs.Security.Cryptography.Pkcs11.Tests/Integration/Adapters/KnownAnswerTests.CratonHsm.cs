@@ -43,6 +43,10 @@ public sealed class KnownAnswerTests_CratonHsm(CratonHsmBackendFixture backend)
     [Fact(SkipUnless = nameof(CratonHsmAvailable), Skip = "Requires " + nameof(CratonHsmAvailable))]
     public void AesKeyWrap_Kat() => KnownAnswerTestCases.Assert_AesKeyWrap_Kat(_backend);
 
+    [Theory(SkipUnless = nameof(CratonHsmAvailable), Skip = "Requires " + nameof(CratonHsmAvailable))]
+    [MemberData(nameof(KnownAnswerTestCases.Rfc5649Vectors), MemberType = typeof(KnownAnswerTestCases))]
+    public void AesKeyWrapPad_Rfc5649Kat(string vector) => KnownAnswerTestCases.Assert_AesKeyWrapPad_Rfc5649Kat(_backend, vector);
+
     // No RsaOaep_Kat: its vector is OAEP with SHA-1, which Craton HSM refuses with CKR_MECHANISM_PARAM_INVALID
     // (parse_oaep_hash, src/pkcs11_abi/functions.rs).
 

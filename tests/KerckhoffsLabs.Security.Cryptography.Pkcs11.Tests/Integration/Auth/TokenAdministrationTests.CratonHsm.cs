@@ -9,7 +9,8 @@ public sealed class TokenAdministrationTests_CratonHsm(CratonHsmBackendFixture b
     private readonly CratonHsmBackendFixture _backend = backend;
 
     private const string CrossProcessSkip =
-        "The fixture keeps Craton HSM's tokens in this process's memory (persist_objects = false), so another process has tokens of its own.";
+        "The fixture keeps Craton HSM's tokens in this process's memory (persist_objects = false), so another process has tokens of its own: " +
+        "since 0.11.6 Craton persists objects for a one-slot configuration only, and the fixture's has three.";
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void LogoutOfOneToken_LeavesTheOtherLoggedIn() =>
@@ -43,6 +44,14 @@ public sealed class TokenAdministrationTests_CratonHsm(CratonHsmBackendFixture b
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void LockedUserPin_IsUnlockedByTheSosInitPin() =>
         TokenAdministrationTestCases.Assert_LockedUserPin_IsUnlockedByTheSosInitPin(_backend, tries: 10);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void ObjectsOfOneToken_AreNotReachedFromAnother() =>
+        TokenAdministrationTestCases.Assert_ObjectsOfOneToken_AreNotReachedFromAnother(_backend);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void WrongPinsOnOneToken_LeaveTheOtherAlone() =>
+        TokenAdministrationTestCases.Assert_WrongPinsOnOneToken_LeaveTheOtherAlone(_backend, tries: 10);
 
     // On a private instance of the module whose token persists (the fixture's keeps it in memory): see
     // CratonHsmBackendFixture.CreateIsolatedModule. Craton HSM reports no CKF_USER_PIN_FINAL_TRY: see CratonHsmReportsThePinCountFlags.

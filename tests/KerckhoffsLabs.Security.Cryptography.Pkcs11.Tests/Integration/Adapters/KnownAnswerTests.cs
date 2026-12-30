@@ -329,6 +329,70 @@ internal static class KnownAnswerTestCases
         finally { TestKeys.LogoutIfRequired(backend, session); }
     }
 
+    /// <summary>The two RFC 5649 §6 examples: "<c>20 bytes</c>", "<c>7 bytes</c>".</summary>
+    public static TheoryData<string> Rfc5649Vectors => ["20 bytes", "7 bytes"];
+
+    // AES Key Wrap with Padding, RFC 5649 §6 (a 192-bit KEK wrapping 20 bytes, and 7 bytes, of key data).
+    // CKM_AES_KEY_WRAP_KWP is NIST SP 800-38F's KWP (PKCS#11 v3.2 §6.16.3), which is RFC 5649: its own
+    // initial value (A65959A6 and the 32-bit length) and padding to a multiple of 8, so C_WrapKey of a generic
+    // secret holding the key data gives the published blob byte for byte, and C_UnwrapKey of the blob gives the
+    // key data back. RFC 3394 run on the padded data would round-trip on its own wraps and still fail here;
+    // Craton HSM before 0.11.6 did that. Through C_WrapKey: a token may list the mechanism for key wrapping only.
+    internal static void Assert_AesKeyWrapPad_Rfc5649Kat(IPkcs11Backend backend, string vector)
+    {
+        byte[] kek = H("5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8");
+        (byte[] keyData, byte[] expected) = vector switch
+        {
+            "20 bytes" => (H("c37b7e6492584340bed12207808941155068f738"), H("138bdeaa9b8fa7fc61f97742e72248ee5ae6ae5360d1ae6a5f54f373fa543b6a")),
+            _ => (H("466f7250617369"), H("afbeb0f07dfbf5419200f2ccb50bb24f")),
+        };
+
+        backend.RequireMechanismFlags(CKM.CKM_AES_KEY_WRAP_KWP, f => f.Wrap && f.Unwrap, "CKF_WRAP and CKF_UNWRAP");
+        using var session = TestKeys.OpenLoggedInSession(backend);
+        try
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // a key data value read back
+            ObjectHandle wrappingKey = TestKeys.ImportAesWrappingKey(session, kek);
+            ObjectHandle target = ImportReadableGenericSecret(session, keyData);
+            ObjectHandle? unwrapped = null;
+            try
+            {
+                var mech = new Mechanism(CKM.CKM_AES_KEY_WRAP_KWP);
+                Assert.Equal(expected, session.WrapKey(mech, wrappingKey, target));
+
+                using var c = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+                using var t = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+                using var tok = new ObjectAttribute(CKA.CKA_TOKEN, false);
+                using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+                using var extractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+                unwrapped = session.UnwrapKey(mech, wrappingKey, expected, [c, t, tok, sensitive, extractable]);
+                using var read = session.GetAttributeValue(unwrapped.Value, [CKA.CKA_VALUE]);
+                Assert.Equal(keyData, read[0].GetValueAsByteArray());
+            }
+            finally
+            {
+                if (unwrapped is { } handle)
+                    session.DestroyObject(handle);
+                session.DestroyObject(target);
+                session.DestroyObject(wrappingKey);
+            }
+        }
+        finally { TestKeys.LogoutIfRequired(backend, session); }
+    }
+
+    // A generic secret of any length whose value can be wrapped and read: the RFC 5649 key data is 20 or 7 bytes,
+    // no AES key length.
+    private static ObjectHandle ImportReadableGenericSecret(Pkcs11SessionCore session, byte[] value)
+    {
+        using var c = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_SECRET_KEY);
+        using var t = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_GENERIC_SECRET);
+        using var tok = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, false);
+        using var extractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, true);
+        using var v = new ObjectAttribute(CKA.CKA_VALUE, value);
+        return session.CreateObject([c, t, tok, sensitive, extractable, v]);
+    }
+
     // RSA-OAEP (SHA-1 / MGF1-SHA1, empty label) decrypt KAT: Wycheproof rsa_oaep_2048_sha1_mgf1sha1_test.json,
     // tcId 2 (C2SP/wycheproof e0df04e0), a 2048-bit key decrypting to 20 zero bytes. Pins the OAEP parameter
     // marshalling. SoftHSM implements OAEP with SHA-1 only, hence SHA-1. OAEP encryption is randomized, so

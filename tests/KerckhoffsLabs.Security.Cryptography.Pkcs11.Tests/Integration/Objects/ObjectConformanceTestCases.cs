@@ -560,6 +560,68 @@ internal static class ObjectConformanceTestCases
         });
     }
 
+    /// <summary>The loosening changes a copy template asks for: "<c>CKA_PRIVATE to false</c>", "<c>CKA_DECRYPT to true</c>".</summary>
+    public static TheoryData<string> CopyLooseningChanges => ["CKA_PRIVATE to false", "CKA_DECRYPT to true"];
+
+    // A copy may make a private key public and give a key a use it lacked: CKA_PRIVATE "can be changed in the process
+    // of copying" (§4.4), and so can the usage attributes (Table 26 footnote 8). A token may also refuse the change in a
+    // copy (§4.1.3: it "might not actually support modification of" the attribute), with CKR_ATTRIBUTE_READ_ONLY or
+    // CKR_TEMPLATE_INCONSISTENT (§5.7.2), and makes nothing. Either answer is the spec's, so which one a backend gives
+    // is recorded (refused), not judged; what fails is another code, a refused copy that leaves an object, a copy that
+    // reads back something other than the template asked, or an original the copy changed. Craton HSM 0.11.6 refuses
+    // both (GHSA-2c7v-9mpc-h89j), where 0.11.5 made both copies.
+    internal static void Assert_CopyObject_Loosening_AnswersAsRecorded(IPkcs11Backend backend, string change, bool refused)
+    {
+        backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
+        bool privateRow = change == "CKA_PRIVATE to false";
+        CKA attribute = privateRow ? CKA.CKA_PRIVATE : CKA.CKA_DECRYPT;
+        // The original is private, or made without CKA_DECRYPT; the copy asks for the other value.
+        bool before = privateRow;
+        WithSession(backend, session =>
+        {
+            using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // the usage is the token's to keep
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, $"kl-loosened-{Guid.NewGuid():N}");
+            using var attrBefore = new ObjectAttribute(attribute, before);
+            ObjectHandle original = GenerateAesKey(session, attrLabel, attrBefore);
+            ObjectHandle? copy = null;
+            try
+            {
+                if (ReadBool(session, original, attribute) != before)
+                    Assert.Skip($"The module made the key {attribute} = {!before}, where the template asked for {before}.");
+
+                using var attrAfter = new ObjectAttribute(attribute, !before);
+                CKR? refusal = null;
+                try
+                {
+                    copy = session.CopyObject(original, [attrAfter]);
+                }
+                catch (Pkcs11Exception ex)
+                {
+                    refusal = ex.ReturnValue;
+                }
+
+                Assert.True(ReadBool(session, original, attribute) == before, $"{change}: the copy changed the original's {attribute}.");
+                if (copy is { } made)
+                {
+                    Assert.True(ReadBool(session, made, attribute) == !before, $"{change}: the copy reads back {attribute} = {before}.");
+                }
+                else
+                {
+                    Assert.True(refusal is CKR.CKR_ATTRIBUTE_READ_ONLY or CKR.CKR_TEMPLATE_INCONSISTENT, $"{change}: C_CopyObject was refused with {refusal}.");
+                    Assert.True(session.FindAllObjects([attrLabel]).Count == 1, $"{change}: a refused copy left an object behind.");
+                }
+                Assert.True((copy is null) == refused,
+                    $"{change}: the backend now {(copy is null ? $"refuses the copy ({refusal})" : "makes the copy")}, recorded as {(refused ? "refused" : "copied")}.");
+            }
+            finally
+            {
+                if (copy is { } made)
+                    session.DestroyObject(made);
+                session.DestroyObject(original);
+            }
+        });
+    }
+
     // === Provenance ============================================================
 
     // A module derives CKA_ALWAYS_SENSITIVE, CKA_NEVER_EXTRACTABLE and CKA_KEY_GEN_MECHANISM (§4.7): a key it

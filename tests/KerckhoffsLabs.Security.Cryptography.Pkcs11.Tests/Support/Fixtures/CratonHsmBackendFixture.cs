@@ -20,7 +20,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 /// <c>CRATON_HSM_CONFIG</c>, written next to the library with owner-only permissions (the module
 /// refuses a group-writable one): objects are kept in memory only
 /// (<c>persist_objects = false</c>), so every run starts from a factory-state token and leaves no store
-/// behind; the audit log is off, so no log file lands in the working directory; and PBKDF2 runs at the
+/// behind, and three slots can be had (since 0.11.6 the module refuses persistence with more than one slot,
+/// and keeps each slot's objects and lockout counters apart); the audit log is off, so no log file lands in the working directory; and PBKDF2 runs at the
 /// minimum the module accepts (100,000 iterations, SP 800-132) rather than its 600,000 default, since
 /// the fixture PINs protect nothing.
 /// </summary>
