@@ -43,10 +43,12 @@ internal static class AeadTestSupport
     internal static void AssertArrayOverloadsMatchBcl(
         int nonceSize, int tagSize, ArrayCall bclEncrypt, ArrayCall encrypt, ArrayCall decrypt)
     {
-        byte[] nonce = RandomNumberGenerator.GetBytes(nonceSize);
         byte[] plaintext = RandomNumberGenerator.GetBytes(40);
         foreach (byte[]? associatedData in new byte[]?[] { RandomNumberGenerator.GetBytes(13), null, [] })
         {
+            // A fresh nonce each time: a module may refuse to encrypt twice under one key and nonce (Craton HSM
+            // answers CKR_MECHANISM_PARAM_INVALID), and the case is about the overloads, not nonce reuse.
+            byte[] nonce = RandomNumberGenerator.GetBytes(nonceSize);
             byte[] expectedCiphertext = new byte[plaintext.Length];
             byte[] expectedTag = new byte[tagSize];
             bclEncrypt(nonce, plaintext, expectedCiphertext, expectedTag, associatedData);
