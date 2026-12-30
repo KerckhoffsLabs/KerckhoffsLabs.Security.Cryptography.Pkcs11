@@ -35,6 +35,7 @@ module call returned `ReturnValue` for this call, and the code means something e
 | `Pkcs11ContextAuthenticationException`: a context login that cannot be made | `CKR_USER_NOT_LOGGED_IN`, the code the module would answer |
 | `Pkcs11ForeignLoginException`: a login held outside this library | The module's answer the conclusion rests on, `CKR_USER_ALREADY_LOGGED_IN` or `CKR_USER_ANOTHER_ALREADY_LOGGED_IN` |
 | `Pkcs11ObjectNotFoundException`, `Pkcs11AmbiguousObjectException`, `Pkcs11AmbiguousTokenException`: a lookup that matched no object, or several | `CKR_OK`: every call succeeded |
+| `Pkcs11NotSupportedException` with `RequiredApi` set: a function the interface the module was bound through does not have, refused before the module (see [below](#a-function-the-module-was-not-bound-with)) | `CKR_FUNCTION_NOT_SUPPORTED`, the code the module would answer |
 | An attribute the module reported unreadable, or a value no key can have, found while reading a key | The code that names it, such as `CKR_ATTRIBUTE_SENSITIVE` |
 
 So when you log or report what a module did, print `ReturnValue` as its answer only for `Origin == Module`:
@@ -78,6 +79,7 @@ The exception types stand for the categories callers most often catch:
 | `Pkcs11TemplateException` | `Template` | `CKR_TEMPLATE_INCOMPLETE`, `CKR_TEMPLATE_INCONSISTENT`, `CKR_ATTRIBUTE_VALUE_INVALID` |
 | `Pkcs11ObjectException` | `Object` | `CKR_OBJECT_HANDLE_INVALID`, `CKR_KEY_HANDLE_INVALID`, `CKR_ATTRIBUTE_SENSITIVE` |
 | `Pkcs11ArgumentException` | `Argument` | `CKR_ARGUMENTS_BAD`, `CKR_DATA_LEN_RANGE`, `CKR_BUFFER_TOO_SMALL` |
+| `Pkcs11NotSupportedException` | `NotSupported` | `CKR_FUNCTION_NOT_SUPPORTED`, `CKR_CURVE_NOT_SUPPORTED`, `CKR_PARAMETER_SET_NOT_SUPPORTED`, `CKR_OPERATION_NOT_VALIDATED` |
 | `Pkcs11UnclassifiedException` | the others | see below |
 
 `Pkcs11TemplateException` derives from `Pkcs11ObjectException`, so a `catch (Pkcs11ObjectException)` catches
@@ -93,7 +95,6 @@ by `Category`.
 |---|---|
 | `Verification` | `CKR_SIGNATURE_INVALID`, `CKR_SIGNATURE_LEN_RANGE`, `CKR_ENCRYPTED_DATA_INVALID`, `CKR_AEAD_DECRYPT_FAILED` |
 | `OperationState` | `CKR_OPERATION_ACTIVE`, `CKR_OPERATION_NOT_INITIALIZED` |
-| `NotSupported` | `CKR_FUNCTION_NOT_SUPPORTED`, `CKR_CURVE_NOT_SUPPORTED`, `CKR_PARAMETER_SET_NOT_SUPPORTED` |
 | `LibraryState` | `CKR_CRYPTOKI_NOT_INITIALIZED`, `CKR_CRYPTOKI_ALREADY_INITIALIZED` |
 | `Cancelled` | `CKR_FUNCTION_CANCELED`, `CKR_FUNCTION_REJECTED` |
 | `General` | `CKR_GENERAL_ERROR`, `CKR_FUNCTION_FAILED`, `CKR_HOST_MEMORY` |
@@ -105,6 +106,47 @@ A category may gain a type of its own in a later version. Code that branches on 
 The library's own refusals keep the same shape: a call PKCS#11 forbids in the token's state is refused before the
 module with the code the module would have answered, so `CKR_USER_ALREADY_LOGGED_IN` for a second login is a
 `Pkcs11AuthenticationException` whichever side noticed.
+
+`CKR_MECHANISM_INVALID` is a `Pkcs11MechanismException`, not a `Pkcs11NotSupportedException`, even though it often
+means "this token does not do that": it is the answer about the mechanism a caller chose, and code already catches
+it as one.
+
+## A function the module was not bound with
+
+When a module is loaded, the library asks it for the newest PKCS#11 interface it knows (`C_GetInterface` for v3.2,
+then v3.1, then v3.0), and falls back to `C_GetFunctionList` (v2.40) when the module has none. The function table
+that comes back is what every later call goes through. `Pkcs11Library.InterfaceVersion` is the version of that table,
+and `Pkcs11Library.ApiSet` the groups of v3.x functions it has (`Pkcs11ApiSet`: message-based encryption, KEM,
+`C_LoginUser`, `C_SessionCancel` and so on).
+
+A call to a v3.x function the table lacks is refused before the module, as a `Pkcs11NotSupportedException` with
+`Origin == Library`, `ReturnValue == CKR_FUNCTION_NOT_SUPPORTED` and `RequiredApi` naming the group. A module that
+has the function but does not implement it answers the same code, and the same type is raised with
+`Origin == Module` and `RequiredApi == null`. So one `catch (Pkcs11NotSupportedException)` handles both; tell them
+apart only if you need to:
+
+```csharp
+try
+{
+    key.EncapsulateSecret(mechanism, ciphertext, sharedSecret);
+}
+catch (Pkcs11NotSupportedException ex) when (ex.RequiredApi is { } api)
+{
+    // Not sent: the module was bound through an interface without C_EncapsulateKey (library.ApiSet lacks api).
+}
+catch (Pkcs11NotSupportedException)
+{
+    // Sent, and the module answered that it does not implement it.
+}
+```
+
+`InterfaceVersion` is not what `Pkcs11Library.GetInfo()` or `SupportsCryptokiVersion` report: those give the version
+the module claims in `C_GetInfo`. The two differ for a module that claims v3.0 but exports only `C_GetFunctionList`
+(the library then binds v2.40), for a proxy such as p11-kit, and when the binding is capped (below).
+
+`Pkcs11LibraryOptions.MaximumInterfaceVersion` caps the negotiation: with `new Version(3, 0)` the library asks for no
+newer interface than v3.0, and with `new Version(2, 40)` it binds `C_GetFunctionList` only. Use it for a module whose
+newer interface is broken, or to test that code works against an older module. The cap applies to that load only.
 
 ## Choosing what to do next
 
