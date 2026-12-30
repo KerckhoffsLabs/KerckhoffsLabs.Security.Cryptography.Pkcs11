@@ -179,4 +179,15 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
             $"A 16-byte AES key no longer unwraps as a DES key or a 32-byte AES key ({row}: {failure?.Message ?? "the case passes"}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiChecksAnUnwrappedKeysShape to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void CbcPadUpdateInOneBuffer_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, CKM.CKM_AES_CBC_PAD));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("in one buffer per part differ", StringComparison.Ordinal),
+            $"A CKM_AES_CBC_PAD C_EncryptUpdate into its own input buffer no longer writes a wrong ciphertext ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiEncryptsACbcPadPartInPlace to true and delete this test.");
+    }
 }

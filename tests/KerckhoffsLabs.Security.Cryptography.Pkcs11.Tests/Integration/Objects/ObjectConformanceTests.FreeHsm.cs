@@ -97,10 +97,10 @@ public sealed class ObjectConformanceTests_FreeHsm(FreeHsmBackendFixture backend
     [MemberData(nameof(ObjectConformanceTestCases.ProvenanceInATemplate), MemberType = typeof(ObjectConformanceTestCases))]
     public void ProvenanceAttributeInATemplate_IsReadOnly(string row) => ObjectConformanceTestCases.Assert_ProvenanceAttributeInATemplate_IsReadOnly(_backend, row);
 
+    // Before 2.12.0 FreeHSM answered C_SetAttributeValue of any usage attribute with CKR_ATTRIBUTE_TYPE_INVALID (#82).
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.MalformedAttributes), MemberType = typeof(ObjectConformanceTestCases))]
-    public void MalformedAttribute_IsRefusedHarmlessly(string malformed) => ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, malformed,
-        setAttributeAnswer: !FreeHsmBackendFixture.FreeHsmRefusesAWrongWidthValueAsInvalid && malformed == "C_SetAttributeValue with a 4-byte CKA_SIGN" ? CKR.CKR_ATTRIBUTE_TYPE_INVALID : null);
+    public void MalformedAttribute_IsRefusedHarmlessly(string malformed) => ObjectConformanceTestCases.Assert_MalformedAttribute_IsRefusedHarmlessly(_backend, malformed);
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void CopyObject_KeepsCkaToken() => ObjectConformanceTestCases.Assert_CopyObject_KeepsCkaToken(_backend);
@@ -164,13 +164,10 @@ public sealed class ObjectConformanceTests_FreeHsm(FreeHsmBackendFixture backend
     [MemberData(nameof(ObjectConformanceTestCases.ConflictingDuplicates), MemberType = typeof(ObjectConformanceTestCases))]
     public void ConflictingDuplicate_IsRefusedOrKeepsTheProtection(string row) => ObjectConformanceTestCases.Assert_ConflictingDuplicate_IsRefusedOrKeepsTheProtection(_backend, row);
 
+    // FreeHSM checks an imported Ed25519 or Ed448 point from 2.12.0 (#76); it stored one off the curve, or the identity.
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.MalformedEcPublicKeys), MemberType = typeof(ObjectConformanceTestCases))]
-    public void MalformedEcPublicKey_IsRefused(string row) =>
-        ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row,
-            acceptedBecause: !FreeHsmBackendFixture.FreeHsmChecksAnImportedEdwardsPointIsOnTheCurve && row is "Ed25519: off the curve" or "Ed25519: the identity point"
-                ? "FreeHSM stores an Ed25519 public key whose point is not on the curve, or is the identity."
-                : null);
+    public void MalformedEcPublicKey_IsRefused(string row) => ObjectConformanceTestCases.Assert_MalformedEcPublicKey_IsRefused(_backend, row);
 
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.MalformedKeyGenAttributes), MemberType = typeof(ObjectConformanceTestCases))]
@@ -179,4 +176,16 @@ public sealed class ObjectConformanceTests_FreeHsm(FreeHsmBackendFixture backend
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.EcPointCurves), MemberType = typeof(ObjectConformanceTestCases))]
     public void EcPoint_IsADerOctetString(string curve) => ObjectConformanceTestCases.Assert_EcPoint_IsADerOctetString(_backend, curve);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.NestedTemplates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void FindObjects_ByANestedTemplate_FindsTheKey(CKA nested) => ObjectConformanceTestCases.Assert_FindObjects_ByANestedTemplate_FindsTheKey(_backend, nested);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.LongValueLengths), MemberType = typeof(ObjectConformanceTestCases))]
+    public void FindObjects_ByALongValue_FindsTheObject(int length) => ObjectConformanceTestCases.Assert_FindObjects_ByALongValue_FindsTheObject(_backend, length);
+
+    [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.NestedTemplates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(CKA nested) => ObjectConformanceTestCases.Assert_GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(_backend, nested);
 }

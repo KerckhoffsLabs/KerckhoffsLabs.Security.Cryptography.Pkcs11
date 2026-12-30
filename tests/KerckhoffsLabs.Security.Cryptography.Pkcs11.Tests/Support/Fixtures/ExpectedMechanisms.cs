@@ -16,7 +16,7 @@ internal static class ExpectedMechanisms
     /// <summary>Craton HSM, at vendor/craton-hsm-core 915e719.</summary>
     internal static IReadOnlyCollection<CKM> CratonHsm => CratonHsmMechanisms;
 
-    /// <summary>FreeHSM, at vendor/freehsm ddd2167.</summary>
+    /// <summary>FreeHSM, at vendor/freehsm d1cda7d.</summary>
     internal static IReadOnlyCollection<CKM> FreeHsm => FreeHsmMechanisms;
 
     /// <summary>Kryoptic, at vendor/kryoptic ac719d5.</summary>
@@ -460,6 +460,7 @@ internal static class ExpectedMechanisms
         CKM.CKM_HKDF_DATA,
         CKM.CKM_HKDF_DERIVE,
         CKM.CKM_HKDF_KEY_GEN,
+        CKM.CKM_HSS,
         CKM.CKM_IKE1_EXTENDED_DERIVE,
         CKM.CKM_IKE1_PRF_DERIVE,
         CKM.CKM_IKE2_PRF_PLUS_DERIVE,

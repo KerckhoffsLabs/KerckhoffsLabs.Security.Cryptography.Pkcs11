@@ -1915,6 +1915,83 @@ internal static class AlgorithmConformanceTestCases
         });
     }
 
+    // CKM_AES_KEY_WRAP wraps a key whose encoding is not a whole number of 8-byte semiblocks by padding it with zeros to
+    // one, and unwrapping ignores those zeros (PKCS#11 v3.2 §6.16, CKM_AES_KEY_WRAP: "a key whose length is not a
+    // multiple of the AES Key Wrap semiblock size (8 bytes) will be zero padded to fit"). The blob here is RFC 3394's
+    // wrap, made by the BCL, of a P-256 private key's PKCS#8 encoding and the zeros that pad it. C_UnwrapKey makes the
+    // private key, which signs a digest that the BCL verifies under its public key. Through the raw call, as the policy
+    // takes no private key under an unpadded wrap. After FreeHSM 2.12.0, which refused such a blob.
+    internal static void Assert_AesKeyWrap_ZeroPaddedPrivateKey_Unwraps(IPkcs11Backend backend)
+    {
+        backend.RequireMechanismFlags(CKM.CKM_AES_KEY_WRAP, f => f.Unwrap, "unwrap");
+        backend.RequireMechanismFlags(CKM.CKM_ECDSA, f => f.Sign, "sign");
+        WithSession(backend, session =>
+        {
+            using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            byte[] pkcs8 = ec.ExportPkcs8PrivateKey();
+            Assert.True(pkcs8.Length % 8 != 0, $"The BCL's PKCS#8 P-256 key is {pkcs8.Length} bytes, a whole number of semiblocks.");
+            byte[] padded = new byte[(pkcs8.Length + 7) / 8 * 8];
+            pkcs8.CopyTo(padded, 0);
+            byte[] blob = Rfc3394Wrap(Kek, padded);
+            CryptographicOperations.ZeroMemory(pkcs8);
+            CryptographicOperations.ZeroMemory(padded);
+
+            ObjectHandle kek = TestKeys.ImportAesWrappingKey(session, Kek);
+            try
+            {
+                LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+                using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY);
+                using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_EC);
+                using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+                using var sign = new ObjectAttribute(CKA.CKA_SIGN, true);
+                using var sensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+                CK_ATTRIBUTE[] template = [keyClass.DangerousCkAttribute, keyType.DangerousCkAttribute, token.DangerousCkAttribute, sign.DangerousCkAttribute, sensitive.DangerousCkAttribute];
+                using var scope = new MechanismParameterScope();
+                CK_MECHANISM mech = new Mechanism(CKM.CKM_AES_KEY_WRAP).Marshal(scope, out _);
+                CKR rv = lowLevel.C_UnwrapKey((NativeCULong)session.SessionId, in mech, (NativeCULong)kek.ObjectId, blob, template, out NativeCULong made);
+                Assert.True(rv == CKR.CKR_OK,
+                    $"C_UnwrapKey(CKM_AES_KEY_WRAP) of a {blob.Length}-byte blob of a P-256 private key zero padded to whole semiblocks returned {rv}.");
+
+                var key = new ObjectHandle((ulong)made);
+                try
+                {
+                    byte[] digest = SHA256.HashData("a zero-padded private key"u8);
+                    byte[] signature = session.Sign(new Mechanism(CKM.CKM_ECDSA), key, digest);
+                    Assert.True(ec.VerifyHash(digest, signature, DSASignatureFormat.IeeeP1363FixedFieldConcatenation),
+                        "The unwrapped key's ECDSA signature does not verify under the wrapped key's public key.");
+                }
+                finally { session.DestroyObject(key); }
+            }
+            finally { session.DestroyObject(kek); }
+        });
+    }
+
+    // RFC 3394 §2.2.1 key wrap, with the default IV (§2.2.3.1), of a whole number of 64-bit semiblocks.
+    private static byte[] Rfc3394Wrap(byte[] kek, byte[] plaintext)
+    {
+        int n = plaintext.Length / 8;
+        using var aes = Aes.Create();
+        aes.Key = kek;
+        byte[] a = [0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6];
+        byte[] r = [.. plaintext];
+        byte[] b = new byte[16];
+        for (int j = 0; j <= 5; j++)
+        {
+            for (int i = 1; i <= n; i++)
+            {
+                a.CopyTo(b, 0);
+                r.AsSpan((i - 1) * 8, 8).CopyTo(b.AsSpan(8));
+                byte[] e = aes.EncryptEcb(b, PaddingMode.None);
+                ulong t = (ulong)((n * j) + i);
+                BinaryPrimitives.WriteUInt64BigEndian(a, BinaryPrimitives.ReadUInt64BigEndian(e) ^ t);
+                e.AsSpan(8, 8).CopyTo(r.AsSpan((i - 1) * 8));
+                CryptographicOperations.ZeroMemory(e);
+            }
+        }
+        CryptographicOperations.ZeroMemory(b);
+        return [.. a, .. r];
+    }
+
     // === Post-quantum ===========================================================
 
     private static Pkcs11Key GeneratePqcPair(Pkcs11Session session, CKK keyType, CKM generation, ulong parameterSet)

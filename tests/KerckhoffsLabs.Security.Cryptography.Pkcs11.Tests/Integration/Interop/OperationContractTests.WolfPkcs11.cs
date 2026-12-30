@@ -75,4 +75,15 @@ public sealed class OperationContractTests_WolfPkcs11(WolfPkcs11BackendFixture b
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(OperationContractTestCases.HandlesThatNameNothing), MemberType = typeof(OperationContractTestCases))]
     public void HandleThatNamesNothing_IsObjectHandleInvalid(string row) => OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid(_backend, row);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(OperationContractTestCases.InOneBufferBlockModes), MemberType = typeof(OperationContractTestCases))]
+    public void Update_InOneBuffer_MatchesBcl(CKM mode)
+    {
+        if (mode == CKM.CKM_AES_ECB && !WolfPkcs11BackendFixture.WolfPkcs11DoesMultipartSignAndEcb)
+            Assert.Skip("wolfPKCS11 does AES-ECB single-part only");
+        if (mode == CKM.CKM_AES_CBC_PAD && !WolfPkcs11BackendFixture.WolfPkcs11EncryptsACbcPadPartInPlace)
+            Assert.Skip("wolfPKCS11 writes a wrong CBC-PAD ciphertext into the part's own buffer");
+        OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, mode);
+    }
 }

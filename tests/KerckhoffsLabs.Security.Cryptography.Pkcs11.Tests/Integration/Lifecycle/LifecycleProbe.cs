@@ -23,6 +23,14 @@ internal enum ProbeScenario
     /// <summary>The control: the workers exit before the library is disposed.</summary>
     FinalizeAfterTheThreadsExit,
 
+    /// <summary>
+    /// As <see cref="FinalizeWithLiveThreads"/>, but with no other load of the module held, so disposing the library
+    /// (<c>C_Finalize</c>, then the last <c>dlclose</c>) unloads the module unless it stays mapped; then the workers
+    /// exit. Reports <see cref="LifecycleProbe.MappedAfterUnload"/> when the module is still mapped after the unload.
+    /// Linux only (it reads <c>/proc/self/maps</c>).
+    /// </summary>
+    UnloadWithLiveThreads,
+
     /// <summary>Load, use, dispose, twice, checking after each disposal that <c>C_Finalize</c> took effect.</summary>
     Reinitialize,
 
@@ -51,6 +59,18 @@ internal enum ProbeScenario
     /// each end at a guard page, so a read past one kills the process in the call's step.
     /// </summary>
     GuardedInputs,
+
+    /// <summary>
+    /// One change to, or one look at, a token the parent process has open too, named by
+    /// <see cref="LifecycleProbeChild.ChangeVariable"/>: <c>create</c> a token data object with the label
+    /// <see cref="LifecycleProbeChild.LabelVariable"/>, <c>destroy</c> every object with that label, or <c>count</c> the
+    /// objects of each of the labels it lists (separated by <c>;</c>), on the fixture's token; or, on the slot
+    /// <see cref="LifecycleProbeChild.SlotVariable"/> names, <c>set-pin</c> (the user logs in with the first PIN on the
+    /// input and sets the second), <c>login</c> (the user logs in with the first PIN), or <c>wrong-pins</c> (the number
+    /// <see cref="LifecycleProbeChild.LabelVariable"/> holds of user logins with a wrong PIN). Reports what it found
+    /// and each call's answer, one line each.
+    /// </summary>
+    ChangeTheToken,
 }
 
 /// <summary>How a <see cref="LifecycleProbe"/> child process ended.</summary>
@@ -121,6 +141,10 @@ internal static class LifecycleProbe
     /// <summary>What precedes a step's name in the result file while the child is in it (<see cref="LifecycleProbeChild.Step"/>).</summary>
     internal const string StepPrefix = "step: ";
 
+    /// <summary>What <see cref="ProbeScenario.UnloadWithLiveThreads"/> reports when the module is still mapped after its
+    /// last unload.</summary>
+    internal const string MappedAfterUnload = "the module is mapped after its last unload";
+
     /// <summary>Asserts the child ran <paramref name="scenario"/> to the end and exited cleanly.</summary>
     /// <param name="backend">The backend whose module the child loads.</param>
     /// <param name="scenario">What the child does.</param>
@@ -167,8 +191,11 @@ internal static class LifecycleProbe
     /// <param name="environment">Variables the child gets on top of this process's environment.</param>
     /// <param name="initializesToken">True for a module that keeps its tokens in memory (Craton HSM): the child's own
     /// instance has no fixture token, so the child initializes the fixture's slot with its label, SO PIN and user PIN.</param>
+    /// <param name="pins">More PINs for the scenario (<see cref="ProbeScenario.ChangeTheToken"/>), sent down the pipe after
+    /// the fixture's, one line each.</param>
     internal static ProbeOutcome Run(IPkcs11Backend backend, ProbeScenario scenario, string? moduleParameters,
-        bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null, bool initializesToken = false)
+        bool makesKeys = true, IReadOnlyDictionary<string, string>? environment = null, bool initializesToken = false,
+        IReadOnlyList<byte[]>? pins = null)
     {
         string resultPath = Path.Join(Path.GetTempPath(), $"lifecycle-probe-{Guid.NewGuid():N}.txt");
         List<string> arguments = [typeof(LifecycleProbeChild).Assembly.Location];
@@ -201,7 +228,8 @@ internal static class LifecycleProbe
             variables[name] = value;
 
         byte[] input = [.. backend.RequiresUserLogin ? [.. backend.UserPin.Span, (byte)'\n'] : Array.Empty<byte>(),
-            .. initializesToken ? [.. backend.SoPin.Span, (byte)'\n'] : Array.Empty<byte>()];
+            .. initializesToken ? [.. backend.SoPin.Span, (byte)'\n'] : Array.Empty<byte>(),
+            .. (pins ?? []).SelectMany(pin => (byte[])[.. pin, (byte)'\n'])];
         try
         {
             // The child inherits no handle but its pipes (ChildProcess): on Windows it would otherwise hold whatever file
@@ -258,6 +286,8 @@ public sealed class LifecycleProbeChild
     internal const string GuardedSkipVariable = "PKCS11_TEST_GUARDED_INPUT_SKIP";
     internal const string GuardedOnlyVariable = "PKCS11_TEST_GUARDED_INPUT_ONLY";
     internal const string GuardedChecksVariable = "PKCS11_TEST_GUARDED_INPUT_CHECKS";
+    internal const string ChangeVariable = "PKCS11_TEST_TOKEN_CHANGE";
+    internal const string LabelVariable = "PKCS11_TEST_TOKEN_CHANGE_LABEL";
 
     private const int Workers = 4;
 
@@ -296,14 +326,14 @@ public sealed class LifecycleProbeChild
         try
         {
             // Held, never freed: a module whose unload frees state that other threads still hold would otherwise crash
-            // this process whatever the scenario.
-            IntPtr image = NativeLibrary.Load(libraryPath);
+            // this process whatever the scenario. Not for the scenario that unloads it.
+            IntPtr image = scenario == ProbeScenario.UnloadWithLiveThreads ? IntPtr.Zero : NativeLibrary.Load(libraryPath);
             switch (scenario)
             {
                 case ProbeScenario.Reinitialize:
                     Reinitialize(image);
                     break;
-                case ProbeScenario.FinalizeWithLiveThreads or ProbeScenario.FinalizeAfterTheThreadsExit:
+                case ProbeScenario.FinalizeWithLiveThreads or ProbeScenario.FinalizeAfterTheThreadsExit or ProbeScenario.UnloadWithLiveThreads:
                     FinalizeWithWorkers(scenario);
                     break;
                 case ProbeScenario.NativeReadWithinAGuardedBuffer or ProbeScenario.NativeReadPastAGuardPage:
@@ -314,6 +344,9 @@ public sealed class LifecycleProbeChild
                     break;
                 case ProbeScenario.GuardedInputs:
                     GuardedInputs();
+                    break;
+                case ProbeScenario.ChangeTheToken:
+                    ChangeTheToken();
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "No such probe scenario.");
@@ -433,6 +466,92 @@ public sealed class LifecycleProbeChild
         }
     }
 
+    // One change to, or one look at, the token the parent has open too (ProbeScenario.ChangeTheToken).
+    private void ChangeTheToken()
+    {
+        string change = Environment.GetEnvironmentVariable(ChangeVariable) ?? string.Empty;
+        string label = Environment.GetEnvironmentVariable(LabelVariable) ?? string.Empty;
+        using Pkcs11Library library = Load();
+        if (change is "create" or "destroy" or "count")
+        {
+            (Pkcs11Slot slot, Pkcs11Login? login) = OpenToken(library);
+            using (login)
+            {
+                using Pkcs11Session session = login?.OpenSession(SessionAccess.ReadWrite) ?? slot.OpenSession(SessionAccess.ReadWrite);
+                switch (change)
+                {
+                    case "create":
+                        using (var template = ObjectTemplate.ForData().Label(label).Value("made by another process"u8.ToArray())
+                            .OnToken(true).Build())
+                            session.CreateObject(template).Dispose();
+                        Report("created");
+                        break;
+                    case "destroy":
+                        int destroyed = 0;
+                        using (var byLabel = new ObjectAttribute(CKA.CKA_LABEL, label))
+                        {
+                            foreach (ObjectHandle handle in session.Core.FindAllObjects([byLabel]))
+                            {
+                                session.Core.DestroyObject(handle);
+                                destroyed++;
+                            }
+                        }
+                        Report($"destroyed {destroyed}");
+                        break;
+                    default:
+                        foreach (string one in label.Split(';'))
+                        {
+                            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, one);
+                            Report($"{one}: {session.Core.FindAllObjects([attrLabel]).Count}");
+                        }
+                        break;
+                }
+            }
+            return;
+        }
+
+        LowLevelPkcs11Library lowLevel = library.LowLevelLibrary!;
+        var slotId = (NativeCULong)ulong.Parse(Environment.GetEnvironmentVariable(SlotVariable) ?? string.Empty, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(CKR.CKR_OK, lowLevel.C_OpenSession(slotId, (NativeCULong)(CKF.CKF_SERIAL_SESSION | CKF.CKF_RW_SESSION), out NativeCULong sid));
+        byte[] first = Encoding.UTF8.GetBytes(Console.In.ReadLine() ?? string.Empty);
+        byte[] second = change == "set-pin" ? Encoding.UTF8.GetBytes(Console.In.ReadLine() ?? string.Empty) : [];
+        byte[] wrong = Encoding.ASCII.GetBytes($"kl-wrong-{Convert.ToHexString(RandomNumberGenerator.GetBytes(4))}");
+        try
+        {
+            switch (change)
+            {
+                case "set-pin":
+                    CKR login = lowLevel.C_Login(sid, CKU.CKU_USER, first);
+                    Report($"C_Login {login}");
+                    if (login == CKR.CKR_OK)
+                    {
+                        Report($"C_SetPIN {lowLevel.C_SetPIN(sid, first, second)}");
+                        lowLevel.C_Logout(sid);
+                    }
+                    break;
+                case "login":
+                    CKR rv = lowLevel.C_Login(sid, CKU.CKU_USER, first);
+                    Report($"C_Login {rv}");
+                    if (rv == CKR.CKR_OK)
+                        lowLevel.C_Logout(sid);
+                    break;
+                case "wrong-pins":
+                    int tries = int.Parse(label, System.Globalization.CultureInfo.InvariantCulture);
+                    for (int i = 0; i < tries; i++)
+                        Report($"C_Login {lowLevel.C_Login(sid, CKU.CKU_USER, wrong)}");
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(change), change, "No such token change.");
+            }
+        }
+        finally
+        {
+            lowLevel.C_CloseSession(sid);
+            CryptographicOperations.ZeroMemory(first);
+            CryptographicOperations.ZeroMemory(second);
+        }
+    }
+
     // A session, the RNG and, where the token has them, an AES key and an ECDSA key pair that signs: the key
     // generation and the signature's nonce draw on the module's own RNG, as the token RNG may not. The session is
     // closed on return.
@@ -515,13 +634,26 @@ public sealed class LifecycleProbeChild
             ReleaseAndJoin(release, threads);
 
         login?.Dispose();
+        Step("C_Finalize and the unload, with the workers alive");
         library.Dispose();
+        if (scenario == ProbeScenario.UnloadWithLiveThreads && IsMapped(_libraryPath))
+            Report(LifecycleProbe.MappedAfterUnload);
 
         if (scenario != ProbeScenario.FinalizeAfterTheThreadsExit)
+        {
+            Step("the workers' exit");
             ReleaseAndJoin(release, threads);
+        }
 
         // A thread-exit handler that reads freed state crashes as the thread retires, so give it the time.
         Thread.Sleep(TimeSpan.FromSeconds(1));
+    }
+
+    // Whether a file mapping of the process is the module's (Linux: /proc/self/maps names each mapped file).
+    private static bool IsMapped(string libraryPath)
+    {
+        string path = new FileInfo(libraryPath).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(libraryPath);
+        return File.ReadLines("/proc/self/maps").Any(line => line.EndsWith(" " + path, StringComparison.Ordinal));
     }
 
     private static void ReleaseAndJoin(ManualResetEventSlim release, Thread[] threads)

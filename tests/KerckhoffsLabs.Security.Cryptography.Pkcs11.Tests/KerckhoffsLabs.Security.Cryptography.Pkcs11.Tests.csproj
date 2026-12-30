@@ -97,6 +97,8 @@
     <!-- C2SP CCTV test vectors (CC0 1.0), read by CctvVectors, converted from CCTV's text files with the values verbatim.
          Each file names its source files and commit. -->
     <EmbeddedResource Include="Support\Vectors\Cctv\*.json" LogicalName="Cctv.%(Filename)%(Extension)" />
+    <!-- The HSS test cases of RFC 8554 Appendix F, read by Rfc8554Vectors, with the values verbatim. -->
+    <EmbeddedResource Include="Support\Vectors\Rfc8554\*.json" LogicalName="Rfc8554.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -838,7 +838,8 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// handling of their members): a read back gives the members' types and lengths, but writes no member value, and
     /// hands back the creating call's <c>pValue</c> pointers, long freed. PKCS#11 v3.2 §5.7.5: each member's value is
     /// copied into the caller's buffer. The read ignores those pointers (it restores its own), so the values read as
-    /// zeros.
+    /// zeros, a member's buffer too small for it is not reported (<c>CKR_OK</c>), and a search by the template, whose
+    /// bytes hold the searching call's own pointers, finds nothing.
     /// </summary>
     public const bool NssReadsBackANestedTemplate = false;
 
@@ -866,6 +867,16 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <c>NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent</c>.
     /// </summary>
     public const bool NssChecksTheHandleInGetObjectSize = false;
+
+    // === Updates in one buffer ===
+
+    /// <summary>
+    /// False while a <c>CKM_AES_CBC_PAD</c> or <c>CKM_DES3_CBC_PAD</c> <c>C_EncryptUpdate</c> whose output is its input
+    /// buffer, as PKCS#11 v3.2 §5.8 allows, writes a wrong ciphertext and answers <c>CKR_OK</c> once the parts are not
+    /// whole blocks: the same parts through separate buffers give the right one. Whole-block parts in one buffer, and the
+    /// unpadded modes, are right. The data encrypted that way cannot be recovered.
+    /// </summary>
+    public const bool NssEncryptsACbcPadPartInPlace = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

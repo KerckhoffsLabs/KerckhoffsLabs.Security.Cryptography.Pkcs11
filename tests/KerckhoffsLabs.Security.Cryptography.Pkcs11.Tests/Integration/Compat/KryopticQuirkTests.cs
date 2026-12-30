@@ -113,4 +113,15 @@ public sealed class KryopticQuirkTests(KryopticBackendFixture backend)
             $"Kryoptic now answers a nested template's member call whose member types are zero ({rv}): set " +
             "KryopticBackendFixture.KryopticIgnoresANestedMembersTypeOnInput to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void CbcPadUpdateInOneBuffer_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, CKM.CKM_AES_CBC_PAD));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("in one buffer per part differ", StringComparison.Ordinal),
+            $"A CKM_AES_CBC_PAD C_EncryptUpdate into its own input buffer no longer writes a wrong ciphertext ({failure?.Message ?? "the case passes"}): set " +
+            "KryopticBackendFixture.KryopticEncryptsACbcPadPartInPlace to true and delete this test.");
+    }
 }

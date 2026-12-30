@@ -99,7 +99,8 @@ dotnet test --project tests/KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests -c
 ```
 
 `FreeHsmBackendFixture` provisions its own token in a fresh temporary directory and deletes it when the run
-ends. The build is signed with upstream's `make integrity`, and the fixture sets
+ends, with the `<token file>.lock` file FreeHSM 2.12.0 and later take for every change and login, which the
+child processes of the cross-process cases share. The build is signed with upstream's `make integrity`, and the fixture sets
 `FHSM_INTEGRITY_ALLOW_UNSIGNED`, upstream's development switch, so the module runs on OpenSSL's default
 provider rather than requiring the FIPS provider. The FreeHSM backend is Linux-only. Known FreeHSM deviations
 are left out of its wrappers or pinned there, each with the reason.

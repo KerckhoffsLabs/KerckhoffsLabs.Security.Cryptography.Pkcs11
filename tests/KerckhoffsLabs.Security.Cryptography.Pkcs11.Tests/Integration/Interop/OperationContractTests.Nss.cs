@@ -93,4 +93,13 @@ public sealed class OperationContractTests_Nss(NssBackendFixture backend)
     [MemberData(nameof(OperationContractTestCases.HandlesThatNameNothing), MemberType = typeof(OperationContractTestCases))]
     public void HandleThatNamesNothing_IsObjectHandleInvalid(string row)
         => OperationContractTestCases.Assert_HandleThatNamesNothing_IsObjectHandleInvalid(_backend, row, NssBackendFixture.NssChecksTheHandleInGetObjectSize);
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.NssAvailable), SkipType = typeof(NssBackendFixture), Skip = "Requires " + nameof(NssBackendFixture.NssAvailable))]
+    [MemberData(nameof(OperationContractTestCases.InOneBufferBlockModes), MemberType = typeof(OperationContractTestCases))]
+    public void Update_InOneBuffer_MatchesBcl(CKM mode)
+    {
+        if (mode is CKM.CKM_AES_CBC_PAD or CKM.CKM_DES3_CBC_PAD && !NssBackendFixture.NssEncryptsACbcPadPartInPlace)
+            Assert.Skip("NSS writes a wrong CBC-PAD ciphertext into the part's own buffer");
+        OperationContractTestCases.Assert_Update_InOneBuffer_MatchesBcl(_backend, mode);
+    }
 }

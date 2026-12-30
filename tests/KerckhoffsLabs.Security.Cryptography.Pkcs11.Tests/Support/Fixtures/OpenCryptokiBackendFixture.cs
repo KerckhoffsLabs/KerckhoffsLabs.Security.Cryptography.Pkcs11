@@ -480,6 +480,16 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the finalize-with-live-threads probe: see <see cref="OpenCryptokiFinalizeLeavesOtherThreadsSafe"/>.</summary>
     public static bool FinalizeWithLiveThreadsAvailable => OpenCryptokiAvailable && OpenCryptokiFinalizeLeavesOtherThreadsSafe;
+
+    // === Updates in one buffer ===
+
+    /// <summary>
+    /// False while a <c>CKM_AES_CBC_PAD</c> or <c>CKM_DES3_CBC_PAD</c> <c>C_EncryptUpdate</c> whose output is its input
+    /// buffer, as PKCS#11 v3.2 §5.8 allows, writes a wrong ciphertext and answers <c>CKR_OK</c> once the parts are not
+    /// whole blocks: the same parts through separate buffers give the right one. The unpadded modes in whole blocks are
+    /// right. The data encrypted that way cannot be recovered.
+    /// </summary>
+    public const bool OpenCryptokiEncryptsACbcPadPartInPlace = false;
 }
 
 /// <summary>xUnit collection definition for the opencryptoki backend.</summary>

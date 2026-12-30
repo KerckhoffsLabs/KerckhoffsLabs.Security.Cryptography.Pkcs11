@@ -9,6 +9,10 @@ public sealed class HssTests_BouncyHsm(BouncyHsmBackendFixture backend)
     private readonly BouncyHsmBackendFixture _backend = backend;
 
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    [MemberData(nameof(HssTestCases.Rfc8554TestCases), MemberType = typeof(HssTestCases))]
+    public void Rfc8554TestCase_Verifies(string name) => HssTestCases.Assert_Hss_Rfc8554TestCase_Verifies(_backend, name);
+
+    [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [InlineData(1)]
     [InlineData(2)]
     public void SignVerify_RoundTrips(int levels) => HssTestCases.Assert_Hss_SignVerify_RoundTrips(_backend, levels);

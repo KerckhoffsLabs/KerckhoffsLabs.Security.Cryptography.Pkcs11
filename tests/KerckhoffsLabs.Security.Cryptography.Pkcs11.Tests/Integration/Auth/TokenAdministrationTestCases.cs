@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using KerckhoffsLabs.Runtime.InteropServices;
@@ -5,6 +6,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Exceptions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Lifecycle;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Auth;
@@ -602,6 +604,109 @@ internal static class TokenAdministrationTestCases
         {
             slot.ForgetRefusedPins();
             InitScratchPastABackoff(slot, NewLabel("pin-flags-2"));
+        }
+    }
+
+    // === Two processes on one token ==================================================================================
+
+    // The scratch token's PINs reached through a child process (LifecycleProbe, ProbeScenario.ChangeTheToken).
+    private static IReadOnlyList<string> ScratchChange(IPkcs11Backend backend, SharedTokenTestCases.Child? child, string change, string label,
+        IReadOnlyList<byte[]> pins) =>
+        SharedTokenTestCases.Change(backend, child, change, label,
+            new Dictionary<string, string> { [LifecycleProbeChild.SlotVariable] = ((ulong)backend.ScratchSlotId!.Value).ToString(CultureInfo.InvariantCulture) },
+            pins);
+
+    /// <summary>
+    /// A user PIN changed by another application on the token, a child process here, is the token's (PKCS#11 v3.2
+    /// §5.6.3, C_SetPIN): this process, which had read the token before, is refused the old PIN and takes the new
+    /// one, and after a change of its own (a token object made and destroyed), a second child still logs in with the
+    /// new PIN. After FreeHSM 2.12.0 (GHSA-4663-8x76-6q6f), where this process's next write put the old PIN back.
+    /// </summary>
+    internal static void Assert_PinChangedByAnotherProcess_Holds(IPkcs11Backend backend, SharedTokenTestCases.Child? child = null)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        byte[] oldPin = [.. ScratchUserPin];
+        byte[] newPin = "kl-user-1357"u8.ToArray();
+        Pkcs11Slot slot = ProvisionScratch(backend, NewLabel("xproc-pin"), oldPin);
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        try
+        {
+            NativeCULong session = OpenRawSession(lowLevel, backend.ScratchSlotId!.Value);
+            try
+            {
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Login(session, CKU.CKU_USER, oldPin));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Logout(session));
+
+                Assert.Equal(["C_Login CKR_OK", "C_SetPIN CKR_OK"], ScratchChange(backend, child, "set-pin", "", [oldPin, newPin]));
+
+                CKR old = lowLevel.C_Login(session, CKU.CKU_USER, oldPin);
+                Assert.True(old == CKR.CKR_PIN_INCORRECT, $"After another process changed the user PIN, the old one still logs in here ({old}).");
+                Assert.Equal(CKR.CKR_OK, LogInPastABackoff(lowLevel, session, newPin));
+                using (var attrClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_DATA))
+                using (var attrToken = new ObjectAttribute(CKA.CKA_TOKEN, true))
+                using (var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, NewLabel("xproc-write")))
+                {
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_CreateObject(session, [attrClass.DangerousCkAttribute, attrToken.DangerousCkAttribute, attrLabel.DangerousCkAttribute], out NativeCULong written));
+                    Assert.Equal(CKR.CKR_OK, lowLevel.C_DestroyObject(session, written));
+                }
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Logout(session));
+            }
+            finally { lowLevel.C_CloseSession(session); }
+
+            Assert.Equal(["C_Login CKR_OK"], ScratchChange(backend, child, "login", "", [newPin]));
+        }
+        finally
+        {
+            slot.ForgetRefusedPins();
+            InitScratchPastABackoff(slot, NewLabel("xproc-pin-2"));
+        }
+    }
+
+    /// <summary>
+    /// The wrong PINs that lock a user PIN are counted on the token, whichever process they come from: tries - 1 wrong
+    /// PINs in a child process and one here set CKF_USER_PIN_LOCKED (PKCS#11 v3.2 §5.5.4), and the right PIN is then
+    /// CKR_PIN_LOCKED. tries is the token's limit, as <see cref="Assert_WrongPins_RaiseTheRetryFlags_UntilTheLock"/> takes
+    /// it; a token that locks no PIN (null) skips. After FreeHSM 2.12.0 (GHSA-4663-8x76-6q6f), whose limit of five wrong
+    /// PINs applied to each process on its own.
+    /// </summary>
+    internal static void Assert_WrongPinsInTwoProcesses_AreCountedTogether(IPkcs11Backend backend, int? tries, SharedTokenTestCases.Child? child = null)
+    {
+        if (!backend.RequiresUserLogin)
+            Assert.Skip("The backend's token has no login.");
+        if (tries is null)
+        {
+            Assert.Skip("The token locks no user PIN.");
+            return;
+        }
+        int limit = tries.Value;
+        Pkcs11Slot slot = ProvisionScratch(backend, NewLabel("xproc-lock"), ScratchUserPin);
+        LowLevelPkcs11Library lowLevel = backend.Library.LowLevelLibrary!;
+        byte[] userPin = [.. ScratchUserPin];
+        byte[] wrongUserPin = "kl-not-the-user-9753"u8.ToArray();
+        try
+        {
+            NativeCULong session = OpenRawSession(lowLevel, backend.ScratchSlotId!.Value);
+            try
+            {
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Login(session, CKU.CKU_USER, userPin));
+                Assert.Equal(CKR.CKR_OK, lowLevel.C_Logout(session));
+
+                IReadOnlyList<string> theirs = ScratchChange(backend, child, "wrong-pins", (limit - 1).ToString(CultureInfo.InvariantCulture), []);
+                Assert.Equal(Enumerable.Repeat("C_Login CKR_PIN_INCORRECT", limit - 1), theirs);
+
+                CKR last = lowLevel.C_Login(session, CKU.CKU_USER, wrongUserPin);
+                Assert.True(last is CKR.CKR_PIN_INCORRECT or CKR.CKR_PIN_LOCKED, $"The last wrong user PIN returned {last}.");
+                Assert.True(slot.GetTokenInfo().TokenFlags.UserPinLocked,
+                    $"CKF_USER_PIN_LOCKED is not set after {limit - 1} wrong user PINs in another process and one here.");
+                Assert.Equal(CKR.CKR_PIN_LOCKED, lowLevel.C_Login(session, CKU.CKU_USER, userPin));
+            }
+            finally { lowLevel.C_CloseSession(session); }
+        }
+        finally
+        {
+            slot.ForgetRefusedPins();
+            InitScratchPastABackoff(slot, NewLabel("xproc-lock-2"));
         }
     }
 

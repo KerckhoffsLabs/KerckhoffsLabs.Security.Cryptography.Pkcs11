@@ -827,4 +827,15 @@ public sealed class BouncyHsmQuirkTests(BouncyHsmBackendFixture backend)
             "C_Verify no longer takes a PKCS#1 v1.5 signature without its leading zero " +
             $"(got {ex?.Message ?? "no failure"}): set BouncyHsmBackendFixture.BouncyHsmRefusesAShortRsaSignature to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void ShortNestedMember_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(_backend, CKA.CKA_WRAP_TEMPLATE));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("not CK_UNAVAILABLE_INFORMATION", StringComparison.Ordinal),
+            $"A short member of a CKA_WRAP_TEMPLATE read no longer gets the length it needs ({failure?.Message ?? "the case passes"}): set " +
+            "BouncyHsmBackendFixture.BouncyHsmMarksAShortNestedMemberUnavailable to true and delete this test.");
+    }
 }

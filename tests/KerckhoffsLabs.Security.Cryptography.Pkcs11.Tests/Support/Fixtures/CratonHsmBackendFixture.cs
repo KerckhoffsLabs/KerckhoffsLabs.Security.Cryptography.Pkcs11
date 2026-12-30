@@ -567,6 +567,18 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>Gate for the derive template read-back case: see <see cref="CratonHsmKeepsADeriveTemplate"/>.</summary>
     public static bool DeriveTemplateReadBackAvailable => CratonHsmAvailable && CratonHsmKeepsADeriveTemplate;
+
+    // === An unwrapped private key ===
+
+    /// <summary>
+    /// A capability, not a departure from PKCS#11: false while <c>C_UnwrapKey</c> makes secret keys only, and answers
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> to a template of any other class, a <c>CKO_PRIVATE_KEY</c> one included
+    /// (<c>C_UnwrapKey</c> in <c>src/pkcs11_abi/functions.rs</c>). No mechanism flag says so.
+    /// </summary>
+    public const bool CratonHsmUnwrapsPrivateKeys = false;
+
+    /// <summary>Gate for the cases that unwrap a private key: see <see cref="CratonHsmUnwrapsPrivateKeys"/>.</summary>
+    public static bool PrivateKeyUnwrapAvailable => CratonHsmAvailable && CratonHsmUnwrapsPrivateKeys;
 }
 
 /// <summary>xUnit collection definition for the Craton HSM backend.</summary>

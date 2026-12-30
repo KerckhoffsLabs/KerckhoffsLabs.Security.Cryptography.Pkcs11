@@ -6,13 +6,15 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Vectors;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sign;
 
 /// <summary>
 /// Drives <c>CKM_HSS_KEY_PAIR_GEN</c> and <c>CKM_HSS</c> (PKCS#11 v3.2 §6.65, RFC 8554 / NIST SP 800-208) against a
 /// real token. HSS is stateful: every signature uses the next one-time key, so the cases check the signature
-/// layout, the leaf index (q) and <c>CKA_HSS_KEYS_REMAINING</c> as well as the round trip.
+/// layout, the leaf index (q) and <c>CKA_HSS_KEYS_REMAINING</c> as well as the round trip. The RFC 8554 known answers
+/// need only <c>CKM_HSS</c> and an imported public key.
 /// </summary>
 internal static class HssTestCases
 {
@@ -131,6 +133,44 @@ internal static class HssTestCases
                 $"C_CopyObject of an HSS private key {(copy is null ? $"threw {refusal?.GetType().Name}" : "made a copy that shares its one-time keys")}.");
             Assert.Empty(left);
         });
+    }
+
+    public static TheoryData<string> Rfc8554TestCases => [.. Rfc8554Vectors.HssTestCases.Select(t => t.Name)];
+
+    // RFC 8554 Appendix F: Test Case 1 is two levels of LMS_SHA256_M32_H5 with LMOTS_SHA256_N32_W8, Test Case 2
+    // LMS_SHA256_M32_H10 with LMOTS_SHA256_N32_W4 above LMS_SHA256_M32_H5 with LMOTS_SHA256_N32_W8. The HSS public key is
+    // imported with C_CreateObject as a CKK_HSS public key whose CKA_VALUE is its RFC 8554 §6.1 encoding (PKCS#11 v3.2
+    // §6.65), and the published signature verifies under CKM_HSS. The message with its first byte changed does not,
+    // nor does the signature with its last byte (the bottom tree's last path node) changed. A known answer, so it runs
+    // on a token that only verifies HSS signatures (FreeHSM) as well as on one that makes them.
+    internal static void Assert_Hss_Rfc8554TestCase_Verifies(IPkcs11Backend backend, string name)
+    {
+        if (!backend.Supports(CKM.CKM_HSS))
+            Assert.Skip("Backend does not advertise CKM_HSS.");
+        Rfc8554Vectors.HssTestCase vector = Rfc8554Vectors.HssTestCases.Single(t => t.Name == name);
+
+        using var session = backend.OpenSession();
+        using var policy = session.UsePolicy(RecommendedPlusHss);
+        using var keyClass = new ObjectAttribute(CKA.CKA_CLASS, CKO.CKO_PUBLIC_KEY);
+        using var keyType = new ObjectAttribute(CKA.CKA_KEY_TYPE, CKK.CKK_HSS);
+        using var token = new ObjectAttribute(CKA.CKA_TOKEN, false);
+        using var verify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+        using var value = new ObjectAttribute(CKA.CKA_VALUE, vector.PublicKey);
+        ObjectHandle key = session.Core.CreateObject([keyClass, keyType, token, verify, value]);
+        try
+        {
+            var hss = new Mechanism(CKM.CKM_HSS);
+            Assert.True(session.Core.Verify(hss, key, vector.Message, vector.Signature), $"RFC 8554 {name}: the published signature does not verify.");
+
+            byte[] tamperedMessage = [.. vector.Message];
+            tamperedMessage[0] ^= 0x01;
+            Assert.False(session.Core.Verify(hss, key, tamperedMessage, vector.Signature), $"RFC 8554 {name}: the signature verifies a changed message.");
+
+            byte[] tamperedSignature = [.. vector.Signature];
+            tamperedSignature[^1] ^= 0x01;
+            Assert.False(session.Core.Verify(hss, key, vector.Message, tamperedSignature), $"RFC 8554 {name}: a changed signature verifies.");
+        }
+        finally { session.Core.DestroyObject(key); }
     }
 
     private static ulong KeysRemaining(Pkcs11Key key)

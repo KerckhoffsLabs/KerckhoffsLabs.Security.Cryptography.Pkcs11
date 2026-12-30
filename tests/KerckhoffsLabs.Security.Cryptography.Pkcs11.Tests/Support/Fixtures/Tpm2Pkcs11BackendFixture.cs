@@ -332,7 +332,11 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while a <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> or <c>CKA_DERIVE_TEMPLATE</c> set in
     /// <c>C_GenerateKey</c> reads back from <c>C_GetAttributeValue</c> with the members it was given, but every CK_BBOOL member
-    /// FALSE: <c>CKA_SENSITIVE = TRUE</c> reads back as <c>FALSE</c>. §4.1.3 has the array read back as set.
+    /// FALSE: <c>CKA_SENSITIVE = TRUE</c> reads back as <c>FALSE</c>. §4.1.3 has the array read back as set. The array is
+    /// kept as the bytes the creating call gave, and <c>object_get_attributes</c> (<c>src/lib/object.c</c>) copies them
+    /// over the caller's array whole, the module's own pointers in place of the caller's: a member's buffer too small for
+    /// it is not reported (<c>CKR_OK</c>), and a search, which compares those bytes with <c>memcmp</c>
+    /// (<c>object_attr_filter</c>), finds nothing.
     /// </summary>
     public const bool Tpm2Pkcs11ReadsANestedTemplateBack = false;
 
@@ -619,6 +623,19 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// own session closes. The library raises <see cref="Exceptions.Pkcs11ObjectException"/> for both codes.
     /// </summary>
     public const bool Tpm2Pkcs11NamesAnObjectHandleInvalid = false;
+
+    // === Another process ===
+
+    /// <summary>
+    /// False while a token object another process makes on the same store is not found here, and one it destroys still
+    /// is (and <c>C_DestroyObject</c> of it answers <c>CKR_GENERAL_ERROR</c>): the module searches the list of objects
+    /// it read when it loaded the token (<c>tok-&gt;tobjects</c>, <c>src/lib/token.c</c>) and does not read the store
+    /// again. PKCS#11 v3.2 §4.4: a token object is visible to every application with the token open.
+    /// </summary>
+    public const bool Tpm2Pkcs11SeesAnotherProcessesTokenObjects = false;
+
+    /// <summary>Gate for the two-process cases: see <see cref="Tpm2Pkcs11SeesAnotherProcessesTokenObjects"/>.</summary>
+    public static bool SharedTokenAvailable => Tpm2Pkcs11Available && Tpm2Pkcs11SeesAnotherProcessesTokenObjects;
 }
 
 /// <summary>xUnit collection definition for the tpm2-pkcs11 backend.</summary>

@@ -9,8 +9,8 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
 /// a fresh directory. Each <see cref="Start"/> initializes it; disposing what it returns finalizes it.
 /// </summary>
 /// <remarks>
-/// The copy is loaded once more and never freed, for the reason <see cref="FreeHsmBackendFixture"/> keeps its module
-/// loaded: unloading a module whose OpenSSL context pool threads still hold state crashes them when they retire. So a
+/// The copy is loaded once more and never freed: unloading a module whose OpenSSL context pool threads still hold
+/// state crashes them when they retire, as FreeHSM's did before 2.12.0 linked it to stay mapped. So a
 /// restart is <c>C_Finalize</c> and <c>C_Initialize</c> of the same instance, which must reload the token's state from its
 /// store.
 /// </remarks>

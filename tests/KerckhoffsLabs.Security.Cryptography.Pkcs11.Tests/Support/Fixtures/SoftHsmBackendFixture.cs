@@ -582,6 +582,29 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>Gate for <c>OperationStateTestCases.Assert_NullMechanismInit_EndsTheOperation</c>: see
     /// <see cref="SoftHsmEndsAnOperationOnANullMechanism"/>.</summary>
     public static bool NullMechanismInitAvailable => SoftHsmAvailable && SoftHsmEndsAnOperationOnANullMechanism;
+
+    // === A search by a nested template, and another process ===
+
+    /// <summary>
+    /// False while a search by <c>CKA_WRAP_TEMPLATE</c> or <c>CKA_UNWRAP_TEMPLATE</c> finds nothing, the key that holds
+    /// that template included: the matching in <c>SoftHSM::C_FindObjectsInit</c> (<c>src/lib/SoftHSM.cpp</c>) compares
+    /// boolean, <c>CK_ULONG</c> and byte-string attributes, and an attribute map ends the match. PKCS#11 v3.2 §5.7.8:
+    /// an object matches when it has every attribute of the template with the value given.
+    /// </summary>
+    public const bool SoftHsmFindsAKeyByANestedTemplate = false;
+
+    /// <summary>
+    /// False while this process still logs in with the user PIN another process has changed, and is refused the new
+    /// one: <c>Token::loginUser</c> (<c>src/lib/slot_mgr/Token.cpp</c>) checks the PIN against the key blob its
+    /// <c>SecureDataManager</c> read when the token was loaded. PKCS#11 v3.2 §5.6.3: the PIN is the token's.
+    /// </summary>
+    public const bool SoftHsmLogsInWithAPinAnotherProcessSet = false;
+
+    /// <summary>Gate for the nested template search case: see <see cref="SoftHsmFindsAKeyByANestedTemplate"/>.</summary>
+    public static bool NestedTemplateSearchAvailable => SoftHsmAvailable && SoftHsmFindsAKeyByANestedTemplate;
+
+    /// <summary>Gate for the PIN another process changes: see <see cref="SoftHsmLogsInWithAPinAnotherProcessSet"/>.</summary>
+    public static bool PinSetByAnotherProcessAvailable => SoftHsmAvailable && SoftHsmLogsInWithAPinAnotherProcessSet;
 }
 
 /// <summary>

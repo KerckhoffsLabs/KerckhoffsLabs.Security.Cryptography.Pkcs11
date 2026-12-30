@@ -218,4 +218,28 @@ public sealed class ObjectConformanceTests_CratonHsm(CratonHsmBackendFixture bac
     [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.EcPointCurves), MemberType = typeof(ObjectConformanceTestCases))]
     public void EcPoint_IsADerOctetString(string curve) => ObjectConformanceTestCases.Assert_EcPoint_IsADerOctetString(_backend, curve);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.NestedTemplates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void FindObjects_ByANestedTemplate_FindsTheKey(CKA nested)
+    {
+        if (nested == CKA.CKA_DERIVE_TEMPLATE && !CratonHsmBackendFixture.CratonHsmKeepsADeriveTemplate)
+            Assert.Skip("Craton HSM keeps nothing of a CKA_DERIVE_TEMPLATE");
+        ObjectConformanceTestCases.Assert_FindObjects_ByANestedTemplate_FindsTheKey(_backend, nested);
+    }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.LongValueLengths), MemberType = typeof(ObjectConformanceTestCases))]
+    public void FindObjects_ByALongValue_FindsTheObject(int length) => ObjectConformanceTestCases.Assert_FindObjects_ByALongValue_FindsTheObject(_backend, length);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(ObjectConformanceTestCases.NestedTemplates), MemberType = typeof(ObjectConformanceTestCases))]
+    public void GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(CKA nested)
+    {
+        if (nested == CKA.CKA_DERIVE_TEMPLATE && !CratonHsmBackendFixture.CratonHsmKeepsADeriveTemplate)
+            Assert.Skip("Craton HSM keeps nothing of a CKA_DERIVE_TEMPLATE");
+        if (nested != CKA.CKA_DERIVE_TEMPLATE && !CratonHsmBackendFixture.CratonHsmReadsBackANestedTemplate)
+            Assert.Skip("Craton HSM reads a nested template back in its own encoding");
+        ObjectConformanceTestCases.Assert_GetAttributeValue_NestedEntryTooSmall_IsBufferTooSmall(_backend, nested);
+    }
 }

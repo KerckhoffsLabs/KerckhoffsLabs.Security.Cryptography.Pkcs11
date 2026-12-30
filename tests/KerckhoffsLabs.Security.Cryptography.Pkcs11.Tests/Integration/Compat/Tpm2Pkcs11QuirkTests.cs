@@ -223,4 +223,15 @@ public sealed class Tpm2Pkcs11QuirkTests(Tpm2Pkcs11BackendFixture backend)
             "C_VerifyFinal of the empty message's HMAC no longer kills the process: set " +
             $"Tpm2Pkcs11BackendFixture.Tpm2Pkcs11VerifiesTheHmacOfNothing to true and delete this test. ({ex?.Message})");
     }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void ObjectMadeByAnotherProcess_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => SharedTokenTestCases.Assert_ObjectMadeByAnotherProcess_IsFoundAndKept(_backend));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("is not found here", StringComparison.Ordinal),
+            $"A token object another process makes is now found here ({failure?.Message ?? "the case passes"}): set " +
+            "Tpm2Pkcs11BackendFixture.Tpm2Pkcs11SeesAnotherProcessesTokenObjects to true and delete this test.");
+    }
 }

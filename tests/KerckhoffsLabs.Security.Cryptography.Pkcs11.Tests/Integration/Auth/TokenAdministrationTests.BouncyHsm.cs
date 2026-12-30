@@ -45,4 +45,10 @@ public sealed class TokenAdministrationTests_BouncyHsm(BouncyHsmBackendFixture b
     [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.InitPinLengthCheckAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "BouncyHsm's C_InitPIN takes a PIN of any length")]
     public void InitPin_OutsideTheLengthRange_IsPinLenRange() =>
         TokenAdministrationTestCases.Assert_InitPin_OutsideTheLengthRange_IsPinLenRange(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void PinChangedByAnotherProcess_Holds() => TokenAdministrationTestCases.Assert_PinChangedByAnotherProcess_Holds(_backend);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void WrongPinsInTwoProcesses_AreCountedTogether() => TokenAdministrationTestCases.Assert_WrongPinsInTwoProcesses_AreCountedTogether(_backend, tries: null);
 }

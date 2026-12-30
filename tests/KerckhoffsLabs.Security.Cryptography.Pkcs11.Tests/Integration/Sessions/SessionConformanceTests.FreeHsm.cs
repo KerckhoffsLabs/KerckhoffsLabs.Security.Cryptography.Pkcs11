@@ -115,10 +115,14 @@ public sealed class SessionConformanceTests_FreeHsm(FreeHsmBackendFixture backen
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void PublicTokenObjects_WithoutALogin_AreMadeAndKept() => SessionConformanceTestCases.Assert_PublicTokenObjects_WithoutALogin_AreMadeAndKept(_backend);
 
-    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.SessionLimitAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "FreeHSM holds 127 sessions, advertises 128, and refuses the next with CKR_HOST_MEMORY")]
+    // FreeHSM enforces the limit it advertises, 127, with CKR_SESSION_COUNT from 2.12.0 (#73); it answered CKR_HOST_MEMORY
+    // past 127 while advertising 128, and counted no session in CK_TOKEN_INFO.
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void AdvertisedSessionLimits_AreEnforced() => SessionConformanceTestCases.Assert_AdvertisedSessionLimits_AreEnforced(_backend);
 
-    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.CloseAllSessionsAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "FreeHSM's C_CloseAllSessions refuses every slot but 0, and closes every slot's sessions on slot 0")]
+    // FreeHSM closes the sessions of the slot given from 2.12.0 (#72); it refused every slot but 0, and closed every
+    // slot's sessions on slot 0.
+    [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     public void CloseAllSessions_InvalidatesEveryHandleAndLogsOut() => SessionConformanceTestCases.Assert_CloseAllSessions_InvalidatesEveryHandleAndLogsOut(_backend);
 
     [Fact(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]

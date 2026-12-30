@@ -19,13 +19,11 @@ public sealed class PqcImportTests_FreeHsm(FreeHsmBackendFixture backend)
         PqcImportTestCases.Assert_PqcPrivateKey_FromSeed_IsTheSeedsKey(_backend, parameterSet, row,
             notTakenBecause: row == "seed only" ? "FreeHSM makes no ML-KEM or ML-DSA key from CKA_SEED alone (CKR_TEMPLATE_INCOMPLETE)." : null);
 
+    // FreeHSM checks CKA_SEED against CKA_VALUE from 2.12.0 (#76); it stored a seed of the wrong length, or another key's.
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(PqcImportTestCases.BadSeeds), MemberType = typeof(PqcImportTestCases))]
     public void PqcPrivateKey_BadSeed_IsRefused(string parameterSet, string row) =>
-        PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, parameterSet, row, seedNeedsValue: true,
-            acceptedBecause: FreeHsmBackendFixture.FreeHsmChecksTheSeedOfAnImportedPqcKey
-                ? null
-                : "FreeHSM stores an ML-KEM or ML-DSA private key whose CKA_SEED is the wrong length, or contradicts its CKA_VALUE.");
+        PqcImportTestCases.Assert_PqcPrivateKey_BadSeed_IsRefused(_backend, parameterSet, row, seedNeedsValue: true);
 
     [Theory(SkipUnless = nameof(FreeHsmBackendFixture.FreeHsmAvailable), SkipType = typeof(FreeHsmBackendFixture), Skip = "Requires " + nameof(FreeHsmBackendFixture.FreeHsmAvailable))]
     [MemberData(nameof(PqcImportTestCases.MalformedValues), MemberType = typeof(PqcImportTestCases))]
