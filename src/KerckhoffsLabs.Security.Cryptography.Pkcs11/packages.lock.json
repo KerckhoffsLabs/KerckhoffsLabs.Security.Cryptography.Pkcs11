@@ -4,9 +4,9 @@
     "net10.0": {
       "KerckhoffsLabs.Runtime.InteropServices": {
         "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
+        "requested": "[1.7.0, )",
+        "resolved": "1.7.0",
+        "contentHash": "cSFqWjR2sgkhiTMFA5Zt2HFDM+9plDM4szrwAHC7G+eAKx3YokUOQcJuNvpfa3DxWf3Zi4R98u2VTg8+7HpkLA=="
       },
       "Microsoft.CodeAnalysis.PublicApiAnalyzers": {
         "type": "Direct",
@@ -64,53 +64,11 @@
         "contentHash": "bu1jJucgnXHL1SYdQhNoIc996eWpeq8VibqDpXvd2k31/jpSpBCJHk+ABh78tI0OuUcPtMv0ZX9apZS0h70P8w=="
       }
     },
-    "net10.0/linux-arm64": {
-      "KerckhoffsLabs.Runtime.InteropServices": {
-        "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
-      }
-    },
-    "net10.0/linux-x64": {
-      "KerckhoffsLabs.Runtime.InteropServices": {
-        "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
-      }
-    },
-    "net10.0/osx-arm64": {
-      "KerckhoffsLabs.Runtime.InteropServices": {
-        "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
-      }
-    },
-    "net10.0/osx-x64": {
-      "KerckhoffsLabs.Runtime.InteropServices": {
-        "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
-      }
-    },
-    "net10.0/win-x64": {
-      "KerckhoffsLabs.Runtime.InteropServices": {
-        "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
-      }
-    },
-    "net10.0/win-x86": {
-      "KerckhoffsLabs.Runtime.InteropServices": {
-        "type": "Direct",
-        "requested": "[1.6.0, )",
-        "resolved": "1.6.0",
-        "contentHash": "fodqcDeTX9bRaikyw5iUfrLp39geQ362d5QjnvI4tfyrfC+mN3S0w5z1BFj+GGqqd5NkI1bC4nhBo6LC4fYIdQ=="
-      }
-    }
+    "net10.0/linux-arm64": {},
+    "net10.0/linux-x64": {},
+    "net10.0/osx-arm64": {},
+    "net10.0/osx-x64": {},
+    "net10.0/win-x64": {},
+    "net10.0/win-x86": {}
   }
 }

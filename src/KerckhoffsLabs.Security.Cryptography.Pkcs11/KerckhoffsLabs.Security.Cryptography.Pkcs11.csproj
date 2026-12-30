@@ -1,14 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!--
-      Single-target net10.0. CK_ULONG is NativeCULong (KerckhoffsLabs.Runtime.InteropServices),
-      which since 1.2.0 ships its Windows (4-byte uint) build as a per-RID runtime asset: a plain
-      net10.0 reference resolves the 4-byte build on 64-bit Windows and the nuint build everywhere
-      else, automatically, with no Windows-specific target framework here. The guard in
-      LowLevelPkcs11Library still verifies the resolved NativeCULong width matches the host, so an
-      old or misresolved package fails loudly instead of silently mis-marshalling.
-    -->
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -58,7 +50,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="KerckhoffsLabs.Runtime.InteropServices" Version="1.6.0" />
+    <PackageReference Include="KerckhoffsLabs.Runtime.InteropServices" Version="1.7.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.405" PrivateAssets="all" />
     <!--
