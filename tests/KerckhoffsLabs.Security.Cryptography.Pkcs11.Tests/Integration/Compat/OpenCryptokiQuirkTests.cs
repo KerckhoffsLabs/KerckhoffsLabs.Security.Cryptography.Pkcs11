@@ -69,6 +69,18 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
             "OpenCryptokiBackendFixture.OpenCryptokiNamesADestroyedKeysRole to true and delete this test.");
     }
 
+    // Each probe, alone in a child process: a 31-byte MAC that ends at a guard page kills the child in its own call.
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("C_Verify/CKM_SHA256_HMAC/short")]
+    [InlineData("C_VerifyFinal/CKM_SHA256_HMAC/short")]
+    public void ShortHmacReadPastItsEnd_QuirkStillPresent(string probe)
+    {
+        Exception? failure = Record.Exception(() => GuardedInputTestCases.Assert_GuardedInput_Crashes(_backend, GuardedInputFamily.SignAndVerify, probe));
+        Assert.True(failure is null,
+            $"opencryptoki no longer reads past a short HMAC in {probe} ({failure?.Message}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiReadsAShortHmacWithinItsLength to true and delete this test.");
+    }
+
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     public void HmacOfAnotherLengthVerify_QuirkStillPresent()
     {

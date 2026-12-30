@@ -81,6 +81,19 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     public Version SoftokenVersion { get; } = new(0, 0);
 
     /// <summary>
+    /// The guarded-input probes (GuardedInputTestCases) NSS 3.51, the v2.40-only release the <c>pkcs11-v240</c> CI leg
+    /// runs, cannot take; none for any later release. Given an input that ends at a page the process may not read,
+    /// 3.51 reads past a 31-byte HMAC in <c>C_Verify</c> and <c>C_VerifyFinal</c>, and past a 15-byte IV in <c>C_EncryptInit(CKM_AES_CBC_PAD)</c>,
+    /// and the process dies (SIGSEGV). It also takes <c>CK_GCM_PARAMS</c> in its v2.40 layout, without
+    /// <c>ulIvBits</c>, so the v3.0 one the probes pass answers <c>CKR_HOST_MEMORY</c>. The NSS the other legs run reads
+    /// each input within its length. Which release changed it is not known, so the declaration stops at 3.52.
+    /// </summary>
+    internal IReadOnlyCollection<string> GuardedInputsItCannotTake => SoftokenVersion < new Version(3, 52)
+        ? ["C_Verify/CKM_SHA256_HMAC/short", "C_VerifyFinal/CKM_SHA256_HMAC/short", "C_EncryptInit/CKM_AES_CBC_PAD/short",
+           "C_Decrypt/CKM_AES_GCM/full", "C_Decrypt/CKM_AES_GCM/short", "C_EncryptInit/CKM_AES_GCM/full", "C_EncryptInit/CKM_AES_GCM/short"]
+        : [];
+
+    /// <summary>
     /// Skips the calling test unless the softoken is at least <paramref name="major"/>.<paramref name="minor"/>:
     /// for behaviour a release adds without changing its mechanism list, which the mechanism gates
     /// cannot see.
