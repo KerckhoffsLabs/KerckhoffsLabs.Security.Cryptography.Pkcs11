@@ -7,6 +7,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.KeyMaterial;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.Modules;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
 
@@ -421,8 +422,7 @@ public sealed class KeyMaterialExportOptInTests
         ["AES key generation"] = () => new Mechanism(CKM.CKM_AES_KEY_GEN),
         ["generic secret generation"] = () => new Mechanism(CKM.CKM_GENERIC_SECRET_KEY_GEN),
         ["PBKDF2 with no parameters"] = () => new Mechanism(CKM.CKM_PKCS5_PBKD2),
-        ["PBKDF2 with HKDF parameters"] = () => new Mechanism(CKM.CKM_PKCS5_PBKD2,
-            CkmHkdfParams.WithSalt(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, Salt, Info)),
+        ["PBKDF2 with a foreign parameter type"] = () => new Mechanism(CKM.CKM_PKCS5_PBKD2, new ForeignParameters(CKM.CKM_PKCS5_PBKD2)),
     };
 
     [Theory]
@@ -545,14 +545,12 @@ public sealed class KeyMaterialExportOptInTests
         ["ECDH cofactor"] = () => new Mechanism(CKM.CKM_ECDH1_COFACTOR_DERIVE, new CkmEcdh1DeriveParams(CKD.CKD_NULL, PeerPoint())),
         ["SHA-256 HMAC"] = () => new Mechanism(CKM.CKM_SHA256_HMAC),
         ["AES ECB encrypt data"] = () => new Mechanism(CKM.CKM_AES_ECB_ENCRYPT_DATA),
-        ["HKDF with ECDH parameters"] = () => new Mechanism(CKM.CKM_HKDF_DERIVE, new CkmEcdh1DeriveParams(CKD.CKD_NULL, PeerPoint())),
+        ["HKDF with a foreign parameter type"] = () => new Mechanism(CKM.CKM_HKDF_DERIVE, new ForeignParameters(CKM.CKM_HKDF_DERIVE)),
         ["HKDF with no parameters"] = () => new Mechanism(CKM.CKM_HKDF_DERIVE),
         // CKM_HKDF_DATA makes a data object, which the secret-key read-back cannot read; CKM_HKDF_DERIVE covers it.
         ["HKDF data"] = () => new Mechanism(CKM.CKM_HKDF_DATA, CkmHkdfParams.WithSalt(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, Salt, Info)),
-        ["SP 800-108 counter with HKDF parameters"] = () => new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF,
-            CkmHkdfParams.WithSalt(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, Salt, Info)),
-        ["SP 800-108 feedback with counter parameters"] = () => new Mechanism(CKM.CKM_SP800_108_FEEDBACK_KDF,
-            CkmSp800108KdfParams.CounterModeHmac(CKM.CKM_SHA256_HMAC, Label, Context)),
+        ["SP 800-108 counter with a foreign parameter type"] = () => new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF,
+            new ForeignParameters(CKM.CKM_SP800_108_COUNTER_KDF)),
         ["SP 800-108 with an additional derived key"] = () =>
         {
             // Not disposed: the mechanism keeps the sibling's attributes, and the call is refused before marshalling.

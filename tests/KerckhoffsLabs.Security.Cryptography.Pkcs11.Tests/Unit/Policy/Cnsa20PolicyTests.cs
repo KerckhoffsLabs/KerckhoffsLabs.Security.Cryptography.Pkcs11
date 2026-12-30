@@ -4,6 +4,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.BuiltIn;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftToken;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
@@ -155,11 +156,11 @@ public sealed class Cnsa20PolicyTests
         foreach (CKM kdf in new[] { CKM.CKM_SP800_108_COUNTER_KDF, CKM.CKM_SP800_108_FEEDBACK_KDF, CKM.CKM_SP800_108_DOUBLE_PIPELINE_KDF })
         {
             foreach (CKM prf in new[] { CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC })
-                Assert.True(Evaluate(new Mechanism(kdf, CkmSp800108KdfParams.CounterModeHmac(prf, "l"u8, "c"u8)), CryptoOperation.Derive).IsAllowed,
+                Assert.True(Evaluate(new Mechanism(kdf, Sp800108Parameters.For(kdf, prf)), CryptoOperation.Derive).IsAllowed,
                     $"{kdf} {prf}");
             foreach (CKM prf in new[] { CKM.CKM_SHA256_HMAC, CKM.CKM_SHA3_384_HMAC, CKM.CKM_AES_CMAC, CKM.CKM_SHA_1_HMAC })
             {
-                PolicyDecision d = Evaluate(new Mechanism(kdf, CkmSp800108KdfParams.CounterModeHmac(prf, "l"u8, "c"u8)), CryptoOperation.Derive);
+                PolicyDecision d = Evaluate(new Mechanism(kdf, Sp800108Parameters.For(kdf, prf)), CryptoOperation.Derive);
                 Assert.False(d.IsAllowed, $"{kdf} {prf}");
                 Assert.Contains("CNSA 2.0", d.Reason, StringComparison.Ordinal);
             }

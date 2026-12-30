@@ -379,9 +379,9 @@ public sealed class RecommendedPolicyTests
         Assert.False(Allowed(new Mechanism(CKM.CKM_AES_GCM, RawParameter.Of(CKM.CKM_AES_GCM)), CryptoOperation.Encrypt));
         Assert.False(Allowed(new Mechanism(CKM.CKM_AES_CCM, RawParameter.Of(CKM.CKM_AES_CCM)), CryptoOperation.Encrypt));
         Assert.False(Allowed(
-            new Mechanism(CKM.CKM_AES_CCM, CkmGcmMessageParams.ForEncrypt(new byte[12], 16)), CryptoOperation.Encrypt));
+            new Mechanism(CKM.CKM_AES_CCM, new ForeignParameters(CKM.CKM_AES_CCM)), CryptoOperation.Encrypt));
         Assert.False(Allowed(
-            new Mechanism(CKM.CKM_AES_GCM, new CkmAesCcmParams(16, new byte[12], default, 16)), CryptoOperation.Encrypt));
+            new Mechanism(CKM.CKM_AES_GCM, new ForeignParameters(CKM.CKM_AES_GCM)), CryptoOperation.Encrypt));
     }
 
     [Theory]
@@ -421,7 +421,7 @@ public sealed class RecommendedPolicyTests
     public void Pbkdf2_WithoutOrWithWrongParameters_IsDenied()
     {
         Assert.False(Allowed(new Mechanism(CKM.CKM_PKCS5_PBKD2), CryptoOperation.GenerateKey));
-        Assert.False(Allowed(new Mechanism(CKM.CKM_PKCS5_PBKD2, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.GenerateKey));
+        Assert.False(Allowed(new Mechanism(CKM.CKM_PKCS5_PBKD2, new ForeignParameters(CKM.CKM_PKCS5_PBKD2)), CryptoOperation.GenerateKey));
     }
 
     [Theory]
@@ -450,7 +450,7 @@ public sealed class RecommendedPolicyTests
     public void Sp800108_WithoutOrWithWrongParameters_IsDenied()
     {
         Assert.False(Allowed(new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF), CryptoOperation.Derive));
-        Assert.False(Allowed(new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.Derive));
+        Assert.False(Allowed(new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF, new ForeignParameters(CKM.CKM_SP800_108_COUNTER_KDF)), CryptoOperation.Derive));
     }
 
     [Theory]
@@ -484,7 +484,7 @@ public sealed class RecommendedPolicyTests
     public void Hkdf_WithoutOrWithWrongParameters_IsDenied()
     {
         Assert.False(Allowed(new Mechanism(CKM.CKM_HKDF_DERIVE), CryptoOperation.Derive));
-        Assert.False(Allowed(new Mechanism(CKM.CKM_HKDF_DERIVE, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.Derive));
+        Assert.False(Allowed(new Mechanism(CKM.CKM_HKDF_DERIVE, new ForeignParameters(CKM.CKM_HKDF_DERIVE)), CryptoOperation.Derive));
     }
 
     // === Parameter-check denials say what to use instead ======================
@@ -502,7 +502,7 @@ public sealed class RecommendedPolicyTests
             () => new MechanismUseRequest(new Mechanism(CKM.CKM_RSA_PKCS_OAEP, new CkmRsaPkcsOaepParams(CKM.CKM_MD5, CKG.CKG_MGF1_SHA256)), CryptoOperation.Encrypt),
             "CKM_MD5 is not an allowed OAEP hash; use CKM_SHA256 or stronger."),
         ["HashedPssWithWrongParameters"] = (
-            () => new MechanismUseRequest(new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.Sign),
+            () => new MechanismUseRequest(new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new ForeignParameters(CKM.CKM_SHA256_RSA_PKCS_PSS)), CryptoOperation.Sign),
             "RSA-PSS parameters must be CkmRsaPkcsPssParams."),
         ["PqcPreHashTooShort"] = (
             () => new MechanismUseRequest(new Mechanism(CKM.CKM_HASH_ML_DSA, new CkmHashPqcSignParams(CKM.CKM_SHA224)), CryptoOperation.Sign),

@@ -101,9 +101,10 @@ public sealed class CkmSp800108KdfParams : MechanismParameters
     /// <summary>
     /// Whether these parameters are for <paramref name="mechanism"/>: counter-mode parameters for
     /// <c>CKM_SP800_108_COUNTER_KDF</c>, feedback for <c>CKM_SP800_108_FEEDBACK_KDF</c>, double-pipeline for
-    /// <c>CKM_SP800_108_DOUBLE_PIPELINE_KDF</c>.
+    /// <c>CKM_SP800_108_DOUBLE_PIPELINE_KDF</c>. Feedback mode builds a <c>CK_SP800_108_FEEDBACK_KDF_PARAMS</c>,
+    /// the other two a <c>CK_SP800_108_KDF_PARAMS</c>, so a mismatch hands the module a block of the wrong layout.
     /// </summary>
-    internal bool IsFor(CKM mechanism) => mechanism switch
+    internal override bool IsFor(CKM mechanism) => mechanism switch
     {
         CKM.CKM_SP800_108_COUNTER_KDF => _counterMode,
         CKM.CKM_SP800_108_FEEDBACK_KDF => _feedback,

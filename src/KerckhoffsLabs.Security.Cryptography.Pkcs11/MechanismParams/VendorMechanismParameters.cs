@@ -21,7 +21,7 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 ///         .CkULong((ulong)nonce.Length);
 /// }
 ///
-/// var mech = new Mechanism(0x80010036UL, new IbmExampleParams(mode, nonce));
+/// var mech = new Mechanism((CKM)0x80010036UL, new IbmExampleParams(mode, nonce));
 /// byte[] signature = key.Sign(mech, data);
 /// </code>
 /// <para>
@@ -29,6 +29,11 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 /// library's job, because they differ by platform and getting them wrong corrupts the block silently
 /// rather than failing. Instances hold managed data only — there is nothing to dispose, and one
 /// instance may back several mechanisms.
+/// </para>
+/// <para>
+/// A standard mechanism takes one too, for a parameter this library has no type for. Where PKCS#11 fixes
+/// that parameter's layout, the block built is held to its length when the mechanism is used, and an
+/// <see cref="ArgumentException"/> is thrown before the call if it differs.
 /// </para>
 /// <para>
 /// For a mechanism whose parameter is an opaque blob rather than a struct, use the

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.MechanismParams;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Policy.Catalogue;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Policies;
 
 #pragma warning disable KLPKCS11007, KLPKCS11008, KLPKCS11009, KLPKCS11010 // weak inputs are the subject under test
@@ -206,9 +207,8 @@ public sealed class PolicyCatalogueConsistencyTests
 
         foreach (CKM prf in Enum.GetValues<CKM>().Distinct())
         {
-            var sp800108 = CkmSp800108KdfParams.CounterModeHmac(prf, "label"u8, "context"u8);
             foreach (CKM kdf in new[] { CKM.CKM_SP800_108_COUNTER_KDF, CKM.CKM_SP800_108_FEEDBACK_KDF, CKM.CKM_SP800_108_DOUBLE_PIPELINE_KDF })
-                yield return (new Mechanism(kdf, sp800108), CryptoOperation.Derive, prf.ToString(), "SP 800-108");
+                yield return (new Mechanism(kdf, Sp800108Parameters.For(kdf, prf)), CryptoOperation.Derive, prf.ToString(), "SP 800-108");
 
             var hkdf = CkmHkdfParams.WithoutSalt(HkdfOperation.ExtractAndExpand, prf);
             foreach (CKM kdf in new[] { CKM.CKM_HKDF_DERIVE, CKM.CKM_HKDF_DATA })

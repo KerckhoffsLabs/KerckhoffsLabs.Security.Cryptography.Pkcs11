@@ -57,7 +57,7 @@ public sealed class MechanismChecksTests
 
         MechanismCheck hashed = MechanismChecks.RsaPss([CKM.CKM_SHA256], parametersRequired: false);
         Assert.True(Run(hashed, new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS), CryptoOperation.Sign).IsAllowed);
-        Assert.False(Run(hashed, new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.Sign).IsAllowed);
+        Assert.False(Run(hashed, new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new ForeignParameters(CKM.CKM_SHA256_RSA_PKCS_PSS)), CryptoOperation.Sign).IsAllowed);
     }
 
     [Fact]

@@ -124,7 +124,7 @@ public sealed class NistApprovedPolicyTests
     public void GenericPqcPreHash_WithoutOrWithWrongParameters_IsRefused(CKM mech)
     {
         Assert.False(Allowed(new Mechanism(mech), CryptoOperation.Sign));
-        Assert.False(Allowed(new Mechanism(mech, new CkmPqcSignParams()), CryptoOperation.Sign));
+        Assert.False(Allowed(new Mechanism(mech, new ForeignParameters(mech)), CryptoOperation.Sign));
     }
 
     // === KDF PRF checks ======================================================
@@ -155,7 +155,7 @@ public sealed class NistApprovedPolicyTests
     public void Pbkdf2_WithoutOrWithWrongParameters_IsRefused()
     {
         Assert.False(Allowed(new Mechanism(CKM.CKM_PKCS5_PBKD2), CryptoOperation.GenerateKey));
-        Assert.False(Allowed(new Mechanism(CKM.CKM_PKCS5_PBKD2, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.GenerateKey));
+        Assert.False(Allowed(new Mechanism(CKM.CKM_PKCS5_PBKD2, new ForeignParameters(CKM.CKM_PKCS5_PBKD2)), CryptoOperation.GenerateKey));
     }
 
     [Theory]
@@ -184,7 +184,7 @@ public sealed class NistApprovedPolicyTests
     public void Sp800108_WithoutOrWithWrongParameters_IsRefused()
     {
         Assert.False(Allowed(new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF), CryptoOperation.Derive));
-        Assert.False(Allowed(new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.Derive));
+        Assert.False(Allowed(new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF, new ForeignParameters(CKM.CKM_SP800_108_COUNTER_KDF)), CryptoOperation.Derive));
     }
 
     [Theory]
@@ -202,7 +202,7 @@ public sealed class NistApprovedPolicyTests
     public void Hkdf_WithoutOrWithWrongParameters_IsRefused()
     {
         Assert.False(Allowed(new Mechanism(CKM.CKM_HKDF_DERIVE), CryptoOperation.Derive));
-        Assert.False(Allowed(new Mechanism(CKM.CKM_HKDF_DERIVE, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256)), CryptoOperation.Derive));
+        Assert.False(Allowed(new Mechanism(CKM.CKM_HKDF_DERIVE, new ForeignParameters(CKM.CKM_HKDF_DERIVE)), CryptoOperation.Derive));
     }
 
     // === Parameter-check denials cite their source and say what to use instead ===
@@ -332,13 +332,13 @@ public sealed class NistApprovedPolicyTests
     [Fact]
     public void OaepAndPss_WithTheWrongParameterType_AreRefused()
     {
-        var oaepWithPssParams = new Mechanism(CKM.CKM_RSA_PKCS_OAEP, new CkmRsaPkcsPssParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256, 32));
-        var pssWithOaepParams = new Mechanism(CKM.CKM_RSA_PKCS_PSS, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256));
+        var oaepWithForeignParams = new Mechanism(CKM.CKM_RSA_PKCS_OAEP, new ForeignParameters(CKM.CKM_RSA_PKCS_OAEP));
+        var pssWithForeignParams = new Mechanism(CKM.CKM_RSA_PKCS_PSS, new ForeignParameters(CKM.CKM_RSA_PKCS_PSS));
 
-        Assert.False(Allowed(oaepWithPssParams, CryptoOperation.Encrypt));
-        Assert.False(Allowed(oaepWithPssParams, CryptoOperation.Decrypt));
-        Assert.False(Allowed(pssWithOaepParams, CryptoOperation.Sign));
-        Assert.False(Allowed(pssWithOaepParams, CryptoOperation.Verify));
+        Assert.False(Allowed(oaepWithForeignParams, CryptoOperation.Encrypt));
+        Assert.False(Allowed(oaepWithForeignParams, CryptoOperation.Decrypt));
+        Assert.False(Allowed(pssWithForeignParams, CryptoOperation.Sign));
+        Assert.False(Allowed(pssWithForeignParams, CryptoOperation.Verify));
     }
 
     [Fact]
@@ -441,7 +441,7 @@ public sealed class NistApprovedPolicyTests
     [Fact]
     public void HashedPss_WithTheWrongParameterType_IsRefused()
     {
-        var pss = new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new CkmRsaPkcsOaepParams(CKM.CKM_SHA256, CKG.CKG_MGF1_SHA256));
+        var pss = new Mechanism(CKM.CKM_SHA256_RSA_PKCS_PSS, new ForeignParameters(CKM.CKM_SHA256_RSA_PKCS_PSS));
         Assert.False(Allowed(pss, CryptoOperation.Sign));
         Assert.False(Allowed(pss, CryptoOperation.Verify));
     }
@@ -505,9 +505,9 @@ public sealed class NistApprovedPolicyTests
         Assert.False(Allowed(new Mechanism(CKM.CKM_AES_GCM, RawParameter.Of(CKM.CKM_AES_GCM)), CryptoOperation.Encrypt));
         Assert.False(Allowed(new Mechanism(CKM.CKM_AES_CCM, RawParameter.Of(CKM.CKM_AES_CCM)), CryptoOperation.Encrypt));
         Assert.False(Allowed(
-            new Mechanism(CKM.CKM_AES_CCM, CkmGcmMessageParams.ForEncrypt(new byte[12], 16)), CryptoOperation.Encrypt));
+            new Mechanism(CKM.CKM_AES_CCM, new ForeignParameters(CKM.CKM_AES_CCM)), CryptoOperation.Encrypt));
         Assert.False(Allowed(
-            new Mechanism(CKM.CKM_AES_GCM, new CkmAesCcmParams(16, new byte[12], default, 16)), CryptoOperation.Encrypt));
+            new Mechanism(CKM.CKM_AES_GCM, new ForeignParameters(CKM.CKM_AES_GCM)), CryptoOperation.Encrypt));
     }
 
     [Fact]
