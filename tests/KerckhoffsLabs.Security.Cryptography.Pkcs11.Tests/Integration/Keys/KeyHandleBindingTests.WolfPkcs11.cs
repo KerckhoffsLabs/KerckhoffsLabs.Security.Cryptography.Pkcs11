@@ -12,7 +12,9 @@ public sealed class KeyHandleBindingTests_WolfPkcs11(WolfPkcs11BackendFixture ba
     public void WrapOfAKeyOnAnotherToken_IsRefused() =>
         KeyHandleBindingTestCases.Assert_WrapOfAKeyOnAnotherToken_IsRefused(_backend);
 
-    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    // wolfPKCS11 finds a session object only through the session that made it, so C_WrapKey through another session
+    // answers CKR_OBJECT_HANDLE_INVALID (WolfPkcs11SharesSessionObjectsAcrossSessions, tripwire in WolfPkcs11QuirkTests).
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.SharedSessionObjectsAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 keeps session objects per session")]
     public void WrapOfAKeyFromAnotherSessionOfTheToken_Wraps() =>
         KeyHandleBindingTestCases.Assert_WrapOfAKeyFromAnotherSessionOfTheToken_Wraps(_backend);
 }
