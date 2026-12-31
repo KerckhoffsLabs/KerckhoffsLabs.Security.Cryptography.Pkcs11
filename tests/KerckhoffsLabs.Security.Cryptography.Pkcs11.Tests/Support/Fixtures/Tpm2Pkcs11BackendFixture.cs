@@ -269,9 +269,9 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False: a tpm2-pkcs11 data object is private, and its <c>CKA_VALUE</c> is wrapped under the user's key, so a
-    /// template with <c>CKA_PRIVATE = FALSE</c> is refused with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, an empty value
-    /// with the same, and a template without <c>CKA_VALUE</c> with <c>CKR_GENERAL_ERROR</c> ("Expected vendor
-    /// attribute CKA_VALUE"), where §4.5 gives it an empty default. By design, but for the error code.
+    /// template with <c>CKA_PRIVATE = FALSE</c> is refused with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, an empty value with
+    /// the same, and a template without <c>CKA_VALUE</c> with <c>CKR_GENERAL_ERROR</c> ("Expected vendor attribute
+    /// CKA_VALUE"), where §4.5 gives it an empty default. By design, but for the error code. Not yet reported upstream.
     /// </summary>
     public const bool Tpm2Pkcs11MakesAnyDataObject = false;
 
@@ -285,15 +285,17 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False: tpm2-pkcs11 crashes (SIGSEGV) in <c>C_VerifyFinal</c> of a <c>CKM_SHA256_HMAC</c> verification with no
-    /// <c>C_VerifyUpdate</c>, the MAC of the empty message. The process dies, so the case is gated off, and the
-    /// tripwire, Tpm2Pkcs11QuirkTests.HmacOfNothingVerify_QuirkStillPresent, runs it in a child process and asserts
-    /// that the child dies in that call.
+    /// <c>C_VerifyUpdate</c>, the MAC of the empty message. Fix proposed upstream in tpm2-software/tpm2-pkcs11 PR #971,
+    /// not yet merged. The process dies, so the case is gated off, and the tripwire,
+    /// Tpm2Pkcs11QuirkTests.HmacOfNothingVerify_QuirkStillPresent, runs it in a child process and asserts that the
+    /// child dies in that call.
     /// </summary>
     public const bool Tpm2Pkcs11VerifiesTheHmacOfNothing = false;
 
     /// <summary>
-    /// False: tpm2-pkcs11's <c>C_SetPIN</c> takes a new PIN longer than the <c>ulMaxPinLen</c> its token info
-    /// reports (128), where §5.6.5 has <c>CKR_PIN_LEN_RANGE</c>.
+    /// False: tpm2-pkcs11's <c>C_SetPIN</c> takes a new PIN longer than the <c>ulMaxPinLen</c> its token info reports
+    /// (128), where §5.6.5 has <c>CKR_PIN_LEN_RANGE</c>. Fix proposed upstream in tpm2-software/tpm2-pkcs11 PR #970,
+    /// not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11RefusesAPinOutsideItsRange = false;
 
@@ -307,10 +309,10 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False: tpm2-pkcs11 runs <c>CKM_AES_CTR</c> and <c>CKM_AES_CFB128</c> as block modes of the TPM's
     /// <c>TPM2_EncryptDecrypt</c>: a message that is not a whole number of blocks is refused with
-    /// <c>CKR_DATA_LEN_RANGE</c>, where both are stream modes (§6.12, SP 800-38A); <c>CK_AES_CTR_PARAMS</c> is
-    /// refused with <c>CKR_MECHANISM_PARAM_INVALID</c> unless <c>ulCounterBits</c> is 128 (the log says "16": it
-    /// prints bytes); and the 128-bit counter wraps past its maximum, where §6.12.3 refuses the message that would
-    /// wrap it.
+    /// <c>CKR_DATA_LEN_RANGE</c>, where both are stream modes (§6.12, SP 800-38A); <c>CK_AES_CTR_PARAMS</c> is refused
+    /// with <c>CKR_MECHANISM_PARAM_INVALID</c> unless <c>ulCounterBits</c> is 128 (the log says "16": it prints bytes);
+    /// and the 128-bit counter wraps past its maximum, where §6.12.3 refuses the message that would wrap it. Fix
+    /// proposed upstream in tpm2-software/tpm2-pkcs11 PR #980, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11StreamsAesCtrAndCfb = false;
 
@@ -318,17 +320,18 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// False: tpm2-pkcs11 answers some refusals with another code than the one PKCS#11 names: a partial-block
     /// AES-ECB/CBC ciphertext with <c>CKR_DATA_LEN_RANGE</c> (§5.10: <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c>); a digest
     /// mechanism given to <c>C_SignInit</c> with <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c> (<c>CKR_MECHANISM_INVALID</c>);
-    /// AES-CBC with an EC key, ECDH with an AES key, and HMAC or ECDSA with an RSA key, with <c>CKR_MECHANISM_INVALID</c>
-    /// (<c>CKR_KEY_TYPE_INCONSISTENT</c>); <c>CKM_RSA_X_509</c> over more than the modulus with
-    /// <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c> (<c>CKR_DATA_LEN_RANGE</c>); <c>C_InitToken</c> with a session open with
-    /// <c>CKR_ARGUMENTS_BAD</c> (<c>CKR_SESSION_EXISTS</c>); the user's <c>C_Login</c> while the SO is logged in with
-    /// <c>CKR_USER_ALREADY_LOGGED_IN</c> (<c>CKR_USER_ANOTHER_ALREADY_LOGGED_IN</c>); and an RSA private key's
-    /// <c>CKA_PRIVATE_EXPONENT</c> with <c>CKR_ATTRIBUTE_TYPE_INVALID</c> (<c>CKR_ATTRIBUTE_SENSITIVE</c>); and a secp224r1
-    /// key pair, on a TPM that has the curve, with <c>CKR_GENERAL_ERROR</c> (<c>CKR_CURVE_NOT_SUPPORTED</c>, which it
-    /// answers on a TPM without it); and a <c>CKA_PUBLIC_EXPONENT</c> longer than four bytes, which no TPM takes (its
-    /// RSA exponent is a UINT32, TPM 2.0 Part 2 TPMS_RSA_PARMS), with <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (§6.1.4:
-    /// <c>CKR_TEMPLATE_INCONSISTENT</c> for an exponent the implementation cannot use; <c>handle_exp</c> in
-    /// <c>src/lib/tpm.c</c>).
+    /// AES-CBC with an EC key, ECDH with an AES key, and HMAC or ECDSA with an RSA key, with
+    /// <c>CKR_MECHANISM_INVALID</c> (<c>CKR_KEY_TYPE_INCONSISTENT</c>); <c>CKM_RSA_X_509</c> over more than the modulus
+    /// with <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c> (<c>CKR_DATA_LEN_RANGE</c>); <c>C_InitToken</c> with a session open
+    /// with <c>CKR_ARGUMENTS_BAD</c> (<c>CKR_SESSION_EXISTS</c>); the user's <c>C_Login</c> while the SO is logged in
+    /// with <c>CKR_USER_ALREADY_LOGGED_IN</c> (<c>CKR_USER_ANOTHER_ALREADY_LOGGED_IN</c>); and an RSA private key's
+    /// <c>CKA_PRIVATE_EXPONENT</c> with <c>CKR_ATTRIBUTE_TYPE_INVALID</c> (<c>CKR_ATTRIBUTE_SENSITIVE</c>); and a
+    /// secp224r1 key pair, on a TPM that has the curve, with <c>CKR_GENERAL_ERROR</c> (<c>CKR_CURVE_NOT_SUPPORTED</c>,
+    /// which it answers on a TPM without it); and a <c>CKA_PUBLIC_EXPONENT</c> longer than four bytes, which no TPM
+    /// takes (its RSA exponent is a UINT32, TPM 2.0 Part 2 TPMS_RSA_PARMS), with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>
+    /// (§6.1.4: <c>CKR_TEMPLATE_INCONSISTENT</c> for an exponent the implementation cannot use; <c>handle_exp</c> in
+    /// <c>src/lib/tpm.c</c>). Fix proposed upstream for all but the <c>CKA_PRIVATE_EXPONENT</c> and
+    /// <c>CKA_PUBLIC_EXPONENT</c> rows in tpm2-software/tpm2-pkcs11 PR #972, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11AnswersTheSpecifiedErrorCodes = false;
 
@@ -337,35 +340,38 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// secret key without <c>CKA_KEY_TYPE</c> or with <c>CKK_EC</c>, and an EC key pair whose public template says
     /// <c>CKO_PRIVATE_KEY</c> (all <c>CKR_TEMPLATE_INCOMPLETE</c> or <c>CKR_TEMPLATE_INCONSISTENT</c>); it answers an
     /// EC key pair without <c>CKA_EC_PARAMS</c> with <c>CKR_GENERAL_ERROR</c>, and one with an RSA private template
-    /// with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. Fix proposed upstream in tpm2-software/tpm2-pkcs11 PRs #973 and #981,
+    /// not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11ChecksKeyTemplates = false;
 
     /// <summary>
-    /// False while tpm2-pkcs11's <c>C_GenerateKey</c> takes a template attribute whose value is not the length of its type:
-    /// a 4-byte <c>CKA_TOKEN</c> makes an AES key, where §4.1.1 has <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. dd19943 checks
-    /// the length in <c>C_SetAttributeValue</c>, and <c>C_CreateObject</c> and <c>C_GenerateKeyPair</c> check it;
-    /// <c>C_GenerateKey</c> doesn't.
+    /// False while tpm2-pkcs11's <c>C_GenerateKey</c> takes a template attribute whose value is not the length of its
+    /// type: a 4-byte <c>CKA_TOKEN</c> makes an AES key, where §4.1.1 has <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. dd19943
+    /// checks the length in <c>C_SetAttributeValue</c>, and <c>C_CreateObject</c> and <c>C_GenerateKeyPair</c> check
+    /// it; <c>C_GenerateKey</c> doesn't. Fix proposed upstream in tpm2-software/tpm2-pkcs11 PR #975, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11ChecksTheKeyGenValueWidth = false;
 
     /// <summary>
-    /// False while tpm2-pkcs11 starts an operation whose mechanism needs a parameter it wasn't given: <c>C_EncryptInit</c>
-    /// with <c>CKM_AES_CBC</c> and no IV answers <c>CKR_OK</c> (<c>aes_common_opdata</c> in src/lib/tpm.c takes an empty
-    /// IV, as ECB needs), where §6.13 and §5.1.6 have <c>CKR_MECHANISM_PARAM_INVALID</c>; and, on a TPM it hands PSS to
-    /// whole (see <see cref="TpmSignsPssWithAnySalt"/>), <c>C_SignInit</c> with <c>CKM_SHA256_RSA_PKCS_PSS</c> and no
-    /// <c>CK_RSA_PKCS_PSS_PARAMS</c> does too.
+    /// False while tpm2-pkcs11 starts an operation whose mechanism needs a parameter it wasn't given:
+    /// <c>C_EncryptInit</c> with <c>CKM_AES_CBC</c> and no IV answers <c>CKR_OK</c> (<c>aes_common_opdata</c> in
+    /// src/lib/tpm.c takes an empty IV, as ECB needs), where §6.13 and §5.1.6 have <c>CKR_MECHANISM_PARAM_INVALID</c>;
+    /// and, on a TPM it hands PSS to whole (see <see cref="TpmSignsPssWithAnySalt"/>), <c>C_SignInit</c> with
+    /// <c>CKM_SHA256_RSA_PKCS_PSS</c> and no <c>CK_RSA_PKCS_PSS_PARAMS</c> does too. Fix proposed upstream in
+    /// tpm2-software/tpm2-pkcs11 PRs #976 and #977, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11RequiresTheMechanismParameter = false;
 
     /// <summary>
     /// False while a <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> or <c>CKA_DERIVE_TEMPLATE</c> set in
-    /// <c>C_GenerateKey</c> reads back from <c>C_GetAttributeValue</c> with the members it was given, but every CK_BBOOL member
-    /// FALSE: <c>CKA_SENSITIVE = TRUE</c> reads back as <c>FALSE</c>. §4.1.3 has the array read back as set. The array is
-    /// kept as the bytes the creating call gave, and <c>object_get_attributes</c> (<c>src/lib/object.c</c>) copies them
-    /// over the caller's array whole, the module's own pointers in place of the caller's: a member's buffer too small for
-    /// it is not reported (<c>CKR_OK</c>), and a search, which compares those bytes with <c>memcmp</c>
-    /// (<c>object_attr_filter</c>), finds nothing.
+    /// <c>C_GenerateKey</c> reads back from <c>C_GetAttributeValue</c> with the members it was given, but every
+    /// CK_BBOOL member FALSE: <c>CKA_SENSITIVE = TRUE</c> reads back as <c>FALSE</c>. §4.1.3 has the array read back as
+    /// set. The array is kept as the bytes the creating call gave, and <c>object_get_attributes</c>
+    /// (<c>src/lib/object.c</c>) copies them over the caller's array whole, the module's own pointers in place of the
+    /// caller's: a member's buffer too small for it is not reported (<c>CKR_OK</c>), and a search, which compares those
+    /// bytes with <c>memcmp</c> (<c>object_attr_filter</c>), finds nothing. Fix proposed upstream in
+    /// tpm2-software/tpm2-pkcs11 PR #982, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11ReadsANestedTemplateBack = false;
 
@@ -373,7 +379,8 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// False: tpm2-pkcs11's combined <c>CKM_ECDSA_SHA384</c> and <c>CKM_ECDSA_SHA512</c> fail on a P-256 key with
     /// <c>CKR_GENERAL_ERROR</c> (<c>Esys_Sign</c>: "structure is the wrong size"): the digest goes to the TPM whole,
     /// where FIPS 186-5 §6.4.1 takes its leftmost 256 bits, as raw <c>CKM_ECDSA</c> does since 3980772. The mechanisms
-    /// are advertised, so the token offers a signature it cannot make.
+    /// are advertised, so the token offers a signature it cannot make. Fix proposed upstream in
+    /// tpm2-software/tpm2-pkcs11 PR #978, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11TruncatesTheCombinedEcdsaHash = false;
 
@@ -381,7 +388,7 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// False: a generic secret tpm2-pkcs11's <c>C_DeriveKey</c> makes (ECDH, with or without a KDF) has no
     /// <c>CKA_ALLOWED_MECHANISMS</c>, so <c>C_SignInit</c> with it answers <c>CKR_GENERAL_ERROR</c> ("Expected object
     /// to have: CKA_ALLOWED_MECHANISMS") where §4.9 makes the attribute optional: the derived key can be read, when it
-    /// is made readable, but not used.
+    /// is made readable, but not used. Fix proposed upstream in tpm2-software/tpm2-pkcs11 PR #979, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11SignsWithADerivedKey = false;
 
@@ -390,9 +397,9 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKR_USER_NOT_LOGGED_IN</c> for want of a <c>CKU_CONTEXT_SPECIFIC</c> login on a
     /// <c>CKA_ALWAYS_AUTHENTICATE</c> key (deliberate since 063b292, "stays active"): the next <c>C_SignInit</c> is
     /// <c>CKR_OPERATION_ACTIVE</c>, and while the operation is active <c>C_DestroyObject</c> of its key answers
-    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.2 ends the operation on any error but
-    /// <c>CKR_BUFFER_TOO_SMALL</c>, as BouncyHsm's BL-210 records. The library cancels an operation that fails, so its
-    /// callers do not see it.
+    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.2 ends the operation on any error but <c>CKR_BUFFER_TOO_SMALL</c>,
+    /// as BouncyHsm's BL-210 records. The library cancels an operation that fails, so its callers do not see it. Not
+    /// yet reported upstream.
     /// </summary>
     public const bool Tpm2Pkcs11EndsAnOperationRefusedForWantOfAContextLogin = false;
 
@@ -642,14 +649,16 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     // === Object handles that name nothing (BL-227) ===
 
     /// <summary>
-    /// False while tpm2-pkcs11 answers <c>C_GetAttributeValue</c>, <c>C_SetAttributeValue</c> and
-    /// <c>C_DestroyObject</c> (not <c>C_GetObjectSize</c> or <c>C_CopyObject</c>, which e9ba66a added) of a handle that names no object (CK_INVALID_HANDLE, 0xFFFFFFFF, the largest CK_ULONG)
-    /// with <c>CKR_KEY_HANDLE_INVALID</c>, where PKCS#11 v3.2 §5.1.6 has <c>CKR_OBJECT_HANDLE_INVALID</c>. Pinned by
-    /// the recorded answer in <c>OperationContractTests_Tpm2Pkcs11.HandleThatNamesNothing_IsObjectHandleInvalid</c>,
-    /// which fails once the module answers the spec's code, and by
-    /// <c>Tpm2Pkcs11QuirkTests.UnknownObjectHandle_QuirkStillPresent</c>. The same code answers a destroyed object's
-    /// handle (<c>token_find_tobject</c> in src/lib/token.c), and a session object read by another session just as its
-    /// own session closes. The library raises <see cref="Exceptions.Pkcs11ObjectException"/> for both codes.
+    /// Reported upstream: tpm2-software/tpm2-pkcs11#966; fix proposed in PR #969, not yet merged. False while
+    /// tpm2-pkcs11 answers <c>C_GetAttributeValue</c>, <c>C_SetAttributeValue</c> and <c>C_DestroyObject</c> (not
+    /// <c>C_GetObjectSize</c> or <c>C_CopyObject</c>, which e9ba66a added) of a handle that names no object
+    /// (CK_INVALID_HANDLE, 0xFFFFFFFF, the largest CK_ULONG) with <c>CKR_KEY_HANDLE_INVALID</c>, where PKCS#11 v3.2
+    /// §5.1.6 has <c>CKR_OBJECT_HANDLE_INVALID</c>. Pinned by the recorded answer in
+    /// <c>OperationContractTests_Tpm2Pkcs11.HandleThatNamesNothing_IsObjectHandleInvalid</c>, which fails once the
+    /// module answers the spec's code, and by <c>Tpm2Pkcs11QuirkTests.UnknownObjectHandle_QuirkStillPresent</c>. The
+    /// same code answers a destroyed object's handle (<c>token_find_tobject</c> in src/lib/token.c), and a session
+    /// object read by another session just as its own session closes. The library raises <see
+    /// cref="Exceptions.Pkcs11ObjectException"/> for both codes.
     /// </summary>
     public const bool Tpm2Pkcs11NamesAnObjectHandleInvalid = false;
 
@@ -659,7 +668,8 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// False while a token object another process makes on the same store is not found here, and one it destroys still
     /// is (and <c>C_DestroyObject</c> of it answers <c>CKR_GENERAL_ERROR</c>): the module searches the list of objects
     /// it read when it loaded the token (<c>tok-&gt;tobjects</c>, <c>src/lib/token.c</c>) and does not read the store
-    /// again. PKCS#11 v3.2 §4.4: a token object is visible to every application with the token open.
+    /// again. PKCS#11 v3.2 §4.4: a token object is visible to every application with the token open. Fix proposed
+    /// upstream in tpm2-software/tpm2-pkcs11 PR #983, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11SeesAnotherProcessesTokenObjects = false;
 
