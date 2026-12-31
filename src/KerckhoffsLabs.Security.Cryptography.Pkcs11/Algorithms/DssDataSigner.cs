@@ -97,4 +97,36 @@ internal sealed class DssDataSigner(
         if (hashAlgorithm.Name.Length == 0)
             throw new ArgumentException("The value cannot be an empty string.", nameof(hashAlgorithm));
     }
+
+    /// <summary>
+    /// Checks the arguments of a <c>SignData(byte[], int, int, HashAlgorithmName)</c> overload as the BCL does, in
+    /// its order, and returns the part of <paramref name="data"/> they name.
+    /// </summary>
+    internal static ReadOnlySpan<byte> Slice(byte[] data, int offset, int count, HashAlgorithmName hashAlgorithm)
+    {
+        ThrowIfOutOfRange(data, offset, count);
+        ThrowIfNoHashName(hashAlgorithm);
+        return data.AsSpan(offset, count);
+    }
+
+    /// <summary>
+    /// Checks the arguments of a <c>VerifyData(byte[], int, int, byte[], HashAlgorithmName)</c> overload as the BCL
+    /// does, in its order, and returns the part of <paramref name="data"/> they name.
+    /// </summary>
+    internal static ReadOnlySpan<byte> Slice(byte[] data, int offset, int count, byte[] signature, HashAlgorithmName hashAlgorithm)
+    {
+        ThrowIfOutOfRange(data, offset, count);
+        ArgumentNullException.ThrowIfNull(signature);
+        ThrowIfNoHashName(hashAlgorithm);
+        return data.AsSpan(offset, count);
+    }
+
+    private static void ThrowIfOutOfRange(byte[] data, int offset, int count)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, data.Length);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
+    }
 }

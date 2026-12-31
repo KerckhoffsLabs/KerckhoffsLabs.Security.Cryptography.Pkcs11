@@ -125,14 +125,8 @@ public sealed class ECDsaPkcs11 : ECDsa
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Sign</c> call.</exception>
     public override byte[] SignData(byte[] data, int offset, int count, HashAlgorithmName hashAlgorithm)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, data.Length);
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
-        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
-
-        return _signer.Sign(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        ReadOnlySpan<byte> message = DssDataSigner.Slice(data, offset, count, hashAlgorithm);
+        return _signer.Sign(message, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
     // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign
@@ -231,15 +225,8 @@ public sealed class ECDsaPkcs11 : ECDsa
     /// <exception cref="CryptoPolicyViolationException">Thrown when the wrapped key's session's <see cref="Pkcs11Session.Policy"/> refuses <paramref name="hashAlgorithm"/> or the mechanism for verification.</exception>
     public override bool VerifyData(byte[] data, int offset, int count, byte[] signature, HashAlgorithmName hashAlgorithm)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, data.Length);
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
-        ArgumentNullException.ThrowIfNull(signature);
-        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
-
-        return VerifyDataOnToken(data.AsSpan(offset, count), signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        ReadOnlySpan<byte> message = DssDataSigner.Slice(data, offset, count, signature, hashAlgorithm);
+        return VerifyDataOnToken(message, signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
     /// <inheritdoc/>
