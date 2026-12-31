@@ -592,7 +592,9 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKA_ALWAYS_AUTHENTICATE</c> "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a
     /// copy template value "incompatible with other existing attributes of the object" fails with
     /// <c>CKR_TEMPLATE_INCONSISTENT</c>, creating nothing (§5.7.2)
-    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Not yet reported upstream.
+    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Reported upstream:
+    /// latchset/kryoptic#674, which also reports that <c>C_SetAttributeValue</c> and <c>C_CopyObject</c> can clear
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c>.
     /// KryopticQuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool KryopticRefusesAPublicAlwaysAuthenticateCopy = false;

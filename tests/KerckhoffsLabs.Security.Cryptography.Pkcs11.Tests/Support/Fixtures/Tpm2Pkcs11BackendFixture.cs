@@ -398,8 +398,8 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKA_ALWAYS_AUTHENTICATE</c> key (deliberate since 063b292, "stays active"): the next <c>C_SignInit</c> is
     /// <c>CKR_OPERATION_ACTIVE</c>, and while the operation is active <c>C_DestroyObject</c> of its key answers
     /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.2 ends the operation on any error but <c>CKR_BUFFER_TOO_SMALL</c>,
-    /// as BouncyHsm's BL-210 records. The library cancels an operation that fails, so its callers do not see it. Not
-    /// yet reported upstream.
+    /// as BouncyHsm's BL-210 records. The library cancels an operation that fails, so its callers do not see it. Fix
+    /// proposed upstream in tpm2-software/tpm2-pkcs11 PR #985, not yet merged.
     /// </summary>
     public const bool Tpm2Pkcs11EndsAnOperationRefusedForWantOfAContextLogin = false;
 
@@ -682,7 +682,8 @@ public sealed class Tpm2Pkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// <c>CKA_ALWAYS_AUTHENTICATE</c> "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a
     /// copy template value "incompatible with other existing attributes of the object" fails with
     /// <c>CKR_TEMPLATE_INCONSISTENT</c>, creating nothing (§5.7.2)
-    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Not yet reported upstream.
+    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Fix proposed upstream in
+    /// tpm2-software/tpm2-pkcs11 PR #984, not yet merged.
     /// Tpm2Pkcs11QuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool Tpm2Pkcs11RefusesAPublicAlwaysAuthenticateCopy = false;
