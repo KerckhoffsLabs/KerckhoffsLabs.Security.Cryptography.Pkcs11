@@ -700,16 +700,11 @@ public sealed class ECDsaPkcs11Tests_Managed
 
     // === Every data overload goes through one on-token path ===============
 
-    [Fact]
-    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl()
-    {
-        using var backend = new ManagedBackend();
-        ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(backend);
-    }
-
     // Each overload reaches C_SignInit or C_VerifyInit once, with the combined CKM_ECDSA_SHA256 when the token
     // lists it and with raw CKM_ECDSA over a host-computed digest when it does not; which overload a caller
-    // picks does not change the mechanism.
+    // picks does not change the mechanism. The shared Assert_EveryDataOverload_InBothFormats_* case runs on the
+    // native backends only: called here, it would make this class wrap ECDsaPkcs11TestCases, and
+    // BackendWiringParityTests would then hold it to every case of that suite.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
