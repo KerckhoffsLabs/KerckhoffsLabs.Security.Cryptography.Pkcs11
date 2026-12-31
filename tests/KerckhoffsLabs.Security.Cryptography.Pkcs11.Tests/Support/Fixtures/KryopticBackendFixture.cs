@@ -600,7 +600,7 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while <c>C_CopyObject</c> with <c>CKA_EXTRACTABLE = FALSE</c> in its template answers
     /// <c>CKR_ATTRIBUTE_READ_ONLY</c>. PKCS#11 v3.2 §4.10: <c>CKA_EXTRACTABLE</c> can be changed from TRUE to FALSE,
-    /// and §5.7.2 lets a copy change such an attribute.
+    /// and §5.7.2 lets a copy change such an attribute. Not yet reported upstream.
     /// KryopticQuirkTests.UnextractableCopy_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool KryopticMakesAnUnextractableCopy = false;

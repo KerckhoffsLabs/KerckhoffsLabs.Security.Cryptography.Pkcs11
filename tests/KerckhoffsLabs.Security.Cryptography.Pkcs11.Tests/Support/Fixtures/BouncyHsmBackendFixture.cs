@@ -743,17 +743,18 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while a multi-part <c>CKM_CHACHA20_POLY1305</c> encryption (<c>C_EncryptUpdate</c> then
-    /// <c>C_EncryptFinal</c>) of RFC 8439 §2.8.2's vector ends with <c>CKR_GENERAL_ERROR</c> from <c>C_EncryptFinal</c>; the
-    /// single-part call gives the vector. PKCS#11 v3.2 §5.2 and §6.53: the mechanism takes the multi-part calls.
-    /// BouncyHsmQuirkTests.MultipartChaCha20Poly1305_QuirkStillPresent fails once it is fixed.
+    /// <c>C_EncryptFinal</c>) of RFC 8439 §2.8.2's vector ends with <c>CKR_GENERAL_ERROR</c> from
+    /// <c>C_EncryptFinal</c>; the single-part call gives the vector. PKCS#11 v3.2 §5.2 and §6.53: the mechanism takes
+    /// the multi-part calls. Not yet reported upstream. BouncyHsmQuirkTests.MultipartChaCha20Poly1305_QuirkStillPresent
+    /// fails once it is fixed.
     /// </summary>
     public const bool BouncyHsmRunsAMultipartChaCha20Poly1305 = false;
 
     /// <summary>
-    /// False while <c>CKM_ML_KEM</c> takes a mechanism parameter on <c>C_EncapsulateKey</c> and <c>C_DecapsulateKey</c>, and
-    /// answers a ciphertext one byte short or long with <c>CKR_GENERAL_ERROR</c>. PKCS#11 v3.2 §6.68.5: the
-    /// mechanism has no parameter (<c>CKR_MECHANISM_PARAM_INVALID</c>), and §5.18.9 lists
-    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> for a ciphertext of the wrong length.
+    /// False while <c>CKM_ML_KEM</c> takes a mechanism parameter on <c>C_EncapsulateKey</c> and
+    /// <c>C_DecapsulateKey</c>, and answers a ciphertext one byte short or long with <c>CKR_GENERAL_ERROR</c>. PKCS#11
+    /// v3.2 §6.68.5: the mechanism has no parameter (<c>CKR_MECHANISM_PARAM_INVALID</c>), and §5.18.9 lists
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> for a ciphertext of the wrong length. Not yet reported upstream.
     /// BouncyHsmQuirkTests.MlKemMalformedInput_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool BouncyHsmRefusesMalformedMlKemInput = false;

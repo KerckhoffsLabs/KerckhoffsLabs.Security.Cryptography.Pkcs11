@@ -509,7 +509,7 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while <c>C_DecapsulateKey(CKM_ML_KEM)</c> of an ML-KEM-768 ciphertext one byte short or long answers
-    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.18.9: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>.
+    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.18.9: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>. Not yet reported upstream.
     /// OpenCryptokiQuirkTests.MlKemCiphertextLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool OpenCryptokiRefusesAWrongLengthMlKemCiphertextAsLenRange = false;
@@ -519,7 +519,8 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// <c>openssl_specific_aes_ctr</c> (<c>usr/lib/common/mech_openssl.c</c>) copies only the last
     /// <c>ulCounterBits / 8</c> bytes of <c>cb</c> into a zeroed block and runs CTR from that, so every nonce with the
     /// same counter gives the same keystream. PKCS#11 v3.2 §6.11.2: <c>cb</c> is the whole initial counter block, of
-    /// which only the low <c>ulCounterBits</c> bits are incremented.
+    /// which only the low <c>ulCounterBits</c> bits are incremented. Fixed upstream in opencryptoki/opencryptoki PR
+    /// #995 (e987dd3aa), not yet in the pinned version; the tripwire fails once the bump takes it.
     /// OpenCryptokiQuirkTests.NarrowCtrCounter_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool OpenCryptokiKeepsTheNonceOfANarrowCounter = false;

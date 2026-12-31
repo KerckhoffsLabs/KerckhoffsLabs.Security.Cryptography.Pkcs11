@@ -583,8 +583,8 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while <c>C_WrapKey</c> refuses a key whose <c>CKA_EXTRACTABLE</c> is FALSE with
-    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. PKCS#11 v3.2 §5.1.6 and §5.18.6: <c>CKR_KEY_UNEXTRACTABLE</c>.
-    /// CratonHsmQuirkTests.UnextractableWrapCode_QuirkStillPresent fails once it is fixed.
+    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. PKCS#11 v3.2 §5.1.6 and §5.18.6: <c>CKR_KEY_UNEXTRACTABLE</c>. Not yet
+    /// reported upstream. CratonHsmQuirkTests.UnextractableWrapCode_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool CratonHsmReportsAnUnextractableKeyAsUnextractable = false;
 

@@ -554,24 +554,27 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     public static bool SharedTokenAvailable => WolfPkcs11Available && WolfPkcs11SeesAnotherProcessesTokenObjects;
 
     /// <summary>
-    /// False while <c>C_GetAttributeValue</c> of an EC public key's <c>CKA_VALUE</c> answers <c>CKR_ATTRIBUTE_SENSITIVE</c>.
-    /// The EC public key table (PKCS#11 v3.2 §6.3.3) defines no <c>CKA_VALUE</c>, so §5.7.5 case 2 gives
-    /// <c>CKR_ATTRIBUTE_TYPE_INVALID</c>; nothing about a public key is sensitive.
-    /// WolfPkcs11QuirkTests.EcPublicKeyValue_QuirkStillPresent fails once it is fixed.
+    /// False while <c>C_GetAttributeValue</c> of an EC public key's <c>CKA_VALUE</c> answers
+    /// <c>CKR_ATTRIBUTE_SENSITIVE</c>. The EC public key table (PKCS#11 v3.2 §6.3.3) defines no <c>CKA_VALUE</c>, so
+    /// §5.7.5 case 2 gives <c>CKR_ATTRIBUTE_TYPE_INVALID</c>; nothing about a public key is sensitive. Not yet reported
+    /// upstream. WolfPkcs11QuirkTests.EcPublicKeyValue_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool WolfPkcs11AnswersAnUndefinedCkaValueAsTypeInvalid = false;
 
     /// <summary>
     /// False while <c>C_DecapsulateKey(CKM_ML_KEM)</c> of an ML-KEM-768 ciphertext one byte short or long answers
-    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.18.9: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>.
-    /// WolfPkcs11QuirkTests.MlKemCiphertextLength_QuirkStillPresent fails once it is fixed.
+    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.18.9: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>. Reported upstream by others,
+    /// and fixed in wolfSSL/wolfPKCS11 PR #336, not yet in the pinned version; the tripwire fails once the bump takes
+    /// it. WolfPkcs11QuirkTests.MlKemCiphertextLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool WolfPkcs11RefusesAWrongLengthMlKemCiphertextAsLenRange = false;
 
     /// <summary>
     /// False while a key made by <c>C_EncapsulateKey</c> or <c>C_DecapsulateKey</c> (ML-KEM-768) with a sensitive
-    /// template reads <c>CKA_ALWAYS_SENSITIVE</c> TRUE. PKCS#11 v3.2 §5.18.8 and §5.18.9 set <c>CKA_ALWAYS_SENSITIVE</c>
-    /// and <c>CKA_NEVER_EXTRACTABLE</c> FALSE on such a key, as on an unwrapped one: the shared secret exists outside the token.
+    /// template reads <c>CKA_ALWAYS_SENSITIVE</c> TRUE. PKCS#11 v3.2 §5.18.8 and §5.18.9 set
+    /// <c>CKA_ALWAYS_SENSITIVE</c> and <c>CKA_NEVER_EXTRACTABLE</c> FALSE on such a key, as on an unwrapped one: the
+    /// shared secret exists outside the token. Reported upstream by others, and fixed in wolfSSL/wolfPKCS11 PR #336,
+    /// not yet in the pinned version; the tripwire fails once the bump takes it.
     /// WolfPkcs11QuirkTests.EncapsulatedKeyHistory_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool WolfPkcs11GivesAnEncapsulatedKeyNoHistory = false;
