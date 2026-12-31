@@ -192,11 +192,9 @@ public sealed class BackendWiringParityTests
 
         foreach (Type suite in wiring.Suites.Where(s => wiring.WrappedOn(s).Any(Backends.Contains)))
         {
-            foreach (string backend in Backends.Where(b => !wiring.WrappedOn(suite).Contains(b)))
-            {
-                if (!excused.Contains((suite.Name, backend)))
-                    offenders.Add($"{suite.Name} has no {backend} wrapper. Add {WrapperFileHint(suite, backend)}, or list it in {nameof(SuiteNotWired)} with the reason.");
-            }
+            offenders.AddRange(Backends
+                .Where(b => !wiring.WrappedOn(suite).Contains(b) && !excused.Contains((suite.Name, b)))
+                .Select(b => $"{suite.Name} has no {b} wrapper. Add {WrapperFileHint(suite, b)}, or list it in {nameof(SuiteNotWired)} with the reason."));
         }
 
         AssertNoOffenders(offenders);
@@ -244,11 +242,9 @@ public sealed class BackendWiringParityTests
 
                 if (!wiring.CalledByAnyBackend(key, Backends)) continue;
 
-                foreach (string backend in wrappedOn.Where(b => !wiring.Calls(b, key)))
-                {
-                    if (!excused.Contains((key, backend)))
-                        offenders.Add($"{key} is not wired on {backend}. Call it from {WrapperFileHint(suite, backend)}, or list it in {nameof(NotWired)} with the reason.");
-                }
+                offenders.AddRange(wrappedOn
+                    .Where(b => !wiring.Calls(b, key) && !excused.Contains((key, b)))
+                    .Select(b => $"{key} is not wired on {b}. Call it from {WrapperFileHint(suite, b)}, or list it in {nameof(NotWired)} with the reason."));
             }
         }
 
@@ -268,12 +264,10 @@ public sealed class BackendWiringParityTests
 
         foreach (Type suite in wiring.Suites)
         {
-            foreach (string name in wiring.CasesOf(suite))
-            {
-                string key = $"{suite.Name}.{name}";
-                if (!wiring.CalledAtAll(key) && !variants.Contains(key))
-                    offenders.Add($"{key} is called by no test, so it never runs. Wire it, or delete it.");
-            }
+            offenders.AddRange(wiring.CasesOf(suite)
+                .Select(name => $"{suite.Name}.{name}")
+                .Where(key => !wiring.CalledAtAll(key) && !variants.Contains(key))
+                .Select(key => $"{key} is called by no test, so it never runs. Wire it, or delete it."));
         }
 
         AssertNoOffenders(offenders);
@@ -489,12 +483,10 @@ public sealed class BackendWiringParityTests
 
                 foreach (MethodBase method in type.GetMethods(All).Cast<MethodBase>().Concat(type.GetConstructors(All)))
                 {
-                    foreach (MethodBase target in LayerDependencies.IlReferences(method).OfType<MethodBase>())
+                    foreach (MethodBase target in LayerDependencies.IlReferences(method).OfType<MethodBase>()
+                        .Where(t => t.DeclaringType is { } d && suiteSet.Contains(d) && t.Name.StartsWith("Assert_", StringComparison.Ordinal)))
                     {
-                        if (target.DeclaringType is not { } suite || !suiteSet.Contains(suite)) continue;
-                        if (!target.Name.StartsWith("Assert_", StringComparison.Ordinal)) continue;
-
-                        string key = $"{suite.Name}.{target.Name}";
+                        string key = $"{target.DeclaringType!.Name}.{target.Name}";
                         calledAnywhere.Add(key);
                         // A case calling a sibling helper is the suite's own structure, not a backend's wiring.
                         if (backend is not null)
