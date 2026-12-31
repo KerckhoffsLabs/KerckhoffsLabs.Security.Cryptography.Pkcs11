@@ -31,4 +31,32 @@ public sealed class Pkcs11SessionFindKeysTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixtu
         using var session = OpenSession();
         SessionKeyTestCases.Assert_ImportKey_AesValue_RoundTrips(session);
     }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void FindKeys_ById_LeavesOutACertificateWithThatId()
+    {
+        using var session = OpenSession();
+        SessionKeyTestCases.Assert_FindKeys_ById_LeavesOutACertificateWithThatId(session);
+    }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void FindKeys_RefusesANonKeyClass()
+    {
+        using var session = OpenSession();
+        SessionKeyTestCases.Assert_FindKeys_RefusesANonKeyClass(session);
+    }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void GetAttributeValue_PublicPartOfASecretKey_Throws()
+    {
+        using var session = OpenSession();
+        SessionKeyTestCases.Assert_GetAttributeValue_PublicPartOfASecretKey_Throws(session);
+    }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void GetAttributeValue_ReadsTheNamedHalf()
+    {
+        using var session = OpenSession();
+        SessionKeyTestCases.Assert_GetAttributeValue_ReadsTheNamedHalf(session);
+    }
 }

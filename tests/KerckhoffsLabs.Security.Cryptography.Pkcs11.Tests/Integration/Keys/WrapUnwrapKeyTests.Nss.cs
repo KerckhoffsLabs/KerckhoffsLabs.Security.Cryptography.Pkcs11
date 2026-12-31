@@ -179,4 +179,9 @@ public sealed class WrapUnwrapKeyTests_Nss(NssBackendFixture backend)
 
     // No AesKeyWrap_KeyOver256Bytes_RoundTrips: NSS holds an unwrapped symmetric key of at most 256 bytes
     // (MAX_KEY_LEN, pkcs11i.h) and refuses a longer one with CKR_TEMPLATE_INCONSISTENT.
+
+    [Theory(SkipUnless = nameof(NssBackendFixture.UnextractableWrapRefusalAvailable), SkipType = typeof(NssBackendFixture), Skip = "NSS wraps a key whose CKA_EXTRACTABLE is FALSE")]
+    [MemberData(nameof(WrapUnwrapKeyTestCases.UnextractableKeys), MemberType = typeof(WrapUnwrapKeyTestCases))]
+    public void WrapKey_RefusesEveryUnextractableKey(string how) =>
+        WrapUnwrapKeyTestCases.Assert_WrapKey_RefusesEveryUnextractableKey(_backend, CKM.CKM_AES_KEY_WRAP, how);
 }

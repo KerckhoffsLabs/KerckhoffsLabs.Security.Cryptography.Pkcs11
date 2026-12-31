@@ -34,4 +34,7 @@ public sealed class RC2Pkcs11Tests_Kryoptic(KryopticBackendFixture f)
 
     [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
     public void ManagedKeyAndStreamingSurface_NotSupported() => RC2Pkcs11TestCases.Assert_ManagedKeyAndStreamingSurface_NotSupported(_backend);
+
+    [Fact(SkipUnless = nameof(KryopticBackendFixture.KryopticAvailable), SkipType = typeof(KryopticBackendFixture), Skip = "Requires " + nameof(KryopticBackendFixture.KryopticAvailable))]
+    public void EncryptCbc_ReducedEffectiveKeySize_MatchesKnownAnswer() => RC2Pkcs11TestCases.Assert_EncryptCbc_ReducedEffectiveKeySize_MatchesKnownAnswer(_backend);
 }

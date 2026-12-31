@@ -26,4 +26,18 @@ public sealed class GenerateEcKeyPairTests_Managed
         using var backend = new ManagedBackend();
         GenerateEcKeyPairTestCases.Assert_KeyAgreementKeyPair_RejectsUnspecifiedCurve(backend);
     }
+
+    [Fact]
+    public void GeneratesP256KeyPair()
+    {
+        using var backend = new ManagedBackend();
+        GenerateEcKeyPairTestCases.Assert_GeneratesP256KeyPair(backend);
+    }
+
+    [Fact]
+    public void RejectsUnspecifiedCurve()
+    {
+        using var backend = new ManagedBackend();
+        GenerateEcKeyPairTestCases.Assert_RejectsUnspecifiedCurve(backend);
+    }
 }

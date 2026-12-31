@@ -670,4 +670,33 @@ public sealed class WolfPkcs11QuirkTests(WolfPkcs11BackendFixture backend)
             $"A token object another process makes is now found here ({failure?.Message ?? "the case passes"}): set " +
             "WolfPkcs11BackendFixture.WolfPkcs11SeesAnotherProcessesTokenObjects to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void EcPublicKeyValue_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_PublicKey_HasCkaValueOnlyWhereItsTypeDefinesIt(_backend, "EC"));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_ATTRIBUTE_SENSITIVE", StringComparison.Ordinal),
+            $"wolfPKCS11 no longer answers an EC public key's CKA_VALUE with CKR_ATTRIBUTE_SENSITIVE ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11AnswersAnUndefinedCkaValueAsTypeInvalid to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [InlineData("a ciphertext 1 byte short")]
+    [InlineData("a ciphertext 1 byte long")]
+    public void MlKemCiphertextLength_QuirkStillPresent(string malformed)
+    {
+        Exception? failure = Record.Exception(() => EncapsulateKeyTestCases.Assert_MlKem_MalformedInput_IsRefused(_backend, malformed));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"wolfPKCS11 no longer answers {malformed} with CKR_FUNCTION_FAILED ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11RefusesAWrongLengthMlKemCiphertextAsLenRange to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    public void EncapsulatedKeyHistory_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => EncapsulateKeyTestCases.Assert_EncapsulatedKeys_HaveNoProtectedHistory(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKA_ALWAYS_SENSITIVE", StringComparison.Ordinal),
+            $"wolfPKCS11 no longer reports an encapsulated key as CKA_ALWAYS_SENSITIVE ({failure?.Message ?? "the case passes"}): set " +
+            "WolfPkcs11BackendFixture.WolfPkcs11GivesAnEncapsulatedKeyNoHistory to true and delete this test.");
+    }
 }

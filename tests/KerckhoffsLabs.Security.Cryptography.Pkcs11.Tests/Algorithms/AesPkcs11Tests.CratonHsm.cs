@@ -72,4 +72,9 @@ public sealed class AesPkcs11Tests_CratonHsm(CratonHsmBackendFixture f)
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void ManagedKeyAndStreamingSurface_NotSupported() => AesPkcs11TestCases.Assert_ManagedKeyAndStreamingSurface_NotSupported(_backend);
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [MemberData(nameof(AesPkcs11TestCases.InvalidKeyWrapVectors), MemberType = typeof(AesPkcs11TestCases))]
+    public void DecryptKeyWrapPadded_InvalidWrap_Throws(string keyHex, string ciphertextHex)
+        => AesPkcs11TestCases.Assert_DecryptKeyWrapPadded_InvalidWrap_Throws(_backend, keyHex, ciphertextHex);
 }

@@ -4,6 +4,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Keys;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Verify;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -189,6 +190,28 @@ public sealed class OpenCryptokiQuirkTests(OpenCryptokiBackendFixture backend)
         Assert.True(failure is XunitException && failure.Message.Contains("in one buffer per part differ", StringComparison.Ordinal),
             $"A CKM_AES_CBC_PAD C_EncryptUpdate into its own input buffer no longer writes a wrong ciphertext ({failure?.Message ?? "the case passes"}): set " +
             "OpenCryptokiBackendFixture.OpenCryptokiEncryptsACbcPadPartInPlace to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData("a ciphertext 1 byte short")]
+    [InlineData("a ciphertext 1 byte long")]
+    public void MlKemCiphertextLength_QuirkStillPresent(string malformed)
+    {
+        Exception? failure = Record.Exception(() => EncapsulateKeyTestCases.Assert_MlKem_MalformedInput_IsRefused(_backend, malformed));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_FUNCTION_FAILED", StringComparison.Ordinal),
+            $"opencryptoki no longer answers {malformed} with CKR_FUNCTION_FAILED ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiRefusesAWrongLengthMlKemCiphertextAsLenRange to true and delete this test.");
+    }
+
+    [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    [InlineData(32, "a1a2a3a4a5a6a7a8a9aaabacad0000fe", 80)]
+    [InlineData(64, "b1b2b3b4b5b6b7b8000000ffffffffff", 48)]
+    public void NarrowCtrCounter_QuirkStillPresent(int counterBits, string blockHex, int length)
+    {
+        Exception? failure = Record.Exception(() => AesCtrParamsTestCases.Assert_Encrypt_MatchesTheBclCtr(_backend, counterBits, blockHex, length));
+        Assert.True(failure is XunitException and not SkipException,
+            $"opencryptoki now runs a {counterBits}-bit AES-CTR counter from the whole block ({failure?.Message ?? "the case passes"}): set " +
+            "OpenCryptokiBackendFixture.OpenCryptokiKeepsTheNonceOfANarrowCounter to true and delete this test.");
     }
 
     [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]

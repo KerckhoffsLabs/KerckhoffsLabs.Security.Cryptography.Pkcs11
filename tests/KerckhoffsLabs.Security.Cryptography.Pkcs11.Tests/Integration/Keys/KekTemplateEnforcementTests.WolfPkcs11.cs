@@ -32,4 +32,7 @@ public sealed class KekTemplateEnforcementTests_WolfPkcs11(WolfPkcs11BackendFixt
 
     [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WrapTemplateAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 refuses CKA_WRAP_TEMPLATE and CKA_UNWRAP_TEMPLATE in C_GenerateKey")]
     public void DeriveTemplate_ReadsBackAsSet() => KekTemplateEnforcementTestCases.Assert_DeriveTemplate_ReadsBackAsSet(_backend);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.WrapTemplateAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 refuses CKA_WRAP_TEMPLATE and CKA_UNWRAP_TEMPLATE in C_GenerateKey")]
+    public void CopyOfTheKek_KeepsItsTemplates() => KekTemplateEnforcementTestCases.Assert_CopyOfTheKek_KeepsItsTemplates(_backend);
 }

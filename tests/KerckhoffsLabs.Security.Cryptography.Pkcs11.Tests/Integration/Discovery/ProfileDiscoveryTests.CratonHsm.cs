@@ -10,4 +10,7 @@ public sealed class ProfileDiscoveryTests_CratonHsm(CratonHsmBackendFixture back
 
     [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
     public void Profiles_AreStandardOrVendorDefined() => ProfileDiscoveryTestCases.Assert_Profiles_AreStandardOrVendorDefined(_backend);
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void ProfileObject_IsFoundAndReadsBack() => ProfileDiscoveryTestCases.Assert_ProfileObject_IsFoundAndReadsBack(_backend);
 }

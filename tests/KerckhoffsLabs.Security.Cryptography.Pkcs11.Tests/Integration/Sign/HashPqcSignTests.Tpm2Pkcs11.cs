@@ -31,4 +31,9 @@ public sealed class HashPqcSignTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixture backend
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
     public void HashSlhDsa_ContextIsBound() =>
         HashPqcSignTestCases.Assert_HashSlhDsa_ContextIsBound(_backend);
+
+    [Theory(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    [MemberData(nameof(HashPqcSignTestCases.CombinedHashMlDsaMechanisms), MemberType = typeof(HashPqcSignTestCases))]
+    public void HashMlDsa_SignsAndVerifies(CKM combined) =>
+        HashPqcSignTestCases.Assert_HashMlDsa_SignsAndVerifies(_backend, combined);
 }

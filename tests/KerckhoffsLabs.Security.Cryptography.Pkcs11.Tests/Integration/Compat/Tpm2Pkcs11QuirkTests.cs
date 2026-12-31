@@ -11,6 +11,7 @@ using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Mechanisms;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Sessions;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Encrypt;
 using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Compat;
@@ -233,6 +234,15 @@ public sealed class Tpm2Pkcs11QuirkTests(Tpm2Pkcs11BackendFixture backend)
         Assert.True(failure is XunitException && failure.Message.Contains("is not found here", StringComparison.Ordinal),
             $"A token object another process makes is now found here ({failure?.Message ?? "the case passes"}): set " +
             "Tpm2Pkcs11BackendFixture.Tpm2Pkcs11SeesAnotherProcessesTokenObjects to true and delete this test.");
+    }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void NullOaepLabel_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => EncryptRsaOaepLabelTestCases.Assert_OaepNullLabelWithLength_IsRefused(_backend));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_HOST_MEMORY", StringComparison.Ordinal),
+            $"tpm2-pkcs11 no longer answers a NULL OAEP label of 8 bytes with CKR_HOST_MEMORY ({failure?.Message ?? "the case passes"}): set " +
+            "Tpm2Pkcs11BackendFixture.Tpm2Pkcs11RefusesANullOaepLabelAsInvalid to true and delete this test.");
     }
 
     [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]

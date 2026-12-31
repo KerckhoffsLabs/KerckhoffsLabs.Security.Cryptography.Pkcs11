@@ -31,4 +31,7 @@ public sealed class OperationStateMixingTests_Tpm2Pkcs11(Tpm2Pkcs11BackendFixtur
         Assert.SkipUnless(_backend.Supports(CKM.CKM_AES_CBC_PAD), "Backend does not advertise CKM_AES_CBC_PAD (wolfTPM's fwTPM has no TPM2_ALG_CBC).");
         OperationStateMixingTestCases.Assert_Decrypt_SinglePartAfterUpdate_Throws(_backend);
     }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void Verify_SinglePartAfterUpdate_Throws() => OperationStateMixingTestCases.Assert_Verify_SinglePartAfterUpdate_Throws(_backend);
 }

@@ -310,4 +310,17 @@ public sealed class CratonHsmQuirkTests(CratonHsmBackendFixture backend)
             $"C_UnwrapKey now makes a private key ({failure?.Message ?? "the case passes"}): set " +
             "CratonHsmBackendFixture.CratonHsmUnwrapsPrivateKeys to true and delete this test.");
     }
+
+    [Theory(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    [InlineData("NotSensitive")]
+    [InlineData("Sensitive")]
+    [InlineData("SetAttributeValue")]
+    [InlineData("CopyObject")]
+    public void UnextractableWrapCode_QuirkStillPresent(string how)
+    {
+        Exception? failure = Record.Exception(() => WrapUnwrapKeyTestCases.Assert_WrapKey_RefusesEveryUnextractableKey(_backend, CKM.CKM_AES_KEY_WRAP, how));
+        Assert.True(failure is XunitException and not SkipException && failure.Message.Contains("CKR_KEY_FUNCTION_NOT_PERMITTED", StringComparison.Ordinal),
+            $"Craton HSM no longer refuses an unextractable key ({how}) with CKR_KEY_FUNCTION_NOT_PERMITTED ({failure?.Message ?? "the case passes"}): set " +
+            "CratonHsmBackendFixture.CratonHsmReportsAnUnextractableKeyAsUnextractable to true and delete this test.");
+    }
 }

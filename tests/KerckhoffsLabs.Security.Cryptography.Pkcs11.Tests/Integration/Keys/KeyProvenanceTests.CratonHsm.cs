@@ -31,4 +31,7 @@ public sealed class KeyProvenanceTests_CratonHsm(CratonHsmBackendFixture backend
             Assert.Skip("Craton HSM reports a derived key's CKA_ALWAYS_SENSITIVE and CKA_NEVER_EXTRACTABLE FALSE whatever its base");
         KeyProvenanceTestCases.Assert_DerivedKey_TakesItsHistoryFromTheBase(_backend, derivation);
     }
+
+    [Fact(SkipUnless = nameof(CratonHsmBackendFixture.CratonHsmAvailable), SkipType = typeof(CratonHsmBackendFixture), Skip = "Requires " + nameof(CratonHsmBackendFixture.CratonHsmAvailable))]
+    public void KeyProtectedAfterItsCreation_HasNoProtectedHistory() => KeyProvenanceTestCases.Assert_KeyProtectedAfterItsCreation_HasNoProtectedHistory(_backend);
 }

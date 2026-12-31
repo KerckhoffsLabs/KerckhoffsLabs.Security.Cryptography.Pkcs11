@@ -146,4 +146,10 @@ public sealed class ECDsaPkcs11Tests_SoftHsm(SoftHsmBackendFixture f)
     [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
     [MemberData(nameof(ECDsaPkcs11TestCases.EcdsaHashMechanisms), MemberType = typeof(ECDsaPkcs11TestCases))]
     public void AdvertisedEcdsaHashMechanism_VerifiesUnderBcl(CKM mechanism) => ECDsaPkcs11TestCases.Assert_AdvertisedEcdsaHashMechanism_VerifiesUnderBcl(_backend, mechanism);
+
+    [Theory(SkipUnless = nameof(SoftHsmBackendFixture.SoftHsmAvailable), SkipType = typeof(SoftHsmBackendFixture), Skip = "Requires " + nameof(SoftHsmBackendFixture.SoftHsmAvailable))]
+    [InlineData(20)]
+    [InlineData(28)]
+    [InlineData(32)]
+    public void P521_SignHash_ShortDigest_InteroperatesWithBcl(int digestLength) => ECDsaPkcs11TestCases.Assert_P521_SignHash_ShortDigest_InteroperatesWithBcl(_backend, digestLength);
 }

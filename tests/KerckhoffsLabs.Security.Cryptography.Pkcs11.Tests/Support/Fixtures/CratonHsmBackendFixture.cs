@@ -563,6 +563,16 @@ public sealed class CratonHsmBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool CratonHsmKeepsADeriveTemplate = false;
 
+    /// <summary>
+    /// False while <c>C_WrapKey</c> refuses a key whose <c>CKA_EXTRACTABLE</c> is FALSE with
+    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. PKCS#11 v3.2 §5.1.6 and §5.18.6: <c>CKR_KEY_UNEXTRACTABLE</c>.
+    /// CratonHsmQuirkTests.UnextractableWrapCode_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool CratonHsmReportsAnUnextractableKeyAsUnextractable = false;
+
+    /// <summary>Gate for the unextractable wrap case: see <see cref="CratonHsmReportsAnUnextractableKeyAsUnextractable"/>.</summary>
+    public static bool UnextractableWrapRefusalAvailable => CratonHsmAvailable && CratonHsmReportsAnUnextractableKeyAsUnextractable;
+
     /// <summary>Gate for the KEK template read-back case: see <see cref="CratonHsmReadsBackANestedTemplate"/>.</summary>
     public static bool NestedTemplateReadBackAvailable => CratonHsmAvailable && CratonHsmReadsBackANestedTemplate;
 

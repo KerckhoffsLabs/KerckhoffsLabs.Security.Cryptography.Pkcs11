@@ -27,4 +27,16 @@ public sealed class EncapsulateKeyTests_WolfPkcs11(WolfPkcs11BackendFixture back
     [MemberData(nameof(EncapsulateKeyTestCases.MlKemParameterSets), MemberType = typeof(EncapsulateKeyTestCases))]
     public void MlKem_EncapsulateDecapsulate_ToNonExtractableAesKey(CkpMlKem parameterSet) =>
         EncapsulateKeyTestCases.Assert_MlKem_EncapsulateDecapsulate_ToNonExtractableAesKey(_backend, parameterSet);
+
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.EncapsulatedKeyHistoryAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 reports an encapsulated key as CKA_ALWAYS_SENSITIVE")]
+    public void EncapsulatedKeys_HaveNoProtectedHistory() => EncapsulateKeyTestCases.Assert_EncapsulatedKeys_HaveNoProtectedHistory(_backend);
+
+    [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
+    [MemberData(nameof(EncapsulateKeyTestCases.MlKemMalformedInputs), MemberType = typeof(EncapsulateKeyTestCases))]
+    public void MlKem_MalformedInput_IsRefused(string malformed)
+    {
+        if ((malformed == "a ciphertext 1 byte short" || malformed == "a ciphertext 1 byte long") && !WolfPkcs11BackendFixture.MlKemCiphertextLengthRefusalAvailable)
+            Assert.Skip("wolfPKCS11 answers an ML-KEM ciphertext of the wrong length with CKR_FUNCTION_FAILED.");
+        EncapsulateKeyTestCases.Assert_MlKem_MalformedInput_IsRefused(_backend, malformed);
+    }
 }

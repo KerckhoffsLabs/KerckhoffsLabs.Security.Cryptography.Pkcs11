@@ -478,6 +478,29 @@ public sealed class OpenCryptokiBackendFixture : IPkcs11Backend, IDisposable
     /// </summary>
     public const bool OpenCryptokiFinalizeLeavesOtherThreadsSafe = false;
 
+    /// <summary>
+    /// False while <c>C_DecapsulateKey(CKM_ML_KEM)</c> of an ML-KEM-768 ciphertext one byte short or long answers
+    /// <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §5.18.9: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>.
+    /// OpenCryptokiQuirkTests.MlKemCiphertextLength_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiRefusesAWrongLengthMlKemCiphertextAsLenRange = false;
+
+    /// <summary>
+    /// False while <c>CKM_AES_CTR</c> with an <c>ulCounterBits</c> below 128 drops the rest of the counter block:
+    /// <c>openssl_specific_aes_ctr</c> (<c>usr/lib/common/mech_openssl.c</c>) copies only the last
+    /// <c>ulCounterBits / 8</c> bytes of <c>cb</c> into a zeroed block and runs CTR from that, so every nonce with the
+    /// same counter gives the same keystream. PKCS#11 v3.2 §6.11.2: <c>cb</c> is the whole initial counter block, of
+    /// which only the low <c>ulCounterBits</c> bits are incremented.
+    /// OpenCryptokiQuirkTests.NarrowCtrCounter_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool OpenCryptokiKeepsTheNonceOfANarrowCounter = false;
+
+    /// <summary>Gate for the AES-CTR rows whose counter is narrower than the block: see <see cref="OpenCryptokiKeepsTheNonceOfANarrowCounter"/>.</summary>
+    public static bool AesCtrNarrowCounterAvailable => OpenCryptokiAvailable && OpenCryptokiKeepsTheNonceOfANarrowCounter;
+
+    /// <summary>Gate for the ciphertext rows of the malformed ML-KEM input case: see <see cref="OpenCryptokiRefusesAWrongLengthMlKemCiphertextAsLenRange"/>.</summary>
+    public static bool MlKemCiphertextLengthRefusalAvailable => OpenCryptokiAvailable && OpenCryptokiRefusesAWrongLengthMlKemCiphertextAsLenRange;
+
     /// <summary>Gate for the finalize-with-live-threads probe: see <see cref="OpenCryptokiFinalizeLeavesOtherThreadsSafe"/>.</summary>
     public static bool FinalizeWithLiveThreadsAvailable => OpenCryptokiAvailable && OpenCryptokiFinalizeLeavesOtherThreadsSafe;
 
