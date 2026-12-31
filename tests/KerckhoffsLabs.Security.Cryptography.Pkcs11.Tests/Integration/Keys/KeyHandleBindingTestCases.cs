@@ -75,18 +75,17 @@ internal static class KeyHandleBindingTestCases
     internal static void Assert_WrapOfAKeyFromAnotherSessionOfTheToken_Wraps(IPkcs11Backend backend)
     {
         backend.RequireMechanism(CKM.CKM_AES_KEY_GEN);
-        CKM? wrap = backend.Supports(CKM.CKM_AES_KEY_WRAP_KWP) ? CKM.CKM_AES_KEY_WRAP_KWP
-            : backend.Supports(CKM.CKM_AES_KEY_WRAP) ? CKM.CKM_AES_KEY_WRAP
-            : null;
-        if (wrap is null)
+        bool hasKwp = backend.Supports(CKM.CKM_AES_KEY_WRAP_KWP);
+        if (!hasKwp && !backend.Supports(CKM.CKM_AES_KEY_WRAP))
             Assert.Skip("The backend has neither CKM_AES_KEY_WRAP_KWP nor CKM_AES_KEY_WRAP.");
+        CKM wrap = hasKwp ? CKM.CKM_AES_KEY_WRAP_KWP : CKM.CKM_AES_KEY_WRAP;
 
         using Pkcs11Session wrapping = backend.OpenSession();
         using Pkcs11Session owning = backend.OpenSession();
         using Pkcs11Key kek = Kek(wrapping);
         using Pkcs11Key target = ExtractableAesKey(owning);
 
-        byte[] wrapped = kek.Wrap(new Mechanism(wrap.Value), target);
+        byte[] wrapped = kek.Wrap(new Mechanism(wrap), target);
 
         Assert.Equal(40, wrapped.Length);
     }
