@@ -1251,6 +1251,13 @@ public sealed partial class Pkcs11Session : IDisposable
     /// The caller is responsible for that validation before calling this overload. Prefer
     /// <see cref="DeriveSharedSecretEcdh(Pkcs11Key, ECParameters, int, CKD)"/>, which validates the
     /// peer automatically because <see cref="ECParameters"/> carries its own curve.
+    /// <para>
+    /// <paramref name="ecPrivateKey"/> must be on this session's token, opened through the same module: a key of
+    /// another token is refused before the token is reached. The derivation runs through the session the key was
+    /// opened through (<see cref="Pkcs11Key.Session"/>), under that session's <see cref="Policy"/>, and the derived key,
+    /// a session object, belongs to that session: it is destroyed when that session closes, not this one. Use a key
+    /// opened through this session for the derivation to run here.
+    /// </para>
     /// </remarks>
     /// <param name="ecPrivateKey">The caller's EC private key (must have <c>CKA_DERIVE=true</c>).</param>
     /// <param name="peerPublicPoint">DER-encoded OCTET STRING of the peer's public EC point (the full <c>CKA_EC_POINT</c> value). Caller-validated — see remarks.</param>
@@ -1262,8 +1269,9 @@ public sealed partial class Pkcs11Session : IDisposable
     /// an off-token KDF step, since the result is always an on-token, non-extractable key. Requires
     /// a policy that permits it (see <see cref="Policy"/>). Some tokens (e.g. SoftHSM 2.x) implement only <c>CKD_NULL</c>.</param>
     /// <returns>The derived AES key.</returns>
-    /// <exception cref="ObjectDisposedException">Thrown if the session has been disposed.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if the session, <paramref name="ecPrivateKey"/>, or the session it was opened through has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="ecPrivateKey"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="ecPrivateKey"/> is on another token than this session, or was opened through another module.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="aesBitLength"/> is not 128, 192, or 256.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="kdf"/> is not on the session's <see cref="Policy"/> KDF allow-list (under the default policy this includes <see cref="CKD.CKD_NULL"/> and the SHA-1 / SHA-224 KDFs).</exception>
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_DeriveKey</c> call.</exception>
@@ -1276,6 +1284,7 @@ public sealed partial class Pkcs11Session : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(ecPrivateKey);
+        ecPrivateKey.ThrowIfNotUsableThrough(_core, nameof(ecPrivateKey));
         if (aesBitLength is not 128 and not 192 and not 256)
             throw new ArgumentOutOfRangeException(nameof(aesBitLength), "AES key length must be 128, 192, or 256 bits.");
         // The KDF allow-list is enforced by the session on the Derive below, as on every ECDH derivation.
@@ -1303,6 +1312,10 @@ public sealed partial class Pkcs11Session : IDisposable
     /// cannot perform, because a DER-encoded octet string carries no curve identity for it to check
     /// against. See <see cref="DeriveSharedSecretEcdh(Pkcs11Key, ReadOnlySpan{byte}, int, CKD)"/> for
     /// why that matters (invalid-curve / small-subgroup recovery of the token-resident private key).
+    /// <para>
+    /// As there, <paramref name="ecPrivateKey"/> must be on this session's token, and the derivation runs through the
+    /// session the key was opened through, whose session object the derived key is.
+    /// </para>
     /// </remarks>
     /// <param name="ecPrivateKey">The caller's EC private key (must have <c>CKA_DERIVE=true</c>).</param>
     /// <param name="peerPublicKey">The peer's public key. <see cref="ECParameters.Curve"/> and both coordinates of <see cref="ECParameters.Q"/> are required.</param>
@@ -1314,9 +1327,9 @@ public sealed partial class Pkcs11Session : IDisposable
     /// an off-token KDF step, since the result is always an on-token, non-extractable key. Requires
     /// a policy that permits it (see <see cref="Policy"/>). Some tokens (e.g. SoftHSM 2.x) implement only <c>CKD_NULL</c>.</param>
     /// <returns>The derived AES key.</returns>
-    /// <exception cref="ObjectDisposedException">Thrown if the session has been disposed.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if the session, <paramref name="ecPrivateKey"/>, or the session it was opened through has been disposed.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="ecPrivateKey"/> is null.</exception>
-    /// <exception cref="ArgumentException">Thrown if <paramref name="peerPublicKey"/> has no X or Y coordinate.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="peerPublicKey"/> has no X or Y coordinate, or <paramref name="ecPrivateKey"/> is on another token than this session, or was opened through another module.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="aesBitLength"/> is not 128, 192, or 256.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="kdf"/> is not on the session's <see cref="Policy"/> KDF allow-list (under the default policy this includes <see cref="CKD.CKD_NULL"/> and the SHA-1 / SHA-224 KDFs).</exception>
     /// <exception cref="Pkcs11ArgumentException">Thrown if <paramref name="peerPublicKey"/>'s curve does not match <paramref name="ecPrivateKey"/>'s, its coordinate lengths don't match that curve's field size, or its point does not satisfy the curve equation.</exception>
@@ -1330,6 +1343,7 @@ public sealed partial class Pkcs11Session : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(ecPrivateKey);
+        ecPrivateKey.ThrowIfNotUsableThrough(_core, nameof(ecPrivateKey));
 
         ValidatedEcdhPeer peer = EcdhPeerValidator.Validate(
             ecPrivateKey, peerPublicKey, nameof(peerPublicKey), "Pkcs11Session.DeriveSharedSecretEcdh");

@@ -57,8 +57,8 @@ public sealed class Pkcs11ParameterWriter
     /// default), or the public-key object of a key pair.</param>
     /// <returns>This writer, for chaining.</returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="key"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ObjectDisposedException">Thrown if <paramref name="key"/> has been disposed.</exception>
-    /// <exception cref="ArgumentException">Thrown if <paramref name="key"/> belongs to another session, or has no object of the requested kind.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if <paramref name="key"/> has been disposed, or the session it was opened through is closed.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="key"/> is on another token or module than the session, or has no object of the requested kind.</exception>
     public Pkcs11ParameterWriter Key(Pkcs11Key key, KeyHandlePart part = KeyHandlePart.Private)
     {
         ArgumentNullException.ThrowIfNull(key);

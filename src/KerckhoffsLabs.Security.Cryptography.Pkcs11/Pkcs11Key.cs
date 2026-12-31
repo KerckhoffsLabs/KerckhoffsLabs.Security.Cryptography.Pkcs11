@@ -614,26 +614,52 @@ public sealed partial class Pkcs11Key : IDisposable
     /// marshalled for <paramref name="session"/>.
     /// </summary>
     /// <remarks>
-    /// A handle only means something to the session and login it came from, so a key from another
-    /// session is refused rather than sent: its number could name an unrelated object — or nothing —
-    /// in the calling session.
+    /// A key from another session of the same token is accepted: an object handle names the same object in every
+    /// session of the application (v3.2 section 4.4). A key of another token or module, or of a closed session, is
+    /// refused rather than sent (see <see cref="ThrowIfNotUsableThrough"/>).
     /// </remarks>
     /// <param name="session">The session performing the call.</param>
     /// <param name="part">Which object the parameter refers to.</param>
     /// <param name="paramName">The parameter-type argument the key was passed as, for the exception.</param>
-    /// <exception cref="ObjectDisposedException">The key has been disposed.</exception>
-    /// <exception cref="ArgumentException">The key belongs to a different session, or has no object
-    /// of the requested kind.</exception>
+    /// <exception cref="ObjectDisposedException">The key has been disposed, or its session closed.</exception>
+    /// <exception cref="ArgumentException">The key is on another token or module, or has no object of the requested
+    /// kind.</exception>
     internal ObjectHandle ResolveParameterHandle(Pkcs11SessionCore session, KeyHandlePart part, string paramName)
     {
-        ThrowIfUnusable();
-        if (!ReferenceEquals(_session.Core, session))
-            throw new ArgumentException(
-                "The key belongs to a different session than the operation. Mechanism parameters can only " +
-                "reference keys from the session that performs the call.",
-                paramName);
+        ThrowIfNotUsableThrough(session, paramName);
         return SelectParameterHandle(part, paramName);
     }
+
+    /// <summary>
+    /// The guard on a key whose handles another session sends (a wrap target, a mechanism parameter, an ECDH key):
+    /// <see cref="ThrowIfUnusable"/>, then that the handles mean the same object there. They do in every session of the
+    /// same token, opened through the same module since its last <c>C_Initialize</c> (v3.2 section 4.4), which is when
+    /// two sessions share a <see cref="TokenLoginRecord"/>. Elsewhere the number may name another object: some modules
+    /// (softhsm/SoftHSMv2#1005) even let another token's session use it. A session object dies with the session that
+    /// made it, and its number may be given to another object, so a key whose session is closed or lost is refused
+    /// too, unless it is that very session.
+    /// </summary>
+    /// <param name="caller">The session the handles are to be sent through.</param>
+    /// <param name="paramName">The argument the key was passed as, for the exception.</param>
+    /// <exception cref="ObjectDisposedException">The key is disposed or destroyed, or the session it was opened through
+    /// is closed or lost.</exception>
+    /// <exception cref="ArgumentException">The key is on another token, or was opened through another module (or before
+    /// the module was last finalized).</exception>
+    internal void ThrowIfNotUsableThrough(Pkcs11SessionCore caller, string paramName)
+    {
+        ThrowIfUnusable();
+        Pkcs11SessionCore own = _session.Core;
+        if (!ReferenceEquals(own, caller) && (!ReferenceEquals(own.LoginRecord, caller.LoginRecord) || own.IsClosedOrLost))
+            throw NotUsableThrough(own.IsClosedOrLost, paramName);
+    }
+
+    private static Exception NotUsableThrough(bool sessionClosed, string paramName) => sessionClosed
+        ? new ObjectDisposedException(nameof(Pkcs11Session),
+            $"The session the key '{paramName}' was opened through is closed, which destroyed it if it was a session " +
+            "object: its handle may now name another object. Open the key again.")
+        : new ArgumentException(
+            "The key is on another token, or was opened through another module, than the session it is used through: " +
+            "its object handles mean nothing there, or name other objects.", paramName);
 
     private ObjectHandle SelectParameterHandle(KeyHandlePart part, string paramName)
     {
@@ -1270,8 +1296,9 @@ public sealed partial class Pkcs11Key : IDisposable
     /// <param name="mechanism">The wrap mechanism (e.g. <see cref="CKM.CKM_AES_KEY_WRAP"/>).</param>
     /// <param name="targetKey">The key being wrapped. Must carry a private/symmetric handle.</param>
     /// <returns>The wrapped key bytes — opaque blob to be transported / stored.</returns>
-    /// <exception cref="ObjectDisposedException">Thrown if this key or <paramref name="targetKey"/> has been disposed or destroyed (<see cref="Destroy"/>), before the token is reached.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this key or <paramref name="targetKey"/> has been disposed or destroyed (<see cref="Destroy"/>), or the session <paramref name="targetKey"/> was opened through is closed, before the token is reached.</exception>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="mechanism"/> or <paramref name="targetKey"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="targetKey"/> is on another token than this key, or was opened through another module (another <see cref="Pkcs11Library"/> over a different file, or one before the module was finalized), before the token is reached. A key from another session of the same token is wrapped (v3.2 section 4.4).</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown if <paramref name="mechanism"/> is insecure-by-default and the session's <see cref="Pkcs11Session.Policy"/> refuses it.</exception>
     /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when this key's wrapping handle or <paramref name="targetKey"/>'s handle is unavailable; otherwise propagated from the underlying <c>C_WrapKey</c> call.</exception>
     /// <exception cref="Exceptions.Pkcs11LoginEndedException">The half this uses is a private object (a private or secret key, as a rule) and the login it was found or made under has ended.</exception>
@@ -1281,9 +1308,10 @@ public sealed partial class Pkcs11Key : IDisposable
         ArgumentNullException.ThrowIfNull(mechanism);
         ArgumentNullException.ThrowIfNull(targetKey);
 
-        // The target's handle is sent too: once its own Destroy succeeded it may name another key, and wrapping that
-        // would export a key the caller never chose. Refused before the token, as for this key.
-        targetKey.ThrowIfUnusable();
+        // The target's handle is sent too, through this key's session: once its own Destroy succeeded, its session
+        // closed, or if it is another token's or module's, it may name another key there, and wrapping that would export
+        // a key the caller never chose. Refused before the token, as for this key.
+        targetKey.ThrowIfNotUsableThrough(_session.Core, nameof(targetKey));
 
         ObjectHandle wrapHandle = IsAsymmetricKeyType(_keyType) ? PublicHandle : PrivateHandle;
         if (wrapHandle.IsInvalid)
