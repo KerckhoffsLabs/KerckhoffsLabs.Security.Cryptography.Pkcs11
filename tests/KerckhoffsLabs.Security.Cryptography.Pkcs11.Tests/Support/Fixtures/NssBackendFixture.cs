@@ -230,30 +230,35 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>False while softoken refuses the usage attributes it does check only on some functions:
     /// <c>C_SignRecoverInit</c> with <c>CKA_SIGN_RECOVER</c> FALSE answers <c>CKR_OK</c>. PKCS#11 v3.2 §5.1.6:
-    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>.</summary>
+    /// <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksCkaSignRecover = false;
 
     /// <summary>False while <c>C_EncapsulateKey</c> with a public key whose <c>CKA_ENCAPSULATE</c> is FALSE, and
-    /// <c>C_DecapsulateKey</c> with a private key whose <c>CKA_DECAPSULATE</c> is FALSE, answer <c>CKR_OK</c>.
-    /// PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>.</summary>
+    /// <c>C_DecapsulateKey</c> with a private key whose <c>CKA_DECAPSULATE</c> is FALSE, answer <c>CKR_OK</c>. PKCS#11
+    /// v3.2 §5.1.6: <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksTheKemUsageAttributes = false;
 
     /// <summary>False while <c>C_DeriveKey</c> (<c>CKM_HKDF_DERIVE</c>, <c>CKM_ECDH1_DERIVE</c>) from a base key whose
-    /// <c>CKA_DERIVE</c> is FALSE answers <c>CKR_OK</c>. PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>.</summary>
+    /// <c>CKA_DERIVE</c> is FALSE answers <c>CKR_OK</c>. PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>.
+    /// Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksCkaDerive = false;
 
     /// <summary>False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> from an EC private key answers <c>CKR_OK</c>; HKDF
-    /// takes a secret key (or a data object, §6.62.3). PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_TYPE_INCONSISTENT</c>.</summary>
+    /// takes a secret key (or a data object, §6.62.3). PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_TYPE_INCONSISTENT</c>. Not yet
+    /// reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksTheHkdfBaseKeyType = false;
 
     /// <summary>
-    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> ignores the second key's <c>CKA_ALLOWED_MECHANISMS</c>:
-    /// a second key whose list leaves the mechanism out is concatenated anyway, and only the base key's list is
-    /// checked. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key", which we
-    /// read as covering both keys of the derivation (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced).
-    /// Not yet reported upstream. NssQuirkTests.SecondKeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
-    /// The same holds for the other keys a derivation's parameter names that the module takes, HKDF's salt key and the keys of the four IKE derivations
-    /// (BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced): only the base key's list is read.
+    /// False while <c>C_DeriveKey(CKM_CONCATENATE_BASE_AND_KEY)</c> ignores the second key's
+    /// <c>CKA_ALLOWED_MECHANISMS</c>: a second key whose list leaves the mechanism out is concatenated anyway, and only
+    /// the base key's list is checked. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used
+    /// with this key", which we read as covering both keys of the derivation
+    /// (BaseKeyProtectionTestCases.Assert_SecondKeysAllowedMechanisms_AreEnforced). Reported upstream by others:
+    /// bugzilla.mozilla.org bug 1981031. NssQuirkTests.SecondKeysAllowedMechanisms_QuirkStillPresent fails once it is
+    /// fixed. The same holds for the other keys a derivation's parameter names that the module takes, HKDF's salt key
+    /// and the keys of the four IKE derivations
+    /// (BaseKeyProtectionTestCases.Assert_ParameterKeysAllowedMechanisms_AreEnforced): only the base key's list is
+    /// read.
     /// </summary>
     public const bool NssChecksTheSecondKeysAllowedMechanisms = false;
 
@@ -284,40 +289,42 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>False while <c>C_WrapKey</c> with a data object as the wrapping key, and <c>C_UnwrapKey</c> with a
     /// certificate as the unwrapping key, answer <c>CKR_KEY_TYPE_INCONSISTENT</c> (<c>sftk_InitGeneric</c>). PKCS#11
     /// v3.2 §5.1.6 names the wrapping (unwrapping) key's own codes: <c>CKR_WRAPPING_KEY_HANDLE_INVALID</c> or
-    /// <c>CKR_WRAPPING_KEY_TYPE_INCONSISTENT</c> (the unwrapping ones), or <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>.</summary>
+    /// <c>CKR_WRAPPING_KEY_TYPE_INCONSISTENT</c> (the unwrapping ones), or <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>. Not
+    /// yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssNamesTheWrappingKeyInARefusal = false;
 
     /// <summary>False while a ciphertext or wrapped key no encryption gives, by its length, is refused with
     /// <c>CKR_DATA_LEN_RANGE</c>: <c>C_Decrypt</c> of an AES-GCM ciphertext shorter than its tag or of an AES key-wrap
-    /// (with padding) blob of 8 or 20 bytes, <c>C_UnwrapKey</c> of such a key-wrap blob and of a 255-byte RSA-OAEP
-    /// blob under a 2048-bit key. PKCS#11 v3.2 §5.10.2 has <c>C_Decrypt</c> answer <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c>
-    /// (or <c>CKR_ENCRYPTED_DATA_INVALID</c>), and §5.18.4 <c>C_UnwrapKey</c> <c>CKR_WRAPPED_KEY_LEN_RANGE</c>;
-    /// <c>CKR_DATA_LEN_RANGE</c> is the plaintext's code.</summary>
+    /// (with padding) blob of 8 or 20 bytes, <c>C_UnwrapKey</c> of such a key-wrap blob and of a 255-byte RSA-OAEP blob
+    /// under a 2048-bit key. PKCS#11 v3.2 §5.10.2 has <c>C_Decrypt</c> answer <c>CKR_ENCRYPTED_DATA_LEN_RANGE</c> (or
+    /// <c>CKR_ENCRYPTED_DATA_INVALID</c>), and §5.18.4 <c>C_UnwrapKey</c> <c>CKR_WRAPPED_KEY_LEN_RANGE</c>;
+    /// <c>CKR_DATA_LEN_RANGE</c> is the plaintext's code. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAShortCiphertextAsEncryptedDataLenRange = false;
 
     /// <summary>False while <c>C_GetAttributeValue</c> of a session object's attribute into a buffer shorter than the
     /// value copies the whole value past the end of the caller's buffer and answers <c>CKR_OK</c>:
     /// <c>NSC_GetAttributeValue</c> in <c>lib/softoken/pkcs11.c</c> <c>memcpy</c>s <c>attrib.ulValueLen</c> bytes
     /// without comparing them with <c>ulValueLen</c>. A heap overflow in the caller. PKCS#11 v3.2 §5.7.5:
-    /// <c>CKR_BUFFER_TOO_SMALL</c>, and no value returned.</summary>
+    /// <c>CKR_BUFFER_TOO_SMALL</c>, and no value returned. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksTheAttributeBufferLength = false;
 
     /// <summary>False while <c>C_GetMechanismList</c> into a list shorter than the mechanism count writes every
     /// mechanism, past the end of the caller's list, and answers <c>CKR_OK</c>: <c>NSC_GetMechanismList</c> in
-    /// <c>lib/softoken/pkcs11.c</c> never compares <c>*pulCount</c> with the count. The library refuses the answer
-    /// (it reports writing more than it was given), but the caller's memory is overwritten. PKCS#11 v3.2 §5.5.5:
-    /// <c>CKR_BUFFER_TOO_SMALL</c>.</summary>
+    /// <c>lib/softoken/pkcs11.c</c> never compares <c>*pulCount</c> with the count. The library refuses the answer (it
+    /// reports writing more than it was given), but the caller's memory is overwritten. PKCS#11 v3.2 §5.5.5:
+    /// <c>CKR_BUFFER_TOO_SMALL</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksTheMechanismListLength = false;
 
     /// <summary>False while <c>C_Digest(CKM_SHA256)</c> into a 1-byte buffer writes the first byte of the digest,
     /// answers <c>CKR_OK</c> and ends the operation (<c>NSC_Digest</c> passes the length on to the hash's end, which
-    /// truncates). PKCS#11 v3.2 §5.2: <c>CKR_BUFFER_TOO_SMALL</c>.</summary>
+    /// truncates). PKCS#11 v3.2 §5.2: <c>CKR_BUFFER_TOO_SMALL</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesASinglePartDigestIntoAShortBuffer = false;
 
     /// <summary>False while <c>C_GetSlotList</c> into a list shorter than the slot count writes every slot, past the
     /// end of the caller's list, and answers <c>CKR_OK</c>. The library refuses the answer (it reports writing more
     /// than it was given), but the caller's memory is overwritten. PKCS#11 v3.2 §5.5.2: <c>CKR_BUFFER_TOO_SMALL</c>.
-    /// NssQuirkTests.SlotListLength_QuirkStillPresent fails once it is fixed.</summary>
+    /// Not yet reported upstream (NSS Bugzilla). NssQuirkTests.SlotListLength_QuirkStillPresent fails once it is
+    /// fixed.</summary>
     public const bool NssChecksTheSlotListLength = false;
 
     /// <summary>Gate for the one-short slot list case: see <see cref="NssChecksTheSlotListLength"/>.</summary>
@@ -326,8 +333,9 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>False while <c>C_Sign</c> and <c>C_SignFinal</c> of an HMAC or AES-CMAC into a buffer shorter than the
     /// MAC write as much of the MAC as fits and answer <c>CKR_OK</c>: for HMAC, <c>sftk_SignCopy</c> in
     /// <c>lib/softoken/pkcs11c.c</c> copies the lesser of <c>*pulSignatureLen</c> and the MAC length. A truncated MAC
-    /// the caller did not ask for (the <c>_GENERAL</c> mechanisms are the ones that take a length). PKCS#11 v3.2
-    /// §5.2: <c>CKR_BUFFER_TOO_SMALL</c>. NssQuirkTests.ShortMacBuffer_QuirkStillPresent fails once it is fixed.</summary>
+    /// the caller did not ask for (the <c>_GENERAL</c> mechanisms are the ones that take a length). PKCS#11 v3.2 §5.2:
+    /// <c>CKR_BUFFER_TOO_SMALL</c>. Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.ShortMacBuffer_QuirkStillPresent fails once it is fixed.</summary>
     public const bool NssRefusesAMacIntoAShortBuffer = false;
 
     /// <summary>False while <c>C_Verify(CKM_SHA256_HMAC)</c> of a MAC shorter than the HMAC answers <c>CKR_OK</c> when
@@ -340,157 +348,172 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>False while <c>C_DecryptUpdate(CKM_AES_CBC_PAD)</c> into a 1-byte buffer answers
     /// <c>CKR_BUFFER_TOO_SMALL</c> after moving the input's last block into its padding buffer
     /// (<c>NSC_DecryptUpdate</c>), so the retry with a buffer large enough decrypts the wrong blocks. PKCS#11 v3.2
-    /// §5.2: a call refused for a short buffer may be made again, the operation as it was.</summary>
+    /// §5.2: a call refused for a short buffer may be made again, the operation as it was. Not yet reported upstream
+    /// (NSS Bugzilla).</summary>
     public const bool NssKeepsADecryptUpdateOnAShortBuffer = false;
 
-    /// <summary>False while a single-part RSA <c>C_Sign</c> or <c>C_SignRecover</c> (<c>CKM_RSA_PKCS</c>) into a
-    /// 1-byte buffer answers <c>CKR_BUFFER_TOO_SMALL</c> with <c>*pulSignatureLen</c> set to four bytes of the
-    /// caller's stack: <c>NSC_Sign</c> in <c>lib/softoken/pkcs11c.c</c> copies its <c>unsigned int outlen</c> out
-    /// uninitialised, as freebl's <c>RSA_Sign</c> returns before setting it when <c>maxOutputLen</c> is short. Seen
-    /// at the pinned 3.132 (0, 0x01010101, 0x41414141 or 0xFFFFFFFF, after the same bytes were left on the stack)
-    /// and on NSS 3.51 in CI. PKCS#11 v3.2 §5.2: <c>*pulBufLen</c> is set to at least the length needed.</summary>
+    /// <summary>False while a single-part RSA <c>C_Sign</c> or <c>C_SignRecover</c> (<c>CKM_RSA_PKCS</c>) into a 1-byte
+    /// buffer answers <c>CKR_BUFFER_TOO_SMALL</c> with <c>*pulSignatureLen</c> set to four bytes of the caller's stack:
+    /// <c>NSC_Sign</c> in <c>lib/softoken/pkcs11c.c</c> copies its <c>unsigned int outlen</c> out uninitialised, as
+    /// freebl's <c>RSA_Sign</c> returns before setting it when <c>maxOutputLen</c> is short. Seen at the pinned 3.132
+    /// (0, 0x01010101, 0x41414141 or 0xFFFFFFFF, after the same bytes were left on the stack) and on NSS 3.51 in CI.
+    /// PKCS#11 v3.2 §5.2: <c>*pulBufLen</c> is set to at least the length needed. Not yet reported upstream (NSS
+    /// Bugzilla).</summary>
     public const bool NssReportsTheRsaSignatureLengthOnAShortBuffer = false;
 
     /// <summary>False while <c>C_EncryptInit(CKM_AES_GCM)</c> with <c>ulIvLen</c> 0 or <c>ulTagBits</c> 136 answers
     /// <c>CKR_HOST_MEMORY</c>: freebl's <c>gcm_InitCounter</c> refuses them, and <c>sftk_CryptInit</c> reports any
     /// failed <c>AES_CreateContext</c> as out of memory. PKCS#11 v3.2 §6.13.7, §5.1.6:
-    /// <c>CKR_MECHANISM_PARAM_INVALID</c>.</summary>
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAnOutOfRangeGcmParameterAsInvalid = false;
 
     /// <summary>False while <c>C_EncryptInit(CKM_AES_CTR)</c> with <c>ulCounterBits</c> 0 or 129 answers
     /// <c>CKR_HOST_MEMORY</c> (the same <c>AES_CreateContext</c> failure). PKCS#11 v3.2 §6.11.2:
-    /// <c>CKR_MECHANISM_PARAM_INVALID</c>.</summary>
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAnOutOfRangeCtrCounterWidthAsInvalid = false;
 
     /// <summary>False while <c>C_Encrypt(CKM_AES_CTR)</c> under a 2-bit counter starting at 1 refuses three blocks with
     /// <c>CKR_DATA_LEN_RANGE</c>: freebl's <c>CTR_Update</c> (<c>lib/freebl/ctr.c</c>) allows at most 2^counterBits - 2
-    /// blocks, wherever the counter starts. PKCS#11 v3.2 §6.11.3 gives this very example: "only 3 blocks of data can
-    /// be processed".</summary>
+    /// blocks, wherever the counter starts. PKCS#11 v3.2 §6.11.3 gives this very example: "only 3 blocks of data can be
+    /// processed". Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRunsTheCtrBlocksItsCounterAllows = false;
 
-    /// <summary>False while <c>C_SignInit</c> with <c>CKM_SHA256_HMAC_GENERAL</c> or <c>CKM_AES_CMAC_GENERAL</c> answers
-    /// <c>CKR_MECHANISM_PARAM_INVALID</c> for every MAC length, 16 (8) included: <c>sftk_doMACInit</c> hands the
-    /// <c>_GENERAL</c> mechanism to <c>sftk_MAC_InitRaw</c> (<c>lib/softoken/sftkhmac.c</c>), which knows only the
-    /// full-length ones. Both are advertised with <c>CKF_SIGN</c>. PKCS#11 v3.2 §6.22.3, §6.14.3.</summary>
+    /// <summary>False while <c>C_SignInit</c> with <c>CKM_SHA256_HMAC_GENERAL</c> or <c>CKM_AES_CMAC_GENERAL</c>
+    /// answers <c>CKR_MECHANISM_PARAM_INVALID</c> for every MAC length, 16 (8) included: <c>sftk_doMACInit</c> hands
+    /// the <c>_GENERAL</c> mechanism to <c>sftk_MAC_InitRaw</c> (<c>lib/softoken/sftkhmac.c</c>), which knows only the
+    /// full-length ones. Both are advertised with <c>CKF_SIGN</c>. PKCS#11 v3.2 §6.22.3, §6.14.3. Reported upstream by
+    /// others: bugzilla.mozilla.org bug 1814513.</summary>
     public const bool NssRunsTheGeneralLengthMacs = false;
 
     /// <summary>False while <c>C_GenerateKey(CKM_GENERIC_SECRET_KEY_GEN)</c> makes a key of <c>ulMaxKeySize / 8 + 1</c>
     /// bytes: softoken reports <c>ulMaxKeySize</c> 32 and takes 5 bytes. PKCS#11 v3.2 §6.8.3 gives the sizes in bits;
-    /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.</summary>
+    /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssBoundsAGenericSecretByItsMaximum = false;
 
     /// <summary>False while <c>C_DigestKey</c> of an EC private key answers <c>CKR_KEY_TYPE_INCONSISTENT</c>. PKCS#11
     /// v3.2 §5.12.4 digests "the value of a secret key", and §5.1.6 has a key that cannot be digested answer
-    /// <c>CKR_KEY_INDIGESTIBLE</c>.</summary>
+    /// <c>CKR_KEY_INDIGESTIBLE</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesToDigestAPrivateKeyAsIndigestible = false;
 
-    /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> with a peer value that is no point on the curve answers
-    /// <c>CKR_ARGUMENTS_BAD</c> (1 KiB) or <c>CKR_KEY_SIZE_RANGE</c> (a DER OCTET STRING whose length byte promises more
-    /// than follows). PKCS#11 v3.2 §6.3.16, §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.</summary>
+    /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> with a peer value that is no point on the curve
+    /// answers <c>CKR_ARGUMENTS_BAD</c> (1 KiB) or <c>CKR_KEY_SIZE_RANGE</c> (a DER OCTET STRING whose length byte
+    /// promises more than follows). PKCS#11 v3.2 §6.3.16, §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>. Not yet reported
+    /// upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAMalformedEcdhPeerAsInvalid = false;
 
     /// <summary>
     /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_HOST_MEMORY</c> (freebl's DH_Derive refusing
     /// it, mapped so in sftk_DeriveKey) for a peer value of 0, 1, p − 1, p or p + 1 on the RFC 3526 2048-bit group; an
     /// empty one too. Each is refused and makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or
-    /// <c>CKR_PUBLIC_KEY_INVALID</c> for the other party's public key. NssQuirkTests.DhPeerOutOfRange_QuirkStillPresent
-    /// fails once it is fixed.
+    /// <c>CKR_PUBLIC_KEY_INVALID</c> for the other party's public key. Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssRefusesAnOutOfRangeDhPeerAsInvalid = false;
 
     /// <summary>The code an out-of-range DH peer answers while <see cref="NssRefusesAnOutOfRangeDhPeerAsInvalid"/> is false, or null for the spec's.</summary>
     public static CKR? DhPeerAnswer(string peer) => NssRefusesAnOutOfRangeDhPeerAsInvalid ? null : CKR.CKR_HOST_MEMORY;
 
-    /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> on P-256 for a generic secret with <c>CKA_VALUE_LEN</c>
-    /// 33, one byte more than the secret, answers <c>CKR_OK</c>. PKCS#11 v3.2 §6.3.17 (the mechanism only truncates),
-    /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
-    /// <c>CKR_KEY_SIZE_RANGE</c>.</summary>
+    /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> on P-256 for a generic secret with
+    /// <c>CKA_VALUE_LEN</c> 33, one byte more than the secret, answers <c>CKR_OK</c>. PKCS#11 v3.2 §6.3.17 (the
+    /// mechanism only truncates), §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
+    /// <c>CKR_KEY_SIZE_RANGE</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAnEcdhValueLenAboveTheSecret = false;
 
     /// <summary>False while <c>C_SignInit(CKM_SHA256_RSA_PKCS_PSS)</c> takes an <c>sLen</c> of 2^32 + 32 and
     /// <c>C_Sign</c> signs (the length is narrowed to 32 bits). PKCS#11 v3.2 §6.1.9, §5.1.6:
-    /// <c>CKR_MECHANISM_PARAM_INVALID</c>.</summary>
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>. Fixed upstream in mozilla/nss commit b99d439f7 (Bugzilla bug 2097357), not
+    /// yet in the pinned version.</summary>
     public const bool NssRefusesAnOutOfRangePssParameterAsInvalid = false;
 
     /// <summary>False while <c>C_SetOperationState</c> of a saved SHA-256 digest state cut by its last byte answers
-    /// <c>CKR_OK</c>. PKCS#11 v3.2 §5.6.7: <c>CKR_SAVED_STATE_INVALID</c>.</summary>
+    /// <c>CKR_OK</c>. PKCS#11 v3.2 §5.6.7: <c>CKR_SAVED_STATE_INVALID</c>. Not yet reported upstream (NSS
+    /// Bugzilla).</summary>
     public const bool NssChecksTheLengthOfARestoredState = false;
 
     /// <summary>False while <c>C_SetOperationState</c> of a saved SHA-256 digest state with an encryption or
     /// authentication key handle, which a digest does not use, answers <c>CKR_OK</c>. PKCS#11 v3.2 §5.1.6, §5.6.7:
-    /// <c>CKR_KEY_NOT_NEEDED</c>.</summary>
+    /// <c>CKR_KEY_NOT_NEEDED</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAKeyNotNeeded = false;
 
-    /// <summary>False while <c>C_Verify(CKM_RSA_X_509)</c> of <c>m[1..]</c> under a signature over a full 256-byte block
-    /// <c>m</c> whose top byte is not zero answers <c>CKR_OK</c>: the data is compared with the recovered block's
+    /// <summary>False while <c>C_Verify(CKM_RSA_X_509)</c> of <c>m[1..]</c> under a signature over a full 256-byte
+    /// block <c>m</c> whose top byte is not zero answers <c>CKR_OK</c>: the data is compared with the recovered block's
     /// trailing bytes only. PKCS#11 v3.2 §6.1.12 converts the data to an integer, so only leading zero bytes may be
-    /// left out; §5.15.2: <c>CKR_SIGNATURE_INVALID</c>.</summary>
+    /// left out; §5.15.2: <c>CKR_SIGNATURE_INVALID</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssVerifiesRawRsaOverTheWholeBlock = false;
 
     /// <summary>False while <c>C_Verify(CKM_RSA_X_509)</c> of 257 bytes under a 2048-bit key answers
     /// <c>CKR_DEVICE_ERROR</c>. PKCS#11 v3.2 §6.1.12 (Table 45: at most k bytes) and §5.15.2:
-    /// <c>CKR_DATA_LEN_RANGE</c>, or <c>CKR_SIGNATURE_INVALID</c>.</summary>
+    /// <c>CKR_DATA_LEN_RANGE</c>, or <c>CKR_SIGNATURE_INVALID</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesOverlongRawRsaVerifyData = false;
 
     /// <summary>False while <c>C_Sign(CKM_RSA_X_509)</c> of 257 bytes under a 2048-bit key answers
     /// <c>CKR_DEVICE_ERROR</c>, as its <c>C_Verify</c> does (<see cref="NssRefusesOverlongRawRsaVerifyData"/>). PKCS#11
-    /// v3.2 §6.1.12 (Table 45: at most k bytes) and §5.1.6: <c>CKR_DATA_LEN_RANGE</c>.
-    /// NssQuirkTests.OverlongRawRsaSign_QuirkStillPresent fails once it is fixed.</summary>
+    /// v3.2 §6.1.12 (Table 45: at most k bytes) and §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. Not yet reported upstream (NSS
+    /// Bugzilla). NssQuirkTests.OverlongRawRsaSign_QuirkStillPresent fails once it is fixed.</summary>
     public const bool NssRefusesOverlongRawRsaSignData = false;
 
     /// <summary>False while a key derived (<c>CKM_HKDF_DERIVE</c>, <c>CKM_ECDH1_DERIVE</c>) sensitive from a base whose
     /// <c>CKA_ALWAYS_SENSITIVE</c> is TRUE reports <c>CKA_ALWAYS_SENSITIVE</c> FALSE. PKCS#11 v3.2 §6.62.3 and §6.3.17:
-    /// the derived key's <c>CKA_ALWAYS_SENSITIVE</c> is its <c>CKA_SENSITIVE</c> when the base's is TRUE.</summary>
+    /// the derived key's <c>CKA_ALWAYS_SENSITIVE</c> is its <c>CKA_SENSITIVE</c> when the base's is TRUE. Not yet
+    /// reported upstream (NSS Bugzilla).</summary>
     public const bool NssDerivesTheSensitivityHistoryFromTheBase = false;
 
-    /// <summary>False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with <c>CKA_VALUE_LEN</c> 2^32 + 1 answers <c>CKR_OK</c>
-    /// (the length is narrowed to 32 bits). RFC 5869 caps the output at 255 hash lengths; PKCS#11 v3.2 §6.62.3, §5.1.6:
-    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.</summary>
+    /// <summary>False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with <c>CKA_VALUE_LEN</c> 2^32 + 1 answers
+    /// <c>CKR_OK</c> (the length is narrowed to 32 bits). RFC 5869 caps the output at 255 hash lengths; PKCS#11 v3.2
+    /// §6.62.3, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
+    /// <c>CKR_KEY_SIZE_RANGE</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesAnHkdfValueLenPastTheLimit = false;
 
     /// <summary>
-    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with <c>prfHashMechanism</c> <c>CKM_SHA256_HMAC</c>, a MAC
-    /// and not a digest, answers <c>CKR_OK</c> and makes a key; <c>CKM_AES_ECB</c> there is refused. PKCS#11 v3.2
-    /// §6.62.2 makes prfHashMechanism "the base hash used for the HMAC", so §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
-    /// NssQuirkTests.HmacAsTheHkdfPrf_QuirkStillPresent fails once it is fixed.
+    /// False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with <c>prfHashMechanism</c> <c>CKM_SHA256_HMAC</c>, a MAC and
+    /// not a digest, answers <c>CKR_OK</c> and makes a key; <c>CKM_AES_ECB</c> there is refused. PKCS#11 v3.2 §6.62.2
+    /// makes prfHashMechanism "the base hash used for the HMAC", so §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>. Not yet
+    /// reported upstream (NSS Bugzilla). NssQuirkTests.HmacAsTheHkdfPrf_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssRefusesAnHmacAsTheHkdfPrf = false;
 
     /// <summary>False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> with a nine-byte
     /// <c>CKA_PUBLIC_EXPONENT</c> (2^64 + 65537) answers <c>CKR_ARGUMENTS_BAD</c>. PKCS#11 v3.2 §6.1.4: the exponent is
-    /// copied from the template, or refused with <c>CKR_TEMPLATE_INCONSISTENT</c>.</summary>
+    /// copied from the template, or refused with <c>CKR_TEMPLATE_INCONSISTENT</c>. Not yet reported upstream (NSS
+    /// Bugzilla).</summary>
     public const bool NssTakesOrRefusesALongRsaExponent = false;
 
-    /// <summary>False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> with <c>CKA_MODULUS_BITS</c> 2^32 + 2048
-    /// makes a 2048-bit key (the length is narrowed to 32 bits); softoken reports <c>ulMaxKeySize</c> 2^32 - 1.
-    /// PKCS#11 v3.2 §6.1.4, §5.1.6: a modulus above <c>ulMaxKeySize</c> is refused.</summary>
+    /// <summary>False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> with <c>CKA_MODULUS_BITS</c> 2^32 +
+    /// 2048 makes a 2048-bit key (the length is narrowed to 32 bits); softoken reports <c>ulMaxKeySize</c> 2^32 - 1.
+    /// PKCS#11 v3.2 §6.1.4, §5.1.6: a modulus above <c>ulMaxKeySize</c> is refused. Not yet reported upstream (NSS
+    /// Bugzilla).</summary>
     public const bool NssRefusesAnRsaModulusPastTheMaximum = false;
 
     /// <summary>False while <c>CKA_ALWAYS_SENSITIVE</c> or <c>CKA_NEVER_EXTRACTABLE</c> in the template of
     /// <c>C_CreateObject</c> or <c>C_GenerateKey</c> is taken. PKCS#11 v3.2 §4.11 footnotes 2 and 4, §4.1.1 point 3:
-    /// <c>CKR_ATTRIBUTE_READ_ONLY</c>.</summary>
+    /// <c>CKR_ATTRIBUTE_READ_ONLY</c>. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesProvenanceAttributesInATemplate = false;
 
     /// <summary>False while <c>C_SetAttributeValue</c> of a new <c>CKA_EC_POINT</c> on an EC public key answers
-    /// <c>CKR_OK</c>. PKCS#11 v3.2 §6.3.3 (no footnote 8), §4.1.2: <c>CKR_ATTRIBUTE_READ_ONLY</c>.</summary>
+    /// <c>CKR_OK</c>. PKCS#11 v3.2 §6.3.3 (no footnote 8), §4.1.2: <c>CKR_ATTRIBUTE_READ_ONLY</c>. Reported upstream by
+    /// others: bugzilla.mozilla.org bug 2102147, which has the same cause.</summary>
     public const bool NssKeepsTheEcPointReadOnly = false;
 
-    /// <summary>False while <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> with <c>CKA_UNIQUE_ID</c> in the private key's
-    /// template makes the pair (softoken has no <c>CKA_UNIQUE_ID</c>). PKCS#11 v3.2 §4.4.1 (the token assigns it, it may
-    /// not be given), §4.1.1 point 3: <c>CKR_ATTRIBUTE_READ_ONLY</c>.</summary>
+    /// <summary>False while <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> with <c>CKA_UNIQUE_ID</c> in the private
+    /// key's template makes the pair (softoken has no <c>CKA_UNIQUE_ID</c>). PKCS#11 v3.2 §4.4.1 (the token assigns it,
+    /// it may not be given), §4.1.1 point 3: <c>CKR_ATTRIBUTE_READ_ONLY</c>. Not yet reported upstream (NSS
+    /// Bugzilla).</summary>
     public const bool NssRefusesAUniqueIdInATemplate = false;
 
     /// <summary>False while softoken has no <c>CKA_COPYABLE</c>: an object created without it has none to read, and one
     /// created with <c>CKA_COPYABLE</c> FALSE lets <c>C_SetAttributeValue</c> set it back to TRUE. PKCS#11 v3.2 §4.4,
-    /// Table 19: <c>CKA_COPYABLE</c> defaults to TRUE and "can't be set to TRUE once it is set to FALSE". The storage-controls case reads CKA_COPYABLE with
-    /// CKA_MODIFIABLE and CKA_DESTROYABLE, so its other two checks do not run here either.</summary>
+    /// Table 19: <c>CKA_COPYABLE</c> defaults to TRUE and "can't be set to TRUE once it is set to FALSE". The
+    /// storage-controls case reads CKA_COPYABLE with CKA_MODIFIABLE and CKA_DESTROYABLE, so its other two checks do not
+    /// run here either. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssHasCkaCopyable = false;
 
     /// <summary>False while malformed attribute values are taken: <c>C_CreateObject</c> of a data object with a 4-byte
-    /// <c>CKA_TOKEN</c>, a <c>{NULL, 1}</c> <c>CKA_TOKEN</c> or a <c>{NULL, 16}</c> <c>CKA_VALUE</c> answers <c>CKR_OK</c>.
-    /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (or <c>CKR_ARGUMENTS_BAD</c>). The searches with
-    /// such values are handled as they should be. <c>C_SetAttributeValue</c> of a generic secret's <c>CKA_SIGN</c> as 4
-    /// bytes answers <c>CKR_OK</c> too (its <c>CKA_TOKEN</c> and <c>CKA_CLASS</c> are refused as read-only).</summary>
+    /// <c>CKA_TOKEN</c>, a <c>{NULL, 1}</c> <c>CKA_TOKEN</c> or a <c>{NULL, 16}</c> <c>CKA_VALUE</c> answers
+    /// <c>CKR_OK</c>. PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> (or <c>CKR_ARGUMENTS_BAD</c>).
+    /// The searches with such values are handled as they should be. <c>C_SetAttributeValue</c> of a generic secret's
+    /// <c>CKA_SIGN</c> as 4 bytes answers <c>CKR_OK</c> too (its <c>CKA_TOKEN</c> and <c>CKA_CLASS</c> are refused as
+    /// read-only). Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesMalformedAttributeValues = false;
 
     /// <summary>False while a template's <c>CKA_CLASS</c> and <c>CKA_KEY_TYPE</c> are not checked against the mechanism
@@ -498,20 +521,22 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> with <c>CKK_RSA</c> for the private key or <c>CKO_PRIVATE_KEY</c>
     /// for the public one, and <c>C_CreateObject</c> of a <c>CKO_SECRET_KEY</c> of type <c>CKK_EC</c> answer
     /// <c>CKR_OK</c>. PKCS#11 v3.2 §5.18.1, §5.18.2, §4.1.1 point 5: <c>CKR_TEMPLATE_INCONSISTENT</c>. A private key of
-    /// type <c>CKK_AES</c> is refused as it should be.</summary>
+    /// type <c>CKK_AES</c> is refused as it should be. Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssChecksTheTemplatesClassAndKeyType = false;
 
     /// <summary>False while <c>C_DeriveKey(CKM_HKDF_DERIVE)</c> with a template asking for <c>CKO_DATA</c> answers
     /// <c>CKR_TEMPLATE_INCOMPLETE</c>, though nothing is missing. PKCS#11 v3.2 §6.62.3 (the mechanism contributes a
-    /// secret key's class), §4.1.1 point 5: <c>CKR_TEMPLATE_INCONSISTENT</c> (or <c>CKR_ATTRIBUTE_VALUE_INVALID</c>).</summary>
+    /// secret key's class), §4.1.1 point 5: <c>CKR_TEMPLATE_INCONSISTENT</c> (or <c>CKR_ATTRIBUTE_VALUE_INVALID</c>).
+    /// Not yet reported upstream (NSS Bugzilla).</summary>
     public const bool NssRefusesADataObjectFromHkdfAsInconsistent = false;
 
     /// <summary>
     /// False while softoken does not enforce a wrapping key's templates: <c>C_WrapKey</c> under a KEK whose
-    /// <c>CKA_WRAP_TEMPLATE</c> asks for <c>CKA_SENSITIVE = TRUE</c> wraps a non-sensitive key, and <c>C_UnwrapKey</c> under a
-    /// KEK whose <c>CKA_UNWRAP_TEMPLATE</c> fixes an attribute makes a key with a template that contradicts it. PKCS#11 v3.2
-    /// §4.8: the wrap template must match the key to be wrapped, and the unwrap template is applied to the unwrapped key,
-    /// a conflict being <c>CKR_TEMPLATE_INCONSISTENT</c>. Seen on NSS 3.132 and 3.133.
+    /// <c>CKA_WRAP_TEMPLATE</c> asks for <c>CKA_SENSITIVE = TRUE</c> wraps a non-sensitive key, and <c>C_UnwrapKey</c>
+    /// under a KEK whose <c>CKA_UNWRAP_TEMPLATE</c> fixes an attribute makes a key with a template that contradicts it.
+    /// PKCS#11 v3.2 §4.8: the wrap template must match the key to be wrapped, and the unwrap template is applied to the
+    /// unwrapped key, a conflict being <c>CKR_TEMPLATE_INCONSISTENT</c>. Seen on NSS 3.132 and 3.133. Not yet reported
+    /// upstream (NSS Bugzilla).
     /// </summary>
     public const bool NssEnforcesTheKekTemplates = false;
 
@@ -522,7 +547,7 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// False while softoken refuses a <c>CKM_AES_CBC</c> <c>C_EncryptUpdate</c> whose input is not whole blocks, with
     /// <c>CKR_DATA_LEN_RANGE</c>, where the other tokens hold the partial block back for the next update. Only the
     /// whole message must be whole blocks; a caller streaming through <c>AesPkcs11</c> on NSS needs a buffer that is a
-    /// multiple of 16 bytes. Seen on NSS 3.132 and 3.133.
+    /// multiple of 16 bytes. Seen on NSS 3.132 and 3.133. Not yet reported upstream (NSS Bugzilla).
     /// </summary>
     public const bool NssBuffersAPartialCbcBlock = false;
 
@@ -540,8 +565,10 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while <c>CKM_MD2_HMAC</c> is RFC 2104 with a 64-byte block where MD2's is 16 (RFC 1319): freebl defines
-    /// <c>MD2_BLOCK_LENGTH</c> as 64 (<c>lib/freebl/blapit.h</c>), and softoken's HMAC pads the key to it. Seen on NSS 3.51
-    /// and the pinned NSS (CI run 43527188047). NssQuirkTests.Md2HmacBlockLength_QuirkStillPresent fails once it is fixed.
+    /// <c>MD2_BLOCK_LENGTH</c> as 64 (<c>lib/freebl/blapit.h</c>), and softoken's HMAC pads the key to it. Seen on NSS
+    /// 3.51 and the pinned NSS (CI run 43527188047). Reported upstream by others: bugzilla.mozilla.org bug 160161,
+    /// closed in 2022 on the belief that HMAC-MD2 had been removed. NssQuirkTests.Md2HmacBlockLength_QuirkStillPresent
+    /// fails once it is fixed.
     /// </summary>
     public const bool NssRunsMd2HmacOverItsBlockSize = false;
 
@@ -550,35 +577,39 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
         !NssRunsMd2HmacOverItsBlockSize && family == "MD2" ? "NSS pads an HMAC-MD2 key to a 64-byte block, not MD2's 16" : null;
 
     /// <summary>
-    /// False while <c>CKA_VALUE_LEN</c> of a key <c>CKM_CAMELLIA_KEY_GEN</c> makes cannot be read (<c>C_GetAttributeValue</c>
-    /// refuses it), where an AES or generic secret key made the same way gives its length. Softoken takes the length from
-    /// the template without keeping it as an attribute (<c>lib/softoken/pkcs11c.c</c>, <c>NSC_GenerateKey</c>). PKCS#11
-    /// v3.2 lists <c>CKA_VALUE_LEN</c> among a Camellia key's attributes. Seen on NSS 3.51 and the pinned NSS (CI run
-    /// 43527188047). NssQuirkTests.CamelliaValueLen_QuirkStillPresent fails once it is fixed.
+    /// False while <c>CKA_VALUE_LEN</c> of a key <c>CKM_CAMELLIA_KEY_GEN</c> makes cannot be read
+    /// (<c>C_GetAttributeValue</c> refuses it), where an AES or generic secret key made the same way gives its length.
+    /// Softoken takes the length from the template without keeping it as an attribute (<c>lib/softoken/pkcs11c.c</c>,
+    /// <c>NSC_GenerateKey</c>). PKCS#11 v3.2 lists <c>CKA_VALUE_LEN</c> among a Camellia key's attributes. Seen on NSS
+    /// 3.51 and the pinned NSS (CI run 43527188047). Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.CamelliaValueLen_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssReadsAGeneratedCamelliaKeysLength = false;
 
     /// <summary>
-    /// False while <c>CKM_EXTRACT_KEY_FROM_KEY</c> refuses, with <c>CKR_MECHANISM_PARAM_INVALID</c>, an extraction that runs
-    /// past the end of the base key: softoken requires the start byte plus the derived length (plus one byte when the
-    /// start bit is not on a byte boundary) to fit in the base key (<c>lib/softoken/pkcs11c.c</c>). PKCS#11 v3.2 wraps around
-    /// the end of the base key. NssQuirkTests.ExtractKeyFromKeyWrap_QuirkStillPresent fails once it is fixed.
+    /// False while <c>CKM_EXTRACT_KEY_FROM_KEY</c> refuses, with <c>CKR_MECHANISM_PARAM_INVALID</c>, an extraction that
+    /// runs past the end of the base key: softoken requires the start byte plus the derived length (plus one byte when
+    /// the start bit is not on a byte boundary) to fit in the base key (<c>lib/softoken/pkcs11c.c</c>). PKCS#11 v3.2
+    /// wraps around the end of the base key. Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.ExtractKeyFromKeyWrap_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssExtractsAroundTheEndOfTheKey = false;
 
     /// <summary>
-    /// False while a session key softoken generates has no <c>CKA_KEY_GEN_MECHANISM</c>: <c>C_GetAttributeValue</c> refuses
-    /// it, as softoken keeps the attribute only as a column of its token database (<c>lib/softoken/sdb.c</c>,
-    /// <c>sftkdb.c</c>) and never sets it on a key it makes. PKCS#11 v3.2: the attribute names the mechanism that generated
-    /// the key. NssQuirkTests.GeneratedKeyMechanism_QuirkStillPresent fails once it is fixed.
+    /// False while a session key softoken generates has no <c>CKA_KEY_GEN_MECHANISM</c>: <c>C_GetAttributeValue</c>
+    /// refuses it, as softoken keeps the attribute only as a column of its token database (<c>lib/softoken/sdb.c</c>,
+    /// <c>sftkdb.c</c>) and never sets it on a key it makes. PKCS#11 v3.2: the attribute names the mechanism that
+    /// generated the key. Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.GeneratedKeyMechanism_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssRecordsAGeneratedKeysMechanism = false;
 
     /// <summary>
-    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a 32-byte
-    /// AES key from 16 bytes of data answer <c>CKR_MECHANISM_PARAM_INVALID</c>, and make no key. PKCS#11 v3.2, "Key derivation by data encryption": "If the data is too short to make the requested key then the
-    /// mechanism returns CKR_DATA_LEN_RANGE". NssQuirkTests.ShortEncryptData_QuirkStillPresent
-    /// fails once it is fixed.
+    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a
+    /// 32-byte AES key from 16 bytes of data answer <c>CKR_MECHANISM_PARAM_INVALID</c>, and make no key. PKCS#11 v3.2,
+    /// "Key derivation by data encryption": "If the data is too short to make the requested key then the mechanism
+    /// returns CKR_DATA_LEN_RANGE". Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.ShortEncryptData_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssRefusesShortEncryptDataAsDataLenRange = false;
 
@@ -586,11 +617,11 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     public static bool ShortEncryptDataRefusalAvailable => NssAvailable && NssRefusesShortEncryptDataAsDataLenRange;
 
     /// <summary>
-    /// False while <c>C_Sign(CKM_DSA)</c> signs a digest of a length PKCS#11 v3.2 does not give the mechanism's input (33
-    /// bytes, under a 2048/256 key) with <c>CKR_OK</c>, and its signature verifies over the digest's first 32 bytes: the
-    /// digest is cut to the subprime's length. PKCS#11 v3.2, "DSA without hashing" (Table "DSA: Key And Data Length"): 20, 28,
-    /// 32, 48 or 64 bytes; §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. NssQuirkTests.DsaDigestLength_QuirkStillPresent fails once it
-    /// is fixed.
+    /// False while <c>C_Sign(CKM_DSA)</c> signs a digest of a length PKCS#11 v3.2 does not give the mechanism's input
+    /// (33 bytes, under a 2048/256 key) with <c>CKR_OK</c>, and its signature verifies over the digest's first 32
+    /// bytes: the digest is cut to the subprime's length. PKCS#11 v3.2, "DSA without hashing" (Table "DSA: Key And Data
+    /// Length"): 20, 28, 32, 48 or 64 bytes; §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. Not yet reported upstream (NSS
+    /// Bugzilla). NssQuirkTests.DsaDigestLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssHoldsDsaToItsDigestLengths = false;
 
@@ -599,10 +630,10 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while <c>C_GetOperationState</c> during a signature (<c>CKM_ECDSA_SHA256</c>, after a <c>C_SignUpdate</c>)
-    /// answers <c>CKR_OPERATION_NOT_INITIALIZED</c>: <c>NSC_GetOperationState</c> in <c>lib/softoken/pkcs11c.c</c> looks
-    /// for a digest context only. PKCS#11 v3.2 §5.6.6: a state the module cannot save is <c>CKR_STATE_UNSAVEABLE</c>;
-    /// <c>CKR_OPERATION_NOT_INITIALIZED</c> says no operation is active. NssQuirkTests.SigningStateUnsaveable_QuirkStillPresent
-    /// fails once it is fixed.
+    /// answers <c>CKR_OPERATION_NOT_INITIALIZED</c>: <c>NSC_GetOperationState</c> in <c>lib/softoken/pkcs11c.c</c>
+    /// looks for a digest context only. PKCS#11 v3.2 §5.6.6: a state the module cannot save is
+    /// <c>CKR_STATE_UNSAVEABLE</c>; <c>CKR_OPERATION_NOT_INITIALIZED</c> says no operation is active. Not yet reported
+    /// upstream (NSS Bugzilla). NssQuirkTests.SigningStateUnsaveable_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssReportsASigningStateAsUnsaveable = false;
 
@@ -611,11 +642,12 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while <c>C_CreateObject</c> of DSA domain parameters (<c>CKO_DOMAIN_PARAMETERS</c>, <c>CKK_DSA</c>, with
-    /// <c>CKA_PRIME</c>, <c>CKA_SUBPRIME</c> and <c>CKA_BASE</c> of 2048/256 parameters a DSA key pair is generated over)
-    /// answers <c>CKR_FUNCTION_FAILED</c>: without the vendor <c>CKA_NSS_PQG_SEED</c>, <c>sftk_handleDSAParameterObject</c>
-    /// in <c>lib/softoken/pkcs11.c</c> calls <c>PQG_VerifyParams</c> with no verification data, which
-    /// <c>lib/freebl/pqg.c</c> refuses as invalid arguments whatever the parameters. PKCS#11 v3.2, "DSA domain parameter objects": those three attributes make them.
-    /// NssQuirkTests.DsaDomainParameters_QuirkStillPresent fails once it is fixed.
+    /// <c>CKA_PRIME</c>, <c>CKA_SUBPRIME</c> and <c>CKA_BASE</c> of 2048/256 parameters a DSA key pair is generated
+    /// over) answers <c>CKR_FUNCTION_FAILED</c>: without the vendor <c>CKA_NSS_PQG_SEED</c>,
+    /// <c>sftk_handleDSAParameterObject</c> in <c>lib/softoken/pkcs11.c</c> calls <c>PQG_VerifyParams</c> with no
+    /// verification data, which <c>lib/freebl/pqg.c</c> refuses as invalid arguments whatever the parameters. PKCS#11
+    /// v3.2, "DSA domain parameter objects": those three attributes make them. Not yet reported upstream (NSS
+    /// Bugzilla). NssQuirkTests.DsaDomainParameters_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssMakesDsaDomainParametersFromTheirValues = false;
 
@@ -693,11 +725,12 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
 
     /// <summary>
     /// False while a key's own <c>CKA_ALLOWED_MECHANISMS</c> is not enforced: a key whose list names another mechanism,
-    /// or is empty, still encrypts, signs, derives, wraps and unwraps with the one it leaves out, and the list reads back as
-    /// set. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key"
+    /// or is empty, still encrypts, signs, derives, wraps and unwraps with the one it leaves out, and the list reads
+    /// back as set. PKCS#11 v3.2 §4.8 Table 26: the list names the mechanisms "allowed to be used with this key"
     /// (KeyCapabilityEnforcementTestCases.Assert_AllowedMechanisms_AreEnforced). A copy may also change the list
-    /// (ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange), which §4.1.3 forbids. Not yet reported
-    /// upstream. NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent fails once it is fixed.
+    /// (ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange), which §4.1.3 forbids. Reported upstream by
+    /// others: bugzilla.mozilla.org bug 1981031. NssQuirkTests.KeysAllowedMechanisms_QuirkStillPresent fails once it is
+    /// fixed.
     /// </summary>
     public const bool NssEnforcesTheKeysAllowedMechanisms = false;
 
@@ -728,25 +761,26 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     };
 
     /// <summary>
-    /// False while <c>C_CreateObject</c> stores a P-256 or P-521 public key whose <c>CKA_EC_PARAMS</c> OID claims a byte
-    /// more than follows (06 09 for P-256's eight bytes); it reads back as given. An unknown, truncated or unterminated
-    /// OID it refuses. PKCS#11 v3.2 §4.1.1: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. NssQuirkTests.EcParamsDerLength_QuirkStillPresent
-    /// fails once it is fixed.
+    /// False while <c>C_CreateObject</c> stores a P-256 or P-521 public key whose <c>CKA_EC_PARAMS</c> OID claims a
+    /// byte more than follows (06 09 for P-256's eight bytes); it reads back as given. An unknown, truncated or
+    /// unterminated OID it refuses. PKCS#11 v3.2 §4.1.1: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. Not yet reported upstream
+    /// (NSS Bugzilla). NssQuirkTests.EcParamsDerLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssChecksTheDerLengthOfCkaEcParams = false;
 
     /// <summary>
-    /// False while <c>C_CreateObject</c> stores an ML-KEM-768 or ML-DSA-65 public or private key whose
-    /// <c>CKA_VALUE</c> is one byte short or long, or is labelled with another parameter set's <c>CKA_PARAMETER_SET</c>.
-    /// FIPS 203 §8 and FIPS 204 §4 fix the lengths; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
-    /// NssQuirkTests.PqcKeyOfTheWrongLength_QuirkStillPresent fails once it is fixed.
+    /// False while <c>C_CreateObject</c> stores an ML-KEM-768 or ML-DSA-65 public or private key whose <c>CKA_VALUE</c>
+    /// is one byte short or long, or is labelled with another parameter set's <c>CKA_PARAMETER_SET</c>. FIPS 203 §8 and
+    /// FIPS 204 §4 fix the lengths; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. Not yet reported upstream
+    /// (NSS Bugzilla). NssQuirkTests.PqcKeyOfTheWrongLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool NssChecksTheLengthOfAPqcKey = false;
 
     /// <summary>
-    /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no point
-    /// (y = 2), or is the small-order identity. PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
-    /// NssQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it is fixed.
+    /// False while <c>C_CreateObject</c> stores an Ed25519 public key whose bare <c>CKA_EC_POINT</c> decodes to no
+    /// point (y = 2), or is the small-order identity. PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>.
+    /// Not yet reported upstream (NSS Bugzilla). NssQuirkTests.EdwardsPointOffTheCurve_QuirkStillPresent fails once it
+    /// is fixed.
     /// </summary>
     public const bool NssChecksAnImportedEdwardsPointIsOnTheCurve = false;
 
@@ -797,49 +831,53 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> for a generic secret with a <c>CKA_VALUE_LEN</c> of
     /// CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers <c>CKR_HOST_MEMORY</c>; it makes no key. PKCS#11 v3.2 §6.3.17,
     /// §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
-    /// NssQuirkTests.HugeEcdhKeyLength_QuirkStillPresent fails once it is fixed.</summary>
+    /// Not yet reported upstream (NSS Bugzilla). NssQuirkTests.HugeEcdhKeyLength_QuirkStillPresent fails once it is
+    /// fixed.</summary>
     public const bool NssRefusesAHugeEcdhKeyLengthAsInvalid = false;
 
     /// <summary>False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a template naming
     /// <c>CKA_VALUE_LEN</c> 32 answers <c>CKR_OK</c> and makes a 16-byte AES key. PKCS#11 v3.2 §5.18.4, §4.1:
-    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing (BL-219).
-    /// NssQuirkTests.UnwrapAsAnotherLength_QuirkStillPresent fails once it is fixed.</summary>
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code, making nothing (BL-219). Not yet reported upstream (NSS
+    /// Bugzilla). NssQuirkTests.UnwrapAsAnotherLength_QuirkStillPresent fails once it is fixed.</summary>
     public const bool NssChecksAnUnwrappedKeysLength = false;
 
-    /// <summary>False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> and <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> take
-    /// a 4-byte <c>CKA_TOKEN</c>, a CK_BBOOL of one byte, and make the key. PKCS#11 v3.2 §4.1.1 point 2:
-    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. NssQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.</summary>
+    /// <summary>False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> and <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c>
+    /// take a 4-byte <c>CKA_TOKEN</c>, a CK_BBOOL of one byte, and make the key. PKCS#11 v3.2 §4.1.1 point 2:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. Not yet reported upstream (NSS Bugzilla).
+    /// NssQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.</summary>
     public const bool NssRefusesAnOverlongKeyGenBool = false;
 
     /// <summary>False while <c>C_SignInit</c> or <c>C_VerifyInit</c> with <c>CKM_SHA256_HMAC</c> or <c>CKM_AES_CMAC</c>
     /// and an RSA key may end the process: the softoken calls an uninitialised destroy function, and answers
-    /// <c>CKR_KEY_SIZE_RANGE</c> or crashes depending on the heap (pkcs11-check 8df40df3). PKCS#11 v3.2 §5.1.6:
-    /// <c>CKR_KEY_TYPE_INCONSISTENT</c>. No tripwire: the call that would show the fix can crash the test host.</summary>
+    /// <c>CKR_KEY_SIZE_RANGE</c> or crashes depending on the heap (pkcs11-check 8df40df3). Not yet reported upstream
+    /// (NSS Bugzilla). PKCS#11 v3.2 §5.1.6: <c>CKR_KEY_TYPE_INCONSISTENT</c>. No tripwire: the call that would show the
+    /// fix can crash the test host.</summary>
     public const bool NssSurvivesAMacInitWithAnRsaKey = false;
 
     /// <summary>False while <c>C_SignInit</c> with <c>CKM_AES_MAC_GENERAL</c> or <c>CKM_DES3_MAC_GENERAL</c> and no
     /// parameter (a NULL <c>pParameter</c>, an <c>ulParameterLen</c> of 0) reads through the NULL: NSS 3.51 ends the
-    /// process on x64, and pkcs11-check found current NSS doing so on arm64 (2a0e9982). PKCS#11 v3.2 §5.1.6:
-    /// <c>CKR_MECHANISM_PARAM_INVALID</c> or <c>CKR_ARGUMENTS_BAD</c>. No tripwire: the call can crash the test host.</summary>
+    /// process on x64, and pkcs11-check found current NSS doing so on arm64 (2a0e9982). Not yet reported upstream (NSS
+    /// Bugzilla). PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c> or <c>CKR_ARGUMENTS_BAD</c>. No tripwire: the
+    /// call can crash the test host.</summary>
     public const bool NssSurvivesANullMacGeneralParameter = false;
 
     /// <summary>False while <c>NSC_GenerateKey</c> reads <c>CKA_VALUE_LEN</c> (and <c>CKA_KEY_TYPE</c>) as
     /// <c>*(CK_ULONG *)pValue</c> without checking <c>ulValueLen</c> (lib/softoken/pkcs11c.c): a 1-byte
-    /// <c>CKA_VALUE_LEN</c> is read 7 bytes past its end, which AddressSanitizer reports as a heap-buffer-overflow.
-    /// PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. No tripwire: outside AddressSanitizer the
-    /// answer depends on the bytes past the value.</summary>
+    /// <c>CKA_VALUE_LEN</c> is read 7 bytes past its end, which AddressSanitizer reports as a heap-buffer-overflow. Not
+    /// yet reported upstream (NSS Bugzilla). PKCS#11 v3.2 §4.1.1 point 2: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. No
+    /// tripwire: outside AddressSanitizer the answer depends on the bytes past the value.</summary>
     public const bool NssChecksAKeyGenUlongLength = false;
 
     // === Nested template read-back ===
 
     /// <summary>
-    /// False while softoken keeps <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> and <c>CKA_DERIVE_TEMPLATE</c> as the
-    /// opaque bytes of the creating call's <c>CK_ATTRIBUTE</c> array (the attributes are in <c>sdb.c</c>'s list, with no
-    /// handling of their members): a read back gives the members' types and lengths, but writes no member value, and
-    /// hands back the creating call's <c>pValue</c> pointers, long freed. PKCS#11 v3.2 §5.7.5: each member's value is
-    /// copied into the caller's buffer. The read ignores those pointers (it restores its own), so the values read as
-    /// zeros, a member's buffer too small for it is not reported (<c>CKR_OK</c>), and a search by the template, whose
-    /// bytes hold the searching call's own pointers, finds nothing.
+    /// False while softoken keeps <c>CKA_WRAP_TEMPLATE</c>, <c>CKA_UNWRAP_TEMPLATE</c> and <c>CKA_DERIVE_TEMPLATE</c>
+    /// as the opaque bytes of the creating call's <c>CK_ATTRIBUTE</c> array (the attributes are in <c>sdb.c</c>'s list,
+    /// with no handling of their members): a read back gives the members' types and lengths, but writes no member
+    /// value, and hands back the creating call's <c>pValue</c> pointers, long freed. PKCS#11 v3.2 §5.7.5: each member's
+    /// value is copied into the caller's buffer. The read ignores those pointers (it restores its own), so the values
+    /// read as zeros, a member's buffer too small for it is not reported (<c>CKR_OK</c>), and a search by the template,
+    /// whose bytes hold the searching call's own pointers, finds nothing. Not yet reported upstream (NSS Bugzilla).
     /// </summary>
     public const bool NssReadsBackANestedTemplate = false;
 
@@ -849,9 +887,11 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     // === C_*Init with a NULL mechanism (BL-225) ===
 
     /// <summary>
-    /// False while NSS softoken, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
-    /// v3.0 and later define as ending the active operation of that kind, with CKR_OPERATION_ACTIVE for a digest and CKR_MECHANISM_PARAM_INVALID for the others, and leaves the operation
-    /// active. NSS dereferences the NULL when no digest is active, so the case runs only with one active. Pinned by <c>NssQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// False while NSS softoken, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which
+    /// PKCS#11 v3.0 and later define as ending the active operation of that kind, with CKR_OPERATION_ACTIVE for a
+    /// digest and CKR_MECHANISM_PARAM_INVALID for the others, and leaves the operation active. Not yet reported
+    /// upstream (NSS Bugzilla). NSS dereferences the NULL when no digest is active, so the case runs only with one
+    /// active. Pinned by <c>NssQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
     /// </summary>
     public const bool NssEndsAnOperationOnANullMechanism = false;
 
@@ -862,9 +902,9 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     // === C_GetObjectSize of a handle that names nothing (BL-226) ===
 
     /// <summary>
-    /// False while softoken's <c>NSC_GetObjectSize</c> is a stub that answers CKR_OK and a size of 0 for any handle,
-    /// one that names no object included, where PKCS#11 v3.2 §5.7.4 has CKR_OBJECT_HANDLE_INVALID. Pinned by
-    /// <c>NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent</c>.
+    /// Not yet reported upstream (NSS Bugzilla). False while softoken's <c>NSC_GetObjectSize</c> is a stub that answers
+    /// CKR_OK and a size of 0 for any handle, one that names no object included, where PKCS#11 v3.2 §5.7.4 has
+    /// CKR_OBJECT_HANDLE_INVALID. Pinned by <c>NssQuirkTests.ObjectSizeOfNoObject_QuirkStillPresent</c>.
     /// </summary>
     public const bool NssChecksTheHandleInGetObjectSize = false;
 
@@ -873,8 +913,9 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while a <c>CKM_AES_CBC_PAD</c> or <c>CKM_DES3_CBC_PAD</c> <c>C_EncryptUpdate</c> whose output is its input
     /// buffer, as PKCS#11 v3.2 §5.8 allows, writes a wrong ciphertext and answers <c>CKR_OK</c> once the parts are not
-    /// whole blocks: the same parts through separate buffers give the right one. Whole-block parts in one buffer, and the
-    /// unpadded modes, are right. The data encrypted that way cannot be recovered.
+    /// whole blocks: the same parts through separate buffers give the right one. Whole-block parts in one buffer, and
+    /// the unpadded modes, are right. The data encrypted that way cannot be recovered. Not yet reported upstream (NSS
+    /// Bugzilla).
     /// </summary>
     public const bool NssEncryptsACbcPadPartInPlace = false;
 
