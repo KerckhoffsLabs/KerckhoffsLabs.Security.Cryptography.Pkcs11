@@ -215,15 +215,12 @@ public sealed class BackendWiringParityTests
             .ToDictionary(x => x.Case, x => x.Name);
         var offenders = new List<string>();
 
-        foreach (Type suite in wiring.Suites)
+        foreach (Type suite in wiring.Suites.Where(s => wiring.WrappedOn(s).Any(Backends.Contains)))
         {
             string[] wrappedOn = [.. wiring.WrappedOn(suite)];
-            if (!wrappedOn.Any(Backends.Contains)) continue;
 
-            foreach (string key in wiring.CasesOf(suite).Select(name => $"{suite.Name}.{name}"))
+            foreach (string key in wiring.CasesOf(suite).Select(name => $"{suite.Name}.{name}").Where(key => !onlyOn.ContainsKey(key)))
             {
-                if (onlyOn.ContainsKey(key)) continue;
-
                 if (groupOf.TryGetValue(key, out string? group))
                 {
                     string[] members = Variants.Single(v => v.Name == group).Cases;
