@@ -220,9 +220,8 @@ public sealed class BackendWiringParityTests
             string[] wrappedOn = [.. wiring.WrappedOn(suite)];
             if (!wrappedOn.Any(Backends.Contains)) continue;
 
-            foreach (string name in wiring.CasesOf(suite))
+            foreach (string key in wiring.CasesOf(suite).Select(name => $"{suite.Name}.{name}"))
             {
-                string key = $"{suite.Name}.{name}";
                 if (onlyOn.ContainsKey(key)) continue;
 
                 if (groupOf.TryGetValue(key, out string? group))
@@ -483,10 +482,10 @@ public sealed class BackendWiringParityTests
 
                 foreach (MethodBase method in type.GetMethods(All).Cast<MethodBase>().Concat(type.GetConstructors(All)))
                 {
-                    foreach (MethodBase target in LayerDependencies.IlReferences(method).OfType<MethodBase>()
-                        .Where(t => t.DeclaringType is { } d && suiteSet.Contains(d) && t.Name.StartsWith("Assert_", StringComparison.Ordinal)))
+                    foreach (string key in LayerDependencies.IlReferences(method).OfType<MethodBase>()
+                        .Where(t => t.DeclaringType is { } d && suiteSet.Contains(d) && t.Name.StartsWith("Assert_", StringComparison.Ordinal))
+                        .Select(t => $"{t.DeclaringType?.Name}.{t.Name}"))
                     {
-                        string key = $"{target.DeclaringType!.Name}.{target.Name}";
                         calledAnywhere.Add(key);
                         // A case calling a sibling helper is the suite's own structure, not a backend's wiring.
                         if (backend is not null)
