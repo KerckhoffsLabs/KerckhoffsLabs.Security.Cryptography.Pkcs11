@@ -538,7 +538,8 @@ public sealed class WolfPkcs11BackendFixture : IPkcs11Backend, IDisposable
     /// False while a <c>CKM_AES_CBC_PAD</c> <c>C_EncryptUpdate</c> whose output is its input buffer, as PKCS#11 v3.2
     /// §5.8 allows, writes a wrong ciphertext and answers <c>CKR_OK</c> once the parts are not whole blocks: the same
     /// parts through separate buffers give the right one. AES-CBC in whole blocks is right. The data encrypted that way
-    /// cannot be recovered. Not yet reported upstream.
+    /// cannot be recovered. Fixed upstream in b497ff2 (PR #288), not yet in the pinned version; the tripwire fails once
+    /// the bump takes it.
     /// </summary>
     public const bool WolfPkcs11EncryptsACbcPadPartInPlace = false;
 
