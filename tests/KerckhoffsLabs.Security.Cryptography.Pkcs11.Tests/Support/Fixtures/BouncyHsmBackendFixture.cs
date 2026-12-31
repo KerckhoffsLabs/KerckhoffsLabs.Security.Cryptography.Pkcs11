@@ -605,8 +605,8 @@ public sealed class BouncyHsmBackendFixture : IPkcs11Backend, IDisposable
     /// valid signature that begins with a zero byte verifies without it. RFC 8017 §8.2.2 step 1: a signature that is
     /// not k octets long is invalid, and PKCS#11 v3.2 §5.13 answers it with <c>CKR_SIGNATURE_LEN_RANGE</c>. It is the
     /// same integer, so this accepts no forgery, but a caller that checks the length against the BCL's sees two
-    /// answers. Not yet reported upstream. BouncyHsmQuirkTests.RsaSignatureWithoutItsLeadingZero_QuirkStillPresent
-    /// fails once it is fixed.
+    /// answers. Reported upstream: harrison314/BouncyHsm#206.
+    /// BouncyHsmQuirkTests.RsaSignatureWithoutItsLeadingZero_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool BouncyHsmRefusesAShortRsaSignature = false;
 
