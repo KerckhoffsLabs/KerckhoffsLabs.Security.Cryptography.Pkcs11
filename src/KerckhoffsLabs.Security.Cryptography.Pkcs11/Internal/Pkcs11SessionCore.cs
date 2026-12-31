@@ -1244,6 +1244,12 @@ internal sealed partial class Pkcs11SessionCore : IDisposable
     internal CKR LostTo => _lostTo;
 
     /// <summary>
+    /// Whether this session is closed (disposed) or lost: its session objects are gone (v3.2 <c>C_CloseSession</c>), and
+    /// their handle numbers may since name other objects. Read without the lock; neither state is ever undone.
+    /// </summary>
+    internal bool IsClosedOrLost => _disposed || _lostTo != CKR.CKR_OK;
+
+    /// <summary>
     /// Whether <paramref name="rv"/> says this session no longer exists on the module: a code with
     /// <see cref="Pkcs11ErrorTraits.InvalidatesSession"/> in <see cref="ExceptionMapper.Table"/>, which are
     /// <c>CKR_SESSION_CLOSED</c> or <c>CKR_SESSION_HANDLE_INVALID</c> (this session is closed),

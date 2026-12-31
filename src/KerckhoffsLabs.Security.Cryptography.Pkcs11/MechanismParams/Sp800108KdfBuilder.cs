@@ -108,9 +108,9 @@ public sealed class Sp800108KdfBuilder
     /// (<c>CK_SP800_108_KEY_HANDLE</c>), without the value ever leaving the token.
     /// </summary>
     /// <remarks>
-    /// <paramref name="key"/> must come from the session that performs the derive; it is resolved to
-    /// its object handle when the operation runs, and a disposed key or one from another session is
-    /// refused there.
+    /// <paramref name="key"/> must be on the token of the session that performs the derive; it is resolved to its
+    /// object handle when the operation runs, and a disposed key, or one of another token or module or of a closed
+    /// session, is refused there.
     /// </remarks>
     /// <param name="key">The key whose value is spliced in.</param>
     /// <returns>This builder, for chaining.</returns>

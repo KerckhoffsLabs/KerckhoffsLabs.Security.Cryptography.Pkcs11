@@ -73,9 +73,9 @@ public sealed class CkmHkdfParams : MechanismParameters
     /// the salt never leaves the token.
     /// </summary>
     /// <remarks>
-    /// <paramref name="saltKey"/> must come from the session that performs the derive; it is resolved
-    /// to its object handle when the operation runs, and a disposed key or one from another session
-    /// is refused there.
+    /// <paramref name="saltKey"/> must be on the token of the session that performs the derive; it is resolved to
+    /// its object handle when the operation runs, and a disposed key, or one of another token or module or of a
+    /// closed session, is refused there.
     /// </remarks>
     /// <param name="operation">Which HKDF step(s) to perform.</param>
     /// <param name="prfHashMechanism">The base hash of the HMAC PRF, such as <c>CKM_SHA256</c> (PKCS#11 v3.0 §2.43). Some tokens also take the <c>CKM_*_HMAC</c> mechanism, but one following the spec refuses it.</param>

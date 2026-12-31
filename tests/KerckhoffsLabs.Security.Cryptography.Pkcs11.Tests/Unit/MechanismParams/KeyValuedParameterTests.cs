@@ -16,11 +16,27 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Unit.MechanismParams
 [Collection(FakeModuleCollection.Name)]
 public sealed class KeyValuedParameterTests
 {
+    // A handle names the same object in every session of the application on the token (PKCS#11 v3.2 section 4.4), so a
+    // key opened through another session of the token is sent as it is.
     [Fact]
-    public void KeyFromAnotherSession_IsRefusedWhenMarshalled()
+    public void KeyFromAnotherSessionOfTheToken_IsMarshalled()
     {
         using var caller = new ParameterKeys();
         using var other = caller.OtherSession();
+        using var scope = caller.NewScope();
+
+        var block = (Pkcs11ParameterBlock)new HandlePairParams(other.Pair(0x11, 0x22)).BuildMarshalable(scope);
+
+        int word = UnmanagedMemory.NativeULongSize;
+        Assert.Equal(0x11UL, ReadWord(block.Pointer, 0, word));
+        Assert.Equal(0x22UL, ReadWord(block.Pointer, word, word));
+    }
+
+    [Fact]
+    public void KeyFromAnotherToken_IsRefusedWhenMarshalled()
+    {
+        using var caller = new ParameterKeys();
+        using var other = caller.OtherToken();
         var p = new CkmIke2PrfPlusDeriveParams(CKM.CKM_SHA256_HMAC, other.Secret(9), [0x01]);
         using var scope = caller.NewScope();
 
@@ -28,11 +44,25 @@ public sealed class KeyValuedParameterTests
         Assert.Equal("seedKey", e.ParamName);
     }
 
+    // A session object dies with its session, and its number may be given to another object: a key whose session has
+    // closed is refused through another, as it is through its own.
     [Fact]
-    public void KeyFromAnotherSession_IsRefusedBeforeTheDeriveReachesTheModule()
+    public void KeyOfAClosedSession_IsRefusedWhenMarshalled()
+    {
+        using var caller = new ParameterKeys();
+        var other = caller.OtherSession();
+        var p = new CkmIke2PrfPlusDeriveParams(CKM.CKM_SHA256_HMAC, other.Secret(9), [0x01]);
+        other.Dispose();
+        using var scope = caller.NewScope();
+
+        Assert.Throws<ObjectDisposedException>(() => p.BuildMarshalable(scope));
+    }
+
+    [Fact]
+    public void KeyFromAnotherToken_IsRefusedBeforeTheDeriveReachesTheModule()
     {
         using var caller = new ParameterKeys(CryptoPolicy.AllowInsecure);
-        using var other = caller.OtherSession();
+        using var other = caller.OtherToken();
         using var baseKey = caller.Secret(1);
 #pragma warning disable KLPKCS11009 // IKE PRF+ is legacy; the fixture's policy admits it so the call reaches marshalling.
         var mechanism = new Mechanism(CKM.CKM_IKE2_PRF_PLUS_DERIVE,
@@ -44,6 +74,27 @@ public sealed class KeyValuedParameterTests
         // here proves the refusal happened while marshalling, before anything was sent.
         var e = Assert.Throws<ArgumentException>(() => baseKey.Derive(mechanism, template));
         Assert.Equal("seedKey", e.ParamName);
+    }
+
+    // The HKDF salt key and the SP 800-108 spliced key, the parameter keys of the two common KDFs.
+    [Theory]
+    [InlineData("hkdf")]
+    [InlineData("sp800108")]
+    public void KdfParameterKeyFromAnotherToken_IsRefusedBeforeTheDeriveReachesTheModule(string kdf)
+    {
+        using var caller = new ParameterKeys(CryptoPolicy.AllowInsecure);
+        using var other = caller.OtherToken();
+        using var baseKey = caller.Secret(1);
+        Mechanism mechanism = kdf == "hkdf"
+            ? new Mechanism(CKM.CKM_HKDF_DERIVE,
+                CkmHkdfParams.WithSaltKey(HkdfOperation.ExtractAndExpand, CKM.CKM_SHA256, other.Secret(9)))
+            : new Mechanism(CKM.CKM_SP800_108_COUNTER_KDF,
+                CkmSp800108KdfParams.Counter(CKM.CKM_SHA256_HMAC).IterationCounter().Key(other.Secret(9)).Build());
+        using var template = ObjectTemplate.ForSecretKey(CKK.CKK_AES).ValueLen(32).Build();
+
+        // As above: only a refusal made while marshalling is an ArgumentException here.
+        var e = Assert.Throws<ArgumentException>(() => baseKey.Derive(mechanism, template));
+        Assert.Contains("another token", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -263,10 +314,10 @@ public sealed class KeyValuedParameterTests
     }
 
     [Fact]
-    public void ParameterWriterKey_RefusesAKeyFromAnotherSession()
+    public void ParameterWriterKey_RefusesAKeyFromAnotherToken()
     {
         using var caller = new ParameterKeys();
-        using var other = caller.OtherSession();
+        using var other = caller.OtherToken();
         using var scope = caller.NewScope();
 
         var e = Assert.Throws<ArgumentException>(() => new HandlePairParams(other.Pair(0x11, 0x22)).BuildMarshalable(scope));

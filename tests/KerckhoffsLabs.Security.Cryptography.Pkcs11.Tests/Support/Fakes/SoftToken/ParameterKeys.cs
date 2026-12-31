@@ -1,3 +1,4 @@
+using KerckhoffsLabs.Runtime.InteropServices;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Internal;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Native;
@@ -9,39 +10,48 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fakes.SoftTo
 /// A session over a fake module plus keys with chosen object handles, for tests that marshal
 /// key-valued mechanism parameters and assert the handle that lands in the struct. The keys are built
 /// through the internal <c>Pkcs11Key</c> constructor, so no token operation is needed, and
-/// <see cref="NewScope"/> binds the call scope to this session — the only session the keys
-/// resolve against.
+/// <see cref="NewScope"/> binds the call scope to this session. The keys resolve against any session of the same
+/// token (<see cref="OtherSession"/>), and are refused through one of another token (<see cref="OtherToken"/>).
 /// </summary>
 internal sealed class ParameterKeys : IDisposable
 {
     private readonly Pkcs11Library _library;
     private readonly bool _ownsLibrary;
+    private readonly ulong _slotId;
     private ulong _lastSessionId;
 
     public ParameterKeys(ICryptoPolicy? policy = null)
-        : this(new AttributeResponseModule(_ => (CKR.CKR_ATTRIBUTE_TYPE_INVALID, null)).Load(), ownsLibrary: true, sessionId: 1, policy)
+        : this(new AttributeResponseModule(_ => (CKR.CKR_ATTRIBUTE_TYPE_INVALID, null)).Load(), ownsLibrary: true, sessionId: 1, slotId: 0, policy)
     {
         _lastSessionId = 1;
     }
 
-    private ParameterKeys(Pkcs11Library library, bool ownsLibrary, ulong sessionId, ICryptoPolicy? policy)
+    private ParameterKeys(Pkcs11Library library, bool ownsLibrary, ulong sessionId, ulong slotId, ICryptoPolicy? policy)
     {
         _library = library;
         _ownsLibrary = ownsLibrary;
+        _slotId = slotId;
         var lowLevel = library.LowLevelLibrary!;
-        var slot = new Pkcs11Slot(library, slotId: 1);
-        var session = new Pkcs11SessionCore(lowLevel, slotId: default, sessionId, policy: policy);
+        var slot = new Pkcs11Slot(library, slotId);
+        var session = new Pkcs11SessionCore(lowLevel, (NativeCULong)slotId, sessionId, policy: policy);
         Session = new Pkcs11Session(library, slot, session);
     }
 
     public Pkcs11Session Session { get; }
 
     /// <summary>
-    /// Another session, with its own session, on the same module (only one fake module may be alive at
+    /// Another session of the same token, on the same module (only one fake module may be alive at
     /// a time), for keys that belong to a different session. Dispose it before this one.
     /// </summary>
     public ParameterKeys OtherSession(ICryptoPolicy? policy = null)
-        => new(_library, ownsLibrary: false, sessionId: ++_lastSessionId, policy);
+        => new(_library, ownsLibrary: false, sessionId: ++_lastSessionId, _slotId, policy);
+
+    /// <summary>
+    /// A session of another token (another slot) of the same module, for keys whose handles mean nothing through this
+    /// session. Dispose it before this one.
+    /// </summary>
+    public ParameterKeys OtherToken(ICryptoPolicy? policy = null)
+        => new(_library, ownsLibrary: false, sessionId: ++_lastSessionId, _slotId + 1, policy);
 
     /// <summary>A scope for a call made on this session.</summary>
     public MechanismParameterScope NewScope() => new SessionParameterScope(Session.Core);
