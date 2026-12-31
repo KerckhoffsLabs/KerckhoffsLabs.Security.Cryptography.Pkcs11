@@ -168,8 +168,9 @@ public sealed class FreeHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_CopyObject</c> of an AES key made without <c>CKA_DECRYPT</c>, whose template asks for
     /// <c>CKA_DECRYPT = TRUE</c>, answers <c>CKR_ATTRIBUTE_TYPE_INVALID</c>, a code for an attribute the object cannot
     /// have. The refusal itself is the spec's (§4.1.3); its code is <c>CKR_ATTRIBUTE_READ_ONLY</c> or
-    /// <c>CKR_TEMPLATE_INCONSISTENT</c> (PKCS#11 v3.2 §5.7.2), as FreeHSM answers a private key made public.
-    /// FreeHsmQuirkTests.CopyUsageRefusal_QuirkStillPresent fails once it is fixed.
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> (PKCS#11 v3.2 §5.7.2), as FreeHSM answers a private key made public. Not
+    /// reported upstream: a return-code difference only. FreeHsmQuirkTests.CopyUsageRefusal_QuirkStillPresent fails
+    /// once it is fixed.
     /// </summary>
     public const bool FreeHsmRefusesAUsageChangeInACopyAsReadOnly = false;
 
