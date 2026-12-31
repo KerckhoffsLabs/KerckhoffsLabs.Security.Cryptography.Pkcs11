@@ -130,8 +130,8 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// <summary>
     /// False while <c>C_GenerateKey</c> and <c>C_GenerateKeyPair</c> answer a template whose <c>CKA_CLASS</c> the
     /// mechanism does not make (<c>CKO_DATA</c> from <c>CKM_AES_KEY_GEN</c>, <c>CKO_PRIVATE_KEY</c> in the public
-    /// template of <c>CKM_EC_KEY_PAIR_GEN</c>) with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, where PKCS#11 v3.2 §5.18.1
-    /// and §5.18.2 answer <c>CKR_TEMPLATE_INCONSISTENT</c>. Nothing is created.
+    /// template of <c>CKM_EC_KEY_PAIR_GEN</c>) with <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, where PKCS#11 v3.2 §5.18.1 and
+    /// §5.18.2 answer <c>CKR_TEMPLATE_INCONSISTENT</c>. Nothing is created. Reported upstream: softhsm/SoftHSMv2#982.
     /// </summary>
     public const bool SoftHsmReportsAContradictoryClassAsInconsistent = false;
 
@@ -139,7 +139,7 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a blob that fails RFC 3394's integrity check answers
     /// <c>CKR_GENERAL_ERROR</c>: <c>UnwrapKeySym</c> in <c>src/lib/SoftHSM.cpp</c> reports any failed decryption so.
     /// PKCS#11 v3.2 §5.1.6 and §5.18.4: <c>CKR_WRAPPED_KEY_INVALID</c>. A blob of the wrong length is refused with
-    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c>, as it should be.
+    /// <c>CKR_WRAPPED_KEY_LEN_RANGE</c>, as it should be. Reported upstream: softhsm/SoftHSMv2#980.
     /// </summary>
     public const bool SoftHsmReportsATamperedKeyWrapBlobAsInvalid = false;
 
@@ -149,15 +149,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// around a 15-byte value becomes a 15-byte AES key. PKCS#11 v3.2 §6.7.1: an AES key is 16, 24 or 32 bytes, and
     /// §5.18.4 refuses a wrapped key whose value does not fit the template with <c>CKR_WRAPPED_KEY_INVALID</c>.
     /// SoftHSM2 rejects a bad block implicitly (OpenSSL), so it makes a key of some length for it too and tells no
-    /// fault from another. Not yet reported upstream. SoftHsmQuirkTests.UnwrappedAesKeyLength_QuirkStillPresent
-    /// fails once it is fixed.
+    /// fault from another. Reported upstream: softhsm/SoftHSMv2#974.
+    /// SoftHsmQuirkTests.UnwrappedAesKeyLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmChecksAnUnwrappedAesKeyLength = false;
 
     /// <summary>
     /// False while <c>C_UnwrapKey(CKM_RSA_PKCS_OAEP)</c> of a blob that is not the modulus's length answers
     /// <c>CKR_GENERAL_ERROR</c>: <c>UnwrapKeyAsym</c> in <c>src/lib/SoftHSM.cpp</c> does not check the length and
-    /// reports the failed decryption so. PKCS#11 v3.2 §5.1.6 and §5.18.4: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>.
+    /// reports the failed decryption so. PKCS#11 v3.2 §5.1.6 and §5.18.4: <c>CKR_WRAPPED_KEY_LEN_RANGE</c>. Reported
+    /// upstream: softhsm/SoftHSMv2#980.
     /// </summary>
     public const bool SoftHsmRefusesAnOaepBlobByItsLength = false;
 
@@ -183,9 +184,10 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool OverlongRawRsaDataAvailable => SoftHsmAvailable && !IsV240Leg;
 
     /// <summary>
-    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a 32-byte
-    /// AES key from 16 bytes of data answer <c>CKR_FUNCTION_FAILED</c>, and make no key. PKCS#11 v3.2, "Key derivation by data encryption": "If the data is too short to make the requested key then the
-    /// mechanism returns CKR_DATA_LEN_RANGE".
+    /// False while <c>C_DeriveKey(CKM_AES_ECB_ENCRYPT_DATA)</c> and <c>C_DeriveKey(CKM_AES_CBC_ENCRYPT_DATA)</c> of a
+    /// 32-byte AES key from 16 bytes of data answer <c>CKR_FUNCTION_FAILED</c>, and make no key. PKCS#11 v3.2, "Key
+    /// derivation by data encryption": "If the data is too short to make the requested key then the mechanism returns
+    /// CKR_DATA_LEN_RANGE". Reported upstream: softhsm/SoftHSMv2#981.
     /// </summary>
     public const bool SoftHsmRefusesShortEncryptDataAsDataLenRange = false;
 
@@ -193,10 +195,11 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool ShortEncryptDataRefusalAvailable => SoftHsmAvailable && SoftHsmRefusesShortEncryptDataAsDataLenRange;
 
     /// <summary>
-    /// False while <c>C_Sign(CKM_DSA)</c> signs a digest of a length PKCS#11 v3.2 does not give the mechanism's input (33
-    /// bytes, under a 2048/256 key) with <c>CKR_OK</c>, and its signature verifies over the digest's first 32 bytes: the
-    /// digest is cut to the subprime's length. PKCS#11 v3.2, "DSA without hashing" (Table "DSA: Key And Data
-    /// Length"): 20, 28, 32, 48 or 64 bytes; §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. Not yet reported upstream.
+    /// False while <c>C_Sign(CKM_DSA)</c> signs a digest of a length PKCS#11 v3.2 does not give the mechanism's input
+    /// (33 bytes, under a 2048/256 key) with <c>CKR_OK</c>, and its signature verifies over the digest's first 32
+    /// bytes: the digest is cut to the subprime's length. PKCS#11 v3.2, "DSA without hashing" (Table "DSA: Key And Data
+    /// Length"): 20, 28, 32, 48 or 64 bytes; §5.1.6: <c>CKR_DATA_LEN_RANGE</c>. Reported upstream:
+    /// softhsm/SoftHSMv2#976.
     /// </summary>
     public const bool SoftHsmHoldsDsaToItsDigestLengths = false;
 
@@ -217,14 +220,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// PKCS#11 v3.2 §6.13.7: a tag of 0 to 128 bits; §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>. Upstream #918 refuses
     /// an IV of length 0, a NULL <c>pIv</c> and a NULL <c>pAAD</c> behind a non-zero <c>ulAADLen</c> with
     /// <c>CKR_MECHANISM_PARAM_INVALID</c>; before it, the NULL pointers ended the process and the empty IV was taken.
+    /// Reported upstream: softhsm/SoftHSMv2#980.
     /// </summary>
     public const bool SoftHsmRefusesAnOutOfRangeGcmTagLengthAsInvalid = false;
 
     /// <summary>
-    /// False while <c>C_SignInit</c> and <c>C_VerifyInit(CKM_SHA256_RSA_PKCS_PSS)</c> refuse a <c>hashAlg</c> other than
-    /// <c>CKM_SHA256</c> with <c>CKR_ARGUMENTS_BAD</c> (the parameter check in <c>src/lib/SoftHSM.cpp</c>) and an
-    /// <c>sLen</c> too long for the key with <c>CKR_MECHANISM_INVALID</c> (the crypto layer's <c>signInit</c> refuses it,
-    /// <c>src/lib/crypto/OSSLRSA.cpp</c>). PKCS#11 v3.2 §6.1.9, §6.1.15 and §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
+    /// False while <c>C_SignInit</c> and <c>C_VerifyInit(CKM_SHA256_RSA_PKCS_PSS)</c> refuse a <c>hashAlg</c> other
+    /// than <c>CKM_SHA256</c> with <c>CKR_ARGUMENTS_BAD</c> (the parameter check in <c>src/lib/SoftHSM.cpp</c>) and an
+    /// <c>sLen</c> too long for the key with <c>CKR_MECHANISM_INVALID</c> (the crypto layer's <c>signInit</c> refuses
+    /// it, <c>src/lib/crypto/OSSLRSA.cpp</c>). PKCS#11 v3.2 §6.1.9, §6.1.15 and §5.1.6:
+    /// <c>CKR_MECHANISM_PARAM_INVALID</c>. Reported upstream: softhsm/SoftHSMv2#980.
     /// </summary>
     public const bool SoftHsmRefusesAnOutOfRangePssParameterAsInvalid = false;
 
@@ -232,10 +237,10 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     public static bool PssParameterRefusalAvailable => SoftHsmAvailable && SoftHsmRefusesAnOutOfRangePssParameterAsInvalid;
 
     /// <summary>
-    /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> with a peer value that is no point on the curve (1 KiB, or a DER
-    /// OCTET STRING whose length byte promises more bytes than follow) answers <c>CKR_GENERAL_ERROR</c>
+    /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> with a peer value that is no point on the curve (1 KiB, or a
+    /// DER OCTET STRING whose length byte promises more bytes than follow) answers <c>CKR_GENERAL_ERROR</c>
     /// (<c>deriveECDH</c> in <c>src/lib/SoftHSM.cpp</c> passes the bytes to the crypto layer unchecked). PKCS#11 v3.2
-    /// §6.3.16 and §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>.
+    /// §6.3.16 and §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>. Reported upstream: softhsm/SoftHSMv2#981.
     /// </summary>
     public const bool SoftHsmRefusesAMalformedEcdhPeerAsInvalid = false;
 
@@ -243,7 +248,8 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_DeriveKey(CKM_DH_PKCS_DERIVE)</c> answers <c>CKR_GENERAL_ERROR</c> for a peer value of 0, 1, p
     /// − 1, p or p + 1 on the RFC 3526 2048-bit group; an empty one is refused as it should be. Each is refused and
     /// makes no key. PKCS#11 v3.2 §5.1.6: <c>CKR_MECHANISM_PARAM_INVALID</c>, or <c>CKR_PUBLIC_KEY_INVALID</c> for the
-    /// other party's public key. SoftHsmQuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
+    /// other party's public key. Reported upstream: softhsm/SoftHSMv2#981.
+    /// SoftHsmQuirkTests.DhPeerOutOfRange_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmRefusesAnOutOfRangeDhPeerAsInvalid = false;
 
@@ -254,14 +260,15 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_DeriveKey(CKM_ECDH1_DERIVE)</c> on P-256 for a generic secret with <c>CKA_VALUE_LEN</c> 33, one
     /// byte more than the secret, answers <c>CKR_FUNCTION_FAILED</c>. PKCS#11 v3.2 §6.3.17 (the mechanism only
     /// truncates), §4.1 and §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
-    /// <c>CKR_KEY_SIZE_RANGE</c>.
+    /// <c>CKR_KEY_SIZE_RANGE</c>. Reported upstream: softhsm/SoftHSMv2#981.
     /// </summary>
     public const bool SoftHsmRefusesAnEcdhValueLenAboveTheSecret = false;
 
     /// <summary>
-    /// False while <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> with a <c>CKA_EC_PARAMS</c> OID that names no curve (the
-    /// P-256 OID with an arc added or its last arc dropped) answers <c>CKR_GENERAL_ERROR</c>. PKCS#11 v3.2 §5.1.6:
-    /// <c>CKR_CURVE_NOT_SUPPORTED</c> or <c>CKR_DOMAIN_PARAMS_INVALID</c> (or <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, §4.1).
+    /// False while <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> with a <c>CKA_EC_PARAMS</c> OID that names no curve
+    /// (the P-256 OID with an arc added or its last arc dropped) answers <c>CKR_GENERAL_ERROR</c>. PKCS#11 v3.2 §5.1.6:
+    /// <c>CKR_CURVE_NOT_SUPPORTED</c> or <c>CKR_DOMAIN_PARAMS_INVALID</c> (or <c>CKR_ATTRIBUTE_VALUE_INVALID</c>,
+    /// §4.1). Reported upstream: softhsm/SoftHSMv2#982.
     /// </summary>
     public const bool SoftHsmRefusesAnOidThatIsNoCurveAsNotSupported = false;
 
@@ -269,16 +276,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_GenerateKey(CKM_GENERIC_SECRET_KEY_GEN)</c> makes a key one byte longer than the
     /// <c>ulMaxKeySize</c> it reports (0x8000000 bits, so 16 MiB + 1 bytes). PKCS#11 v3.2 §6.8.3: the range is in bits;
     /// a length past it is <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or
-    /// <c>CKR_KEY_SIZE_RANGE</c>. 2^32 + 16 bytes is refused.
+    /// <c>CKR_KEY_SIZE_RANGE</c>. 2^32 + 16 bytes is refused. Reported upstream: softhsm/SoftHSMv2#978.
     /// </summary>
     public const bool SoftHsmBoundsAGenericSecretByItsMaximum = false;
 
     /// <summary>
     /// False while <c>C_GenerateKeyPair(CKM_RSA_PKCS_KEY_PAIR_GEN)</c> answers <c>CKR_GENERAL_ERROR</c> for a
-    /// <c>CKA_MODULUS_BITS</c> of 2^32 + 2048 and for a <c>CKA_PUBLIC_EXPONENT</c> of 2^64 + 65537. PKCS#11 v3.2 §6.1.4:
-    /// an exponent the implementation cannot use is <c>CKR_TEMPLATE_INCONSISTENT</c>; a size past ulMaxKeySize is
-    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c> (§4.1, §5.1.6).
-    /// ulMaxKeySize + 8 and the exponent 65539 pass.
+    /// <c>CKA_MODULUS_BITS</c> of 2^32 + 2048 and for a <c>CKA_PUBLIC_EXPONENT</c> of 2^64 + 65537. PKCS#11 v3.2
+    /// §6.1.4: an exponent the implementation cannot use is <c>CKR_TEMPLATE_INCONSISTENT</c>; a size past ulMaxKeySize
+    /// is <c>CKR_ATTRIBUTE_VALUE_INVALID</c>, <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c> (§4.1,
+    /// §5.1.6). ulMaxKeySize + 8 and the exponent 65539 pass. Reported upstream: softhsm/SoftHSMv2#982.
     /// </summary>
     public const bool SoftHsmRefusesAnRsaKeyGenAttributeAsInvalid = false;
 
@@ -286,7 +293,9 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while a destroyed key's handle as C_DeriveKey's base key (CKM_CONCATENATE_BASE_AND_DATA) answers
     /// <c>CKR_OBJECT_HANDLE_INVALID</c>. PKCS#11 v3.2 §5.1.6 gives <c>CKR_KEY_HANDLE_INVALID</c>; C_WrapKey's and
     /// C_UnwrapKey's roles get their own codes. Nothing is made either way, and the library raises
-    /// <c>Pkcs11ObjectException</c> for both. SoftHsmQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
+    /// <c>Pkcs11ObjectException</c> for both. Fixed upstream in softhsm/SoftHSMv2 PR #967 (reported in #955), not yet
+    /// in the pinned version; the tripwire fails once the bump takes it.
+    /// SoftHsmQuirkTests.DestroyedKeyRole_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmNamesADestroyedKeysRole = false;
 
@@ -298,21 +307,23 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     };
 
     /// <summary>
-    /// False while <c>C_CreateObject</c> stores an EC or Ed25519 public key without checking it: an unknown, truncated or
-    /// badly encoded <c>CKA_EC_PARAMS</c> OID, and a <c>CKA_EC_POINT</c> off the curve, one byte short, the point at
-    /// infinity, or an OCTET STRING whose length lies, are all taken (<c>P11Attributes.cpp</c> stores the bytes; nothing
-    /// decodes them until the key is used). PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or
+    /// False while <c>C_CreateObject</c> stores an EC or Ed25519 public key without checking it: an unknown, truncated
+    /// or badly encoded <c>CKA_EC_PARAMS</c> OID, and a <c>CKA_EC_POINT</c> off the curve, one byte short, the point at
+    /// infinity, or an OCTET STRING whose length lies, are all taken (<c>P11Attributes.cpp</c> stores the bytes;
+    /// nothing decodes them until the key is used). PKCS#11 v3.2 §4.1.1 and §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or
     /// <c>CKR_CURVE_NOT_SUPPORTED</c>. The key is refused at first use. ObjectConformanceTests_SoftHsm
-    /// .MalformedEcPublicKey_IsRefused fails once it is fixed.
+    /// .MalformedEcPublicKey_IsRefused fails once it is fixed. Reported upstream: softhsm/SoftHSMv2#973.
     /// </summary>
     public const bool SoftHsmValidatesAnImportedEcPublicKey = false;
 
     /// <summary>
     /// False while <c>C_CreateObject</c> of an ML-KEM or ML-DSA private key with a <c>CKA_VALUE</c> takes any
-    /// <c>CKA_SEED</c> beside it: one byte short or long, or the seed of another key. FIPS 203 §7.1 and FIPS 204 §6.1 fix
-    /// the seed's length (64 and 32 bytes) and the key it expands to; PKCS#11 v3.2 §5.7: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>
-    /// or <c>CKR_TEMPLATE_INCONSISTENT</c>. The key acts as its CKA_VALUE. SoftHSM makes no key from a seed alone
-    /// (<c>CKR_TEMPLATE_INCOMPLETE</c>). PqcImportTests_SoftHsm.PqcPrivateKey_BadSeed_IsRefused fails once it is fixed.
+    /// <c>CKA_SEED</c> beside it: one byte short or long, or the seed of another key. FIPS 203 §7.1 and FIPS 204 §6.1
+    /// fix the seed's length (64 and 32 bytes) and the key it expands to; PKCS#11 v3.2 §5.7:
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c> or <c>CKR_TEMPLATE_INCONSISTENT</c>. The key acts as its CKA_VALUE. SoftHSM
+    /// makes no key from a seed alone (<c>CKR_TEMPLATE_INCOMPLETE</c>).
+    /// PqcImportTests_SoftHsm.PqcPrivateKey_BadSeed_IsRefused fails once it is fixed. Reported upstream:
+    /// softhsm/SoftHSMv2#975.
     /// </summary>
     public const bool SoftHsmChecksTheSeedOfAnImportedPqcKey = false;
 
@@ -320,9 +331,9 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while an ML-KEM private key made by <c>C_CreateObject</c> from its <c>CKA_VALUE</c> alone (the FIPS 203
     /// decapsulation key, as ACVP publishes it) answers <c>C_DecapsulateKey</c> with <c>CKR_GENERAL_ERROR</c>, for a
     /// valid ciphertext as for a modified one; the same key made with its <c>CKA_SEED</c> beside it decapsulates.
-    /// PKCS#11 v3.2 §6.68.4 makes the seed optional. Found when RequireMlKemParameterSet learned that SoftHSM reports the
-    /// decapsulation key's size range, which had skipped every SoftHSM ML-KEM case. SoftHsmQuirkTests
-    /// .MlKemValueImport_QuirkStillPresent fails once it is fixed.
+    /// PKCS#11 v3.2 §6.68.4 makes the seed optional. Found when RequireMlKemParameterSet learned that SoftHSM reports
+    /// the decapsulation key's size range, which had skipped every SoftHSM ML-KEM case. Reported upstream:
+    /// softhsm/SoftHSMv2#975. SoftHsmQuirkTests .MlKemValueImport_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmDecapsulatesWithAKeyImportedFromItsValue = false;
 
@@ -549,33 +560,35 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while <c>C_DeriveKey</c> with <c>CKM_ECDH1_DERIVE</c> or <c>CKM_CONCATENATE_BASE_AND_DATA</c> for a
     /// generic secret with a <c>CKA_VALUE_LEN</c> of CK_ULONG_MAX, or of CK_ULONG_MAX / 8 + 1, answers
     /// <c>CKR_FUNCTION_FAILED</c>; it makes no key. PKCS#11 v3.2 §4.1, §5.1.6: <c>CKR_ATTRIBUTE_VALUE_INVALID</c>,
-    /// <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>.
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c> or <c>CKR_KEY_SIZE_RANGE</c>. Reported upstream: softhsm/SoftHSMv2#981.
     /// SoftHsmQuirkTests.HugeDerivedKeyLength_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmRefusesAHugeDerivedKeyLengthAsInvalid = false;
 
     /// <summary>
     /// False while <c>C_UnwrapKey(CKM_AES_KEY_WRAP)</c> of a 16-byte AES key's blob with a <c>CKK_DES3</c> or
-    /// <c>CKK_DES</c> template answers <c>CKR_OK</c> and makes a DES key of those 16 bytes. A DES3 key takes 24
-    /// bytes and a DES key 8: <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code (PKCS#11 v3.2 §5.18.4, §4.1),
-    /// making nothing. The same bytes end up under another primitive (Tookan §3.2; BL-219).
-    /// SoftHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
+    /// <c>CKK_DES</c> template answers <c>CKR_OK</c> and makes a DES key of those 16 bytes. A DES3 key takes 24 bytes
+    /// and a DES key 8: <c>CKR_WRAPPED_KEY_LEN_RANGE</c> or a template code (PKCS#11 v3.2 §5.18.4, §4.1), making
+    /// nothing. The same bytes end up under another primitive (Tookan §3.2; BL-219). Reported upstream:
+    /// softhsm/SoftHSMv2#974. SoftHsmQuirkTests.UnwrapAsAnotherShape_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmChecksAnUnwrappedKeysShape = false;
 
     /// <summary>
     /// False while <c>C_GenerateKey(CKM_AES_KEY_GEN)</c> and <c>C_GenerateKeyPair(CKM_EC_KEY_PAIR_GEN)</c> take a
     /// 4-byte <c>CKA_TOKEN</c>, a CK_BBOOL of one byte, and make the key. PKCS#11 v3.2 §4.1.1 point 2:
-    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. SoftHsmQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.
+    /// <c>CKR_ATTRIBUTE_VALUE_INVALID</c>. Reported upstream: softhsm/SoftHSMv2#977.
+    /// SoftHsmQuirkTests.OverlongKeyGenBool_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmRefusesAnOverlongKeyGenBool = false;
 
     // === C_*Init with a NULL mechanism (BL-225) ===
 
     /// <summary>
-    /// False while SoftHSM2, bound through its v3.x interface, answers a C_*Init with a NULL mechanism, which PKCS#11
-    /// v3.0 and later define as ending the active operation of that kind, with CKR_ARGUMENTS_BAD, and leaves the operation
-    /// active. Pinned by <c>SoftHsmQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
+    /// Reported upstream: softhsm/SoftHSMv2#979. False while SoftHSM2, bound through its v3.x interface, answers a
+    /// C_*Init with a NULL mechanism, which PKCS#11 v3.0 and later define as ending the active operation of that kind,
+    /// with CKR_ARGUMENTS_BAD, and leaves the operation active. Pinned by
+    /// <c>SoftHsmQuirkTests.NullMechanismInit_QuirkStillPresent</c>.
     /// </summary>
     public const bool SoftHsmEndsAnOperationOnANullMechanism = false;
 
@@ -589,14 +602,16 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// False while a search by <c>CKA_WRAP_TEMPLATE</c> or <c>CKA_UNWRAP_TEMPLATE</c> finds nothing, the key that holds
     /// that template included: the matching in <c>SoftHSM::C_FindObjectsInit</c> (<c>src/lib/SoftHSM.cpp</c>) compares
     /// boolean, <c>CK_ULONG</c> and byte-string attributes, and an attribute map ends the match. PKCS#11 v3.2 §5.7.8:
-    /// an object matches when it has every attribute of the template with the value given.
+    /// an object matches when it has every attribute of the template with the value given. Reported upstream:
+    /// softhsm/SoftHSMv2#1003.
     /// </summary>
     public const bool SoftHsmFindsAKeyByANestedTemplate = false;
 
     /// <summary>
     /// False while this process still logs in with the user PIN another process has changed, and is refused the new
     /// one: <c>Token::loginUser</c> (<c>src/lib/slot_mgr/Token.cpp</c>) checks the PIN against the key blob its
-    /// <c>SecureDataManager</c> read when the token was loaded. PKCS#11 v3.2 §5.6.3: the PIN is the token's.
+    /// <c>SecureDataManager</c> read when the token was loaded. PKCS#11 v3.2 §5.6.3: the PIN is the token's. Reported
+    /// upstream: softhsm/SoftHSMv2#1002.
     /// </summary>
     public const bool SoftHsmLogsInWithAPinAnotherProcessSet = false;
 
@@ -611,8 +626,8 @@ public sealed partial class SoftHsmBackendFixture : IPkcs11Backend, IDisposable
     /// another token: SoftHSM2's object handles are the module's, not the token's, and its attribute functions look a
     /// handle up without checking the object is on the session's token (<c>C_GetAttributeValue</c> in
     /// <c>src/lib/SoftHSM.cpp</c>). C_FindObjects keeps to the session's token. PKCS#11 v3.2 §5.6.1: a session is with
-    /// one token; another token's handle is <c>CKR_OBJECT_HANDLE_INVALID</c> there.
-    /// SoftHsmQuirkTests.ObjectOfAnotherToken_QuirkStillPresent fails once it is fixed.
+    /// one token; another token's handle is <c>CKR_OBJECT_HANDLE_INVALID</c> there. Reported upstream:
+    /// softhsm/SoftHSMv2#1005. SoftHsmQuirkTests.ObjectOfAnotherToken_QuirkStillPresent fails once it is fixed.
     /// </summary>
     public const bool SoftHsmKeepsEachTokensObjectsApart = false;
 
