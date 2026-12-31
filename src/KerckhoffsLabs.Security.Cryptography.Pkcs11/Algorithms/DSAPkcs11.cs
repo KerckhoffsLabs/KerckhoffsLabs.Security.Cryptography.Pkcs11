@@ -238,7 +238,7 @@ public sealed class DSAPkcs11 : DSA
         ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, data.Length);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
-        ThrowIfNoHashName(hashAlgorithm);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
 
         return _signer.Sign(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
@@ -257,7 +257,7 @@ public sealed class DSAPkcs11 : DSA
     public override bool TrySignData(
         ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, out int bytesWritten)
     {
-        ThrowIfNoHashName(hashAlgorithm);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
         return _signer.TrySign(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
     }
 
@@ -286,7 +286,7 @@ public sealed class DSAPkcs11 : DSA
     public override bool VerifyData(
         ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm)
     {
-        ThrowIfNoHashName(hashAlgorithm);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
         return VerifyDataOnToken(data, signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
@@ -301,23 +301,9 @@ public sealed class DSAPkcs11 : DSA
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
         ArgumentNullException.ThrowIfNull(signature);
-        ThrowIfNoHashName(hashAlgorithm);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
 
         return VerifyDataOnToken(data.AsSpan(offset, count), signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-    }
-
-    /// <inheritdoc/>
-    /// <remarks>Verifies on the token as <see cref="VerifyData(ReadOnlySpan{byte}, ReadOnlySpan{byte}, HashAlgorithmName)"/> does; a DER signature is converted to r‖s as <see cref="VerifySignatureCore"/> converts it.</remarks>
-    protected override bool VerifyDataCore(
-        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-        => VerifyDataOnToken(data, signature, hashAlgorithm, signatureFormat);
-
-    private bool VerifyDataOnToken(
-        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-    {
-        DssDataSigner.ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
-        return VerifyFormatted(mechanism, hash is null ? data : hash, signature, signatureFormat);
     }
 
     // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign
@@ -332,11 +318,17 @@ public sealed class DSAPkcs11 : DSA
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(signature);
-        ThrowIfNoHashName(hashAlgorithm);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
 
         GuardHash(hashAlgorithm, CryptoOperation.Verify);
         return VerifySignature(HashStream(data, hashAlgorithm), signature);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>Verifies on the token as <see cref="VerifyData(ReadOnlySpan{byte}, ReadOnlySpan{byte}, HashAlgorithmName)"/> does; a DER signature is converted to r‖s as <see cref="VerifySignatureCore"/> converts it.</remarks>
+    protected override bool VerifyDataCore(
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
+        => VerifyDataOnToken(data, signature, hashAlgorithm, signatureFormat);
 
     /// <inheritdoc/>
     protected override bool VerifyDataCore(
@@ -344,6 +336,14 @@ public sealed class DSAPkcs11 : DSA
     {
         GuardHash(hashAlgorithm, CryptoOperation.Verify);
         return VerifySignatureCore(HashStream(data, hashAlgorithm), signature, signatureFormat);
+    }
+
+    private bool VerifyDataOnToken(
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
+    {
+        DssDataSigner.ThrowIfUnknown(signatureFormat);
+        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
+        return VerifyFormatted(mechanism, hash is null ? data : hash, signature, signatureFormat);
     }
 
     // With every array and span overload above signing on its own, and the Stream verification overloads
@@ -401,14 +401,6 @@ public sealed class DSAPkcs11 : DSA
 
     // As the BCL: a missing name is an ArgumentNullException and an empty one an ArgumentException, both
     // naming hashAlgorithm rather than its Name.
-    private static void ThrowIfNoHashName(HashAlgorithmName hashAlgorithm)
-    {
-        if (hashAlgorithm.Name is null)
-            throw new ArgumentNullException(nameof(hashAlgorithm));
-        if (hashAlgorithm.Name.Length == 0)
-            throw new ArgumentException("The value cannot be an empty string.", nameof(hashAlgorithm));
-    }
-
     // The array and span overloads' hasher, for a token without the combined CKM_DSA_SHA* mechanism; the
     // caller has put the hash to the session's policy. .NET has no SHA-224 through any API, so without the
     // combined CKM_DSA_SHA224 mechanism a SHA-224 digest is the token's CKM_SHA224, as for the Stream overloads

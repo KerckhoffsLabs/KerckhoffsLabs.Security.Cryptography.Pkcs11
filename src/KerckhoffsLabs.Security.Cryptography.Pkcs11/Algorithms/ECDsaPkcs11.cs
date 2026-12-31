@@ -130,9 +130,30 @@ public sealed class ECDsaPkcs11 : ECDsa
         ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, data.Length);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
-        ArgumentException.ThrowIfNullOrEmpty(hashAlgorithm.Name, nameof(hashAlgorithm));
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
 
         return _signer.Sign(data.AsSpan(offset, count), hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+    }
+
+    // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign
+    // the digest with raw CKM_ECDSA. They hash here, with the direction, so that the protected HashData(Stream)
+    // override below is reached only by the non-virtual VerifyData(Stream, byte[], HashAlgorithmName), which
+    // cannot be overridden and goes straight to it — that override can then report Verify.
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Hashes the stream on the host and signs the digest with raw <c>CKM_ECDSA</c>: <c>C_Sign</c> takes the
+    /// message in one part, so it is not sent to the token. Use an array or span overload to hash on the token.
+    /// </remarks>
+    /// <exception cref="CryptoPolicyViolationException">Thrown when the wrapped key's session's <see cref="Pkcs11Session.Policy"/> refuses <paramref name="hashAlgorithm"/> for signing.</exception>
+    public override byte[] SignData(Stream data, HashAlgorithmName hashAlgorithm)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (string.IsNullOrEmpty(hashAlgorithm.Name))
+            throw new ArgumentException("Hash algorithm must be specified.", nameof(hashAlgorithm));
+
+        GuardWeakHash(hashAlgorithm, CryptoOperation.Sign);
+        return SignHash(base.HashData(data, hashAlgorithm));
     }
 
     /// <inheritdoc/>
@@ -153,7 +174,7 @@ public sealed class ECDsaPkcs11 : ECDsa
         HashAlgorithmName hashAlgorithm,
         out int bytesWritten)
     {
-        ArgumentException.ThrowIfNullOrEmpty(hashAlgorithm.Name, nameof(hashAlgorithm));
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
         return _signer.TrySign(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
     }
 
@@ -165,6 +186,14 @@ public sealed class ECDsaPkcs11 : ECDsa
     /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
     protected override byte[] SignDataCore(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
         => _signer.Sign(data, hashAlgorithm, signatureFormat);
+
+    /// <inheritdoc/>
+    /// <remarks>Hashes on the host, as <see cref="SignData(Stream, HashAlgorithmName)"/> does.</remarks>
+    protected override byte[] SignDataCore(Stream data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
+    {
+        GuardWeakHash(hashAlgorithm, CryptoOperation.Sign);
+        return SignHashCore(base.HashData(data, hashAlgorithm), signatureFormat);
+    }
 
     /// <inheritdoc/>
     /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
@@ -193,7 +222,7 @@ public sealed class ECDsaPkcs11 : ECDsa
         ReadOnlySpan<byte> signature,
         HashAlgorithmName hashAlgorithm)
     {
-        ArgumentException.ThrowIfNullOrEmpty(hashAlgorithm.Name, nameof(hashAlgorithm));
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
         return VerifyDataOnToken(data, signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
@@ -208,7 +237,7 @@ public sealed class ECDsaPkcs11 : ECDsa
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
         ArgumentNullException.ThrowIfNull(signature);
-        ArgumentException.ThrowIfNullOrEmpty(hashAlgorithm.Name, nameof(hashAlgorithm));
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
 
         return VerifyDataOnToken(data.AsSpan(offset, count), signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
@@ -227,25 +256,6 @@ public sealed class ECDsaPkcs11 : ECDsa
         DSASignatureFormat signatureFormat)
         => VerifyDataOnToken(data, signature, hashAlgorithm, signatureFormat);
 
-    // The verification path every data overload but the Stream ones takes.
-    private bool VerifyDataOnToken(
-        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-    {
-        DssDataSigner.ThrowIfUnknown(signatureFormat);
-        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
-        ReadOnlySpan<byte> input = hash is null ? data : hash;
-        if (signatureFormat == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
-            return HasSignatureLength(signature) && _key.Verify(mechanism, input, signature);
-
-        byte[]? ieee = _signatureFieldSize == 0 ? null : DssSignatureEncoding.DerToIeeeP1363(signature, _signatureFieldSize);
-        return ieee is not null && _key.Verify(mechanism, input, ieee);
-    }
-
-    // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign
-    // the digest with raw CKM_ECDSA. They hash here, with the direction, so that the protected HashData(Stream)
-    // override below is reached only by the non-virtual VerifyData(Stream, byte[], HashAlgorithmName), which
-    // cannot be overridden and goes straight to it — that override can then report Verify.
-
     /// <inheritdoc/>
     /// <remarks>Also reached by the non-virtual <c>VerifyData(Stream, byte[], HashAlgorithmName)</c>.</remarks>
     protected override bool VerifyDataCore(
@@ -258,28 +268,18 @@ public sealed class ECDsaPkcs11 : ECDsa
         return VerifyHashCore(base.HashData(data, hashAlgorithm), signature, signatureFormat);
     }
 
-    /// <inheritdoc/>
-    /// <remarks>
-    /// Hashes the stream on the host and signs the digest with raw <c>CKM_ECDSA</c>: <c>C_Sign</c> takes the
-    /// message in one part, so it is not sent to the token. Use an array or span overload to hash on the token.
-    /// </remarks>
-    /// <exception cref="CryptoPolicyViolationException">Thrown when the wrapped key's session's <see cref="Pkcs11Session.Policy"/> refuses <paramref name="hashAlgorithm"/> for signing.</exception>
-    public override byte[] SignData(Stream data, HashAlgorithmName hashAlgorithm)
+    // The verification path every data overload but the Stream ones takes.
+    private bool VerifyDataOnToken(
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        if (string.IsNullOrEmpty(hashAlgorithm.Name))
-            throw new ArgumentException("Hash algorithm must be specified.", nameof(hashAlgorithm));
+        DssDataSigner.ThrowIfUnknown(signatureFormat);
+        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
+        ReadOnlySpan<byte> input = hash is null ? data : hash;
+        if (signatureFormat == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
+            return HasSignatureLength(signature) && _key.Verify(mechanism, input, signature);
 
-        GuardWeakHash(hashAlgorithm, CryptoOperation.Sign);
-        return SignHash(base.HashData(data, hashAlgorithm));
-    }
-
-    /// <inheritdoc/>
-    /// <remarks>Hashes on the host, as <see cref="SignData(Stream, HashAlgorithmName)"/> does.</remarks>
-    protected override byte[] SignDataCore(Stream data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-    {
-        GuardWeakHash(hashAlgorithm, CryptoOperation.Sign);
-        return SignHashCore(base.HashData(data, hashAlgorithm), signatureFormat);
+        byte[]? ieee = _signatureFieldSize == 0 ? null : DssSignatureEncoding.DerToIeeeP1363(signature, _signatureFieldSize);
+        return ieee is not null && _key.Verify(mechanism, input, ieee);
     }
 
     // -----------------------------------------------------------------------

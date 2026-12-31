@@ -84,4 +84,17 @@ internal sealed class DssDataSigner(
         if (signatureFormat is not (DSASignatureFormat.IeeeP1363FixedFieldConcatenation or DSASignatureFormat.Rfc3279DerSequence))
             throw new CryptographicException($"Unknown signature format '{signatureFormat}'.");
     }
+
+    /// <summary>
+    /// Refuses a hash algorithm with no name as the BCL does, naming the <paramref name="hashAlgorithm"/> parameter:
+    /// <see cref="ArgumentNullException"/> for a <see langword="null"/> name, <see cref="ArgumentException"/> for an
+    /// empty one.
+    /// </summary>
+    internal static void ThrowIfNoHashName(HashAlgorithmName hashAlgorithm)
+    {
+        if (hashAlgorithm.Name is null)
+            throw new ArgumentNullException(nameof(hashAlgorithm));
+        if (hashAlgorithm.Name.Length == 0)
+            throw new ArgumentException("The value cannot be an empty string.", nameof(hashAlgorithm));
+    }
 }
