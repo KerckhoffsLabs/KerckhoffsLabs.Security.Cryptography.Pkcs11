@@ -368,7 +368,9 @@ internal static class TokenAdministrationTestCases
     /// the PINs then logs in, the winner's (or the old PIN, when none took). Each login is tried once, winners first,
     /// so a token that keeps its retry count locks no PIN before the right one is tried. A refusal may be
     /// <c>CKR_PIN_LOCKED</c> as well as <c>CKR_PIN_INCORRECT</c>: Craton HSM rate-limits PIN attempts, and answers
-    /// so within the backoff window that follows a wrong one (up to 5 s), where a login is tried again.
+    /// so within the backoff window that follows a wrong one (up to 5 s), where a login is tried again. Every session is
+    /// open before any logs in: the race under test is C_SetPIN's, and a session opened while another C_Login is under
+    /// way makes Craton HSM 0.11.6 undo that login (see the comment at the first barrier).
     /// </summary>
     internal static void Assert_ConcurrentSetPin_AtTheModule_Linearizes(IPkcs11Backend backend)
     {
@@ -386,9 +388,16 @@ internal static class TokenAdministrationTestCases
             NativeCULong session = OpenRawSession(lowLevel, slotId);
             try
             {
+                // Craton HSM 0.11.6's C_Login marks the token logged in, then moves the slot's sessions to the user
+                // state, and logs the token out again if one of them already is: one opened in between took the user
+                // state from the token at C_OpenSession (HsmCore::login, SessionManager::login_all). Every C_Login then
+                // answers CKR_USER_ALREADY_LOGGED_IN and the token is left public, so every C_SetPIN is
+                // CKR_USER_NOT_LOGGED_IN. 0.11.5 ignored login_all's error. Opening every session first keeps that
+                // race, which is not this case's, out of it.
+                Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)), "The racers did not all open a session.");
                 CKR login = lowLevel.C_Login(session, CKU.CKU_USER, oldPin);
                 Assert.True(login is CKR.CKR_OK or CKR.CKR_USER_ALREADY_LOGGED_IN, $"C_Login returned {login}.");
-                barrier.SignalAndWait(TimeSpan.FromSeconds(30));
+                Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)), "The racers did not all log in.");
                 answers[i] = lowLevel.C_SetPIN(session, oldPin, RacePins[i]);
             }
             finally
