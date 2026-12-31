@@ -29,6 +29,11 @@ public sealed class ObjectConformanceTests_WolfPkcs11(WolfPkcs11BackendFixture b
     public void CopyObject_Loosening_AnswersAsRecorded(string change) =>
         ObjectConformanceTestCases.Assert_CopyObject_Loosening_AnswersAsRecorded(_backend, change, refused: false);
 
+    // See WolfPkcs11BackendFixture.WolfPkcs11TakesAContextSpecificLogin.
+    [Fact(SkipUnless = nameof(WolfPkcs11BackendFixture.ContextLoginAvailable), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "wolfPKCS11 refuses CKA_ALWAYS_AUTHENTICATE = TRUE with CKR_ATTRIBUTE_VALUE_INVALID")]
+    public void CopyObject_AlwaysAuthenticateToPublic_IsRefused() =>
+        ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(_backend);
+
     [Theory(SkipUnless = nameof(WolfPkcs11BackendFixture.WolfPkcs11Available), SkipType = typeof(WolfPkcs11BackendFixture), Skip = "Requires " + nameof(WolfPkcs11BackendFixture.WolfPkcs11Available))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]
     public void CopyObject_CannotMakeThatChange(string change) => ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange(_backend, change);

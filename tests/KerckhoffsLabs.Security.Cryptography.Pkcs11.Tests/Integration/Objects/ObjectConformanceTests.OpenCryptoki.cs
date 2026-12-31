@@ -29,6 +29,15 @@ public sealed class ObjectConformanceTests_OpenCryptoki(OpenCryptokiBackendFixtu
     public void CopyObject_Loosening_AnswersAsRecorded(string change) =>
         ObjectConformanceTestCases.Assert_CopyObject_Loosening_AnswersAsRecorded(_backend, change, refused: false);
 
+    // See OpenCryptokiBackendFixture.OpenCryptokiRefusesAPublicAlwaysAuthenticateCopy.
+    [Fact(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
+    public void CopyObject_AlwaysAuthenticateToPublic_IsRefused()
+    {
+        if (!OpenCryptokiBackendFixture.OpenCryptokiRefusesAPublicAlwaysAuthenticateCopy)
+            Assert.Skip("opencryptoki makes a public, always-authenticate copy (OpenCryptokiBackendFixture.OpenCryptokiRefusesAPublicAlwaysAuthenticateCopy).");
+        ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(_backend);
+    }
+
     [Theory(SkipUnless = nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable), SkipType = typeof(OpenCryptokiBackendFixture), Skip = "Requires " + nameof(OpenCryptokiBackendFixture.OpenCryptokiAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]
     public void CopyObject_CannotMakeThatChange(string change) => ObjectConformanceTestCases.Assert_CopyObject_CannotMakeThatChange(_backend, change);

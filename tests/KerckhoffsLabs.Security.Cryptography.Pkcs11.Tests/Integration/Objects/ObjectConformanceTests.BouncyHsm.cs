@@ -1,5 +1,6 @@
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Common;
 using KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Support.Fixtures;
+using Xunit.Sdk;
 
 namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Tests.Integration.Objects;
 
@@ -29,6 +30,16 @@ public sealed class ObjectConformanceTests_BouncyHsm(BouncyHsmBackendFixture bac
     [MemberData(nameof(ObjectConformanceTestCases.CopyLooseningChanges), MemberType = typeof(ObjectConformanceTestCases))]
     public void CopyObject_Loosening_AnswersAsRecorded(string change) =>
         ObjectConformanceTestCases.Assert_CopyObject_Loosening_AnswersAsRecorded(_backend, change, refused: change == "CKA_PRIVATE to false");
+
+    // On the qualified-area token, which marks a private, sign-only key always-authenticate itself: see
+    // BouncyHsmBackendFixture.BouncyHsmTakesAlwaysAuthenticateInATemplate.
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void CopyObject_AlwaysAuthenticateToPublic_IsRefused()
+    {
+        BouncyHsmQualifiedAreaToken token = _backend.QualifiedAreaToken
+            ?? throw SkipException.ForSkip(_backend.QualifiedAreaUnavailableReason ?? "BouncyHsm's qualified-area token is not set up.");
+        ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(token, tokenMarksTheKey: true);
+    }
 
     [Theory(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
     [MemberData(nameof(ObjectConformanceTestCases.CopyChangesNotAllowed), MemberType = typeof(ObjectConformanceTestCases))]

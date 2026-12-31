@@ -62,6 +62,102 @@ public sealed class Pkcs11SessionCoreObjectsTests
         Assert.ThrowsAny<Pkcs11Exception>(() => s.GetObjectSize(new ObjectHandle(1)));
     }
 
+    // === CopyObject of an always-authenticate key ============================
+
+    /// <summary>
+    /// The original (handle 1) answers <see cref="AlwaysAuthenticate"/> for <c>CKA_ALWAYS_AUTHENTICATE</c>, or
+    /// <see cref="ReadRv"/> when that is not CKR_OK; <see cref="Copies"/> counts the <c>C_CopyObject</c> calls that reach it.
+    /// </summary>
+    private sealed class AlwaysAuthenticateCopyFake : SessionTestModule
+    {
+        public CKR ReadRv = CKR.CKR_OK;
+        public byte AlwaysAuthenticate = 1;
+        public int Copies;
+
+        protected override CKR C_CopyObject(NativeCULong session, NativeCULong objectId, CK_ATTRIBUTE[] template, ref NativeCULong newObjectId)
+        { Copies++; newObjectId = (NativeCULong)0x99UL; return CKR.CKR_OK; }
+
+        protected override unsafe CKR C_GetAttributeValue(NativeCULong session, NativeCULong objectHandle, Span<CK_ATTRIBUTE> template)
+        {
+            if (ReadRv != CKR.CKR_OK)
+            {
+                template[0].valueLen = NativeCULong.MaxValue;
+                return ReadRv;
+            }
+            if (template[0].value != IntPtr.Zero)
+                *(byte*)template[0].value = AlwaysAuthenticate;
+            template[0].valueLen = (NativeCULong)1UL;
+            return CKR.CKR_OK;
+        }
+    }
+
+    // CKA_ALWAYS_AUTHENTICATE "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), so a
+    // copy template that makes such a key public is inconsistent (§5.7.2): the library refuses it before the token sees it.
+    [Fact]
+    public void CopyObject_MakingAnAlwaysAuthenticateKeyPublic_IsRefusedBeforeTheToken()
+    {
+        using var fake = new AlwaysAuthenticateCopyFake();
+        using var s = fake.CreateSession(SessionId);
+        using var attrPublic = new ObjectAttribute(CKA.CKA_PRIVATE, false);
+
+        var ex = Assert.ThrowsAny<Pkcs11Exception>(() => s.CopyObject(new ObjectHandle(1), [attrPublic]));
+
+        Assert.Equal(CKR.CKR_TEMPLATE_INCONSISTENT, ex.ReturnValue);
+        Assert.Equal(Pkcs11ErrorOrigin.Library, ex.Origin);
+        Assert.Equal(0, fake.Copies);
+    }
+
+    // Every CKA_PRIVATE entry counts: an earlier TRUE does not hide a later FALSE.
+    [Fact]
+    public void CopyObject_APublicEntryAfterAPrivateOne_IsStillRefused()
+    {
+        using var fake = new AlwaysAuthenticateCopyFake();
+        using var s = fake.CreateSession(SessionId);
+        using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, true);
+        using var attrPublic = new ObjectAttribute(CKA.CKA_PRIVATE, false);
+
+        var ex = Assert.ThrowsAny<Pkcs11Exception>(() => s.CopyObject(new ObjectHandle(1), [attrPrivate, attrPublic]));
+
+        Assert.Equal(CKR.CKR_TEMPLATE_INCONSISTENT, ex.ReturnValue);
+        Assert.Equal(Pkcs11ErrorOrigin.Library, ex.Origin);
+        Assert.Equal(0, fake.Copies);
+    }
+
+    // A key without CKA_ALWAYS_AUTHENTICATE may be made public in a copy (§4.4); so may an object that lacks the
+    // attribute or will not reveal it, which the token judges.
+    [Theory]
+    [InlineData(CKR.CKR_OK)]
+    [InlineData(CKR.CKR_ATTRIBUTE_TYPE_INVALID)]
+    [InlineData(CKR.CKR_ATTRIBUTE_SENSITIVE)]
+    public void CopyObject_MakingAnotherObjectPublic_ReachesTheToken(CKR read)
+    {
+        using var fake = new AlwaysAuthenticateCopyFake { AlwaysAuthenticate = 0, ReadRv = read };
+        using var s = fake.CreateSession(SessionId);
+        using var attrPublic = new ObjectAttribute(CKA.CKA_PRIVATE, false);
+
+        Assert.Equal(0x99UL, s.CopyObject(new ObjectHandle(1), [attrPublic]).ObjectId);
+        Assert.Equal(1, fake.Copies);
+        Assert.Equal(1, fake.CallCount("C_GetAttributeValue"));
+    }
+
+    // A template that keeps the copy private, or also clears CKA_ALWAYS_AUTHENTICATE, is the token's to judge, and
+    // costs no read.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void CopyObject_AConsistentTemplate_ReachesTheTokenWithoutARead(bool keepsPrivate, bool clearsAlwaysAuthenticate)
+    {
+        using var fake = new AlwaysAuthenticateCopyFake();
+        using var s = fake.CreateSession(SessionId);
+        using var attrPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, keepsPrivate);
+        using var attrAlwaysAuth = new ObjectAttribute(CKA.CKA_ALWAYS_AUTHENTICATE, false);
+        List<ObjectAttribute> template = clearsAlwaysAuthenticate ? [attrPrivate, attrAlwaysAuth] : [attrPrivate];
+
+        Assert.Equal(0x99UL, s.CopyObject(new ObjectHandle(1), template).ObjectId);
+        Assert.Equal(1, fake.Copies);
+        Assert.Equal(0, fake.CallCount("C_GetAttributeValue"));
+    }
+
     // === SetAttributeValue ==================================================
 
     [Fact]

@@ -622,6 +622,104 @@ internal static class ObjectConformanceTestCases
         });
     }
 
+    // CKA_ALWAYS_AUTHENTICATE "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (§4.10, private key
+    // objects). A copy may change CKA_PRIVATE (§4.4), but a template value "incompatible with other existing attributes
+    // of the object" fails the call with CKR_TEMPLATE_INCONSISTENT, and a call that "cannot support the precise
+    // template supplied to it" fails "without creating any object" (§5.7.2). So C_CopyObject of a private,
+    // always-authenticate P-256 key with { CKA_PRIVATE = FALSE } is refused and makes nothing. CKR_ATTRIBUTE_READ_ONLY
+    // and CKR_ACTION_PROHIBITED, the answers of a token that will not change the attribute in a copy (§4.1.3, footnote 8 of
+    // the common attribute tables), are refusals too. A CKR_OK is a departure whatever the copy holds; it is described by what the copy
+    // reads back: a public, always-authenticate key, a copy still private (the template ignored), or one whose
+    // CKA_ALWAYS_AUTHENTICATE was cleared on the quiet. The copy goes through the raw dispatch, so the module's answer
+    // is the one seen, not the library's. tokenMarksTheKey leaves CKA_ALWAYS_AUTHENTICATE out of the template, for a
+    // token that sets it itself on a private, sign-only, sensitive and unextractable key and refuses it in a template
+    // (BouncyHsm's qualified area). A token that makes no always-authenticate key skips the case.
+    internal static void Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(IPkcs11Backend backend, bool tokenMarksTheKey = false)
+    {
+        backend.RequireMechanism(CKM.CKM_EC_KEY_PAIR_GEN);
+        WithSession(backend, session =>
+        {
+            string label = $"kl-aa-copy-{Guid.NewGuid():N}";
+            using var attrLabel = new ObjectAttribute(CKA.CKA_LABEL, label);
+            using var pubParams = new ObjectAttribute(CKA.CKA_EC_PARAMS, TestKeys.EcP256Oid);
+            using var pubToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var pubVerify = new ObjectAttribute(CKA.CKA_VERIFY, true);
+            using var privToken = new ObjectAttribute(CKA.CKA_TOKEN, false);
+            using var privPrivate = new ObjectAttribute(CKA.CKA_PRIVATE, true);
+            using var privSign = new ObjectAttribute(CKA.CKA_SIGN, true);
+            using var privSensitive = new ObjectAttribute(CKA.CKA_SENSITIVE, true);
+            using var privExtractable = new ObjectAttribute(CKA.CKA_EXTRACTABLE, false);
+            using var privAlwaysAuth = new ObjectAttribute(CKA.CKA_ALWAYS_AUTHENTICATE, true);
+            List<ObjectAttribute> privateTemplate = [privToken, privPrivate, privSign, privSensitive, privExtractable, attrLabel];
+            if (!tokenMarksTheKey)
+                privateTemplate.Add(privAlwaysAuth);
+
+            ObjectHandle pub, priv;
+            try
+            {
+                session.GenerateKeyPair(new Mechanism(CKM.CKM_EC_KEY_PAIR_GEN), [pubParams, pubToken, pubVerify], privateTemplate, out pub, out priv);
+            }
+            catch (Pkcs11Exception ex) when (!tokenMarksTheKey)
+            {
+                Assert.Skip($"The module makes no P-256 key with CKA_ALWAYS_AUTHENTICATE = TRUE ({ex.ReturnValue}).");
+                return;
+            }
+
+            ObjectHandle? copy = null;
+            try
+            {
+                using (var generated = session.GetAttributeValue(priv, [CKA.CKA_PRIVATE, CKA.CKA_ALWAYS_AUTHENTICATE]))
+                {
+                    if (generated[1].CannotBeRead || !generated[1].GetValueAsBool())
+                        Assert.Skip("The module made the key without CKA_ALWAYS_AUTHENTICATE = TRUE.");
+                    if (generated[0].CannotBeRead || !generated[0].GetValueAsBool())
+                        Assert.Skip("The module made an always-authenticate key that is not CKA_PRIVATE = TRUE.");
+                }
+                int before = session.FindAllObjects([attrLabel]).Count;
+
+                using var attrPublic = new ObjectAttribute(CKA.CKA_PRIVATE, false);
+                using TemplateLease template = TemplateLease.Of([attrPublic]);
+                CKR rv = backend.Library.LowLevelLibrary!.C_CopyObject((NativeCULong)session.SessionId, (NativeCULong)priv.ObjectId,
+                    template.Template, out NativeCULong copyId);
+                if (rv == CKR.CKR_OK)
+                    copy = new ObjectHandle((ulong)copyId);
+
+                using (var original = session.GetAttributeValue(priv, [CKA.CKA_PRIVATE, CKA.CKA_ALWAYS_AUTHENTICATE]))
+                {
+                    Assert.True(original[0].GetValueAsBool() && original[1].GetValueAsBool(),
+                        $"C_CopyObject changed the original to CKA_PRIVATE = {original[0].GetValueAsBool()}, " +
+                        $"CKA_ALWAYS_AUTHENTICATE = {original[1].GetValueAsBool()}.");
+                }
+
+                if (copy is { } handle)
+                {
+                    using var read = session.GetAttributeValue(handle, [CKA.CKA_PRIVATE, CKA.CKA_ALWAYS_AUTHENTICATE]);
+                    bool copyPrivate = read[0].CannotBeRead || read[0].GetValueAsBool();
+                    bool copyAlwaysAuth = !read[1].CannotBeRead && read[1].GetValueAsBool();
+                    string what = (copyPrivate, copyAlwaysAuth) switch
+                    {
+                        (false, true) => "made a public, always-authenticate copy",
+                        (true, _) => $"made a copy that is still CKA_PRIVATE = TRUE (CKA_ALWAYS_AUTHENTICATE = {copyAlwaysAuth}), ignoring the template",
+                        (false, false) => "made a public copy whose CKA_ALWAYS_AUTHENTICATE it cleared",
+                    };
+                    Assert.Fail($"C_CopyObject with CKA_PRIVATE = FALSE of an always-authenticate key answered CKR_OK and {what}.");
+                }
+
+                Assert.True(rv is CKR.CKR_TEMPLATE_INCONSISTENT or CKR.CKR_ATTRIBUTE_READ_ONLY or CKR.CKR_ACTION_PROHIBITED,
+                    $"C_CopyObject with CKA_PRIVATE = FALSE of an always-authenticate key was refused with {rv}.");
+                int after = session.FindAllObjects([attrLabel]).Count;
+                Assert.True(after == before, $"A refused C_CopyObject ({rv}) left {after - before} object(s) behind.");
+            }
+            finally
+            {
+                if (copy is { } made)
+                    session.DestroyObject(made);
+                session.DestroyObject(priv);
+                session.DestroyObject(pub);
+            }
+        });
+    }
+
     // === Provenance ============================================================
 
     // A module derives CKA_ALWAYS_SENSITIVE, CKA_NEVER_EXTRACTABLE and CKA_KEY_GEN_MECHANISM (§4.7): a key it

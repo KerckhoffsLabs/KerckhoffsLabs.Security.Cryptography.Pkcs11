@@ -234,4 +234,15 @@ public sealed class Tpm2Pkcs11QuirkTests(Tpm2Pkcs11BackendFixture backend)
             $"A token object another process makes is now found here ({failure?.Message ?? "the case passes"}): set " +
             "Tpm2Pkcs11BackendFixture.Tpm2Pkcs11SeesAnotherProcessesTokenObjects to true and delete this test.");
     }
+
+    [Fact(SkipUnless = nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available), SkipType = typeof(Tpm2Pkcs11BackendFixture), Skip = "Requires " + nameof(Tpm2Pkcs11BackendFixture.Tpm2Pkcs11Available))]
+    public void PublicAlwaysAuthenticateCopy_QuirkStillPresent()
+    {
+        Exception? failure = Record.Exception(() => ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused(_backend));
+        if (failure is SkipException)
+            throw failure;
+        Assert.True(failure is XunitException && failure.Message.Contains("made a public, always-authenticate copy", StringComparison.Ordinal),
+            $"C_CopyObject no longer makes a public copy of an always-authenticate key ({failure?.Message ?? "the case passes"}): set " +
+            "Tpm2Pkcs11BackendFixture.Tpm2Pkcs11RefusesAPublicAlwaysAuthenticateCopy to true and delete this test.");
+    }
 }

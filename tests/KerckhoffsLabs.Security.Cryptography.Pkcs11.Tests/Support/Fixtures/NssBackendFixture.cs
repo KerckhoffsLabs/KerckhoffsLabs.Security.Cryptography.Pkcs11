@@ -877,6 +877,20 @@ public sealed class NssBackendFixture : IPkcs11Backend, IDisposable
     /// unpadded modes, are right. The data encrypted that way cannot be recovered.
     /// </summary>
     public const bool NssEncryptsACbcPadPartInPlace = false;
+
+    /// <summary>
+    /// False while <c>C_CopyObject</c> of a private key with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c>, with the template
+    /// <c>{ CKA_PRIVATE = FALSE }</c>, answers <c>CKR_OK</c> and makes a public, always-authenticate copy:
+    /// <c>NSC_CopyObject</c> (<c>lib/softoken/pkcs11.c</c>) checks each template attribute only
+    /// against <c>sftk_modifyType</c>, and the copy only for <c>CKA_SENSITIVE</c>, so nothing weighs <c>CKA_PRIVATE</c> against
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c>. Current NSS and 3.51 (the v2.40 leg) both make the copy.
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c> "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a
+    /// copy template value "incompatible with other existing attributes of the object" fails with
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c>, creating nothing (§5.7.2)
+    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Not yet reported upstream.
+    /// NssQuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool NssRefusesAPublicAlwaysAuthenticateCopy = false;
 }
 
 /// <summary>xUnit collection definition for the NSS softoken backend.</summary>

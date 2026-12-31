@@ -554,6 +554,19 @@ public sealed partial class KryopticBackendFixture : IPkcs11Backend, IDisposable
     /// data encrypted that way cannot be recovered.
     /// </summary>
     public const bool KryopticEncryptsACbcPadPartInPlace = false;
+
+    /// <summary>
+    /// False while <c>C_CopyObject</c> of a private key with <c>CKA_ALWAYS_AUTHENTICATE = TRUE</c>, with the template
+    /// <c>{ CKA_PRIVATE = FALSE }</c>, answers <c>CKR_OK</c> and makes a public, always-authenticate copy:
+    /// <c>ObjectFactory::default_copy</c> (<c>src/object/factory.rs</c>) applies <c>CKA_PRIVATE</c>, an
+    /// attribute flagged <c>ChangeOnCopy</c>, without weighing it against the key's <c>CKA_ALWAYS_AUTHENTICATE</c>.
+    /// <c>CKA_ALWAYS_AUTHENTICATE</c> "may only be set to CK_TRUE when CKA_PRIVATE is also CK_TRUE" (PKCS#11 v3.2 §4.10), and a
+    /// copy template value "incompatible with other existing attributes of the object" fails with
+    /// <c>CKR_TEMPLATE_INCONSISTENT</c>, creating nothing (§5.7.2)
+    /// (ObjectConformanceTestCases.Assert_CopyObject_AlwaysAuthenticateToPublic_IsRefused). Not yet reported upstream.
+    /// KryopticQuirkTests.PublicAlwaysAuthenticateCopy_QuirkStillPresent fails once it is fixed.
+    /// </summary>
+    public const bool KryopticRefusesAPublicAlwaysAuthenticateCopy = false;
 }
 
 /// <summary>xUnit collection definition for the Kryoptic backend.</summary>
