@@ -142,4 +142,7 @@ public sealed class ECDsaPkcs11Tests_BouncyHsm(BouncyHsmBackendFixture backend)
     [InlineData(28)]
     [InlineData(32)]
     public void P521_SignHash_ShortDigest_InteroperatesWithBcl(int digestLength) => ECDsaPkcs11TestCases.Assert_P521_SignHash_ShortDigest_InteroperatesWithBcl(_backend, digestLength);
+
+    [Fact(SkipUnless = nameof(BouncyHsmBackendFixture.BouncyHsmAvailable), SkipType = typeof(BouncyHsmBackendFixture), Skip = "Requires " + nameof(BouncyHsmBackendFixture.BouncyHsmAvailable))]
+    public void EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl() => ECDsaPkcs11TestCases.Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(_backend);
 }

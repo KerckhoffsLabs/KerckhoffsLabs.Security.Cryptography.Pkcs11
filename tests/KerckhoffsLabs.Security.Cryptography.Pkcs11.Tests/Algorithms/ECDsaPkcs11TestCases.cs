@@ -167,11 +167,8 @@ internal static class ECDsaPkcs11TestCases
 
     // SHA-224 ECDSA signing maps to CKM_ECDSA_SHA224, gated like SHA-1 (no BCL HashAlgorithmName
     // constant, no benefit over SHA-256), so it requires the AllowInsecure policy. Uses the span TrySignData /
-    // VerifyData(ReadOnlySpan, …) overloads deliberately: the byte[] SignData(HashAlgorithmName) /
-    // VerifyData(byte[],...) convenience overloads do NOT reach ECDsaPkcs11's own overrides at all —
-    // confirmed empirically (not assumed): the BCL's ECDsa base class pre-hashes via the protected
-    // HashData hook, which throws CryptographicException("'SHA224' is not a known hash algorithm")
-    // before this class's code ever runs, on every backend. See the class remarks on ECDsaPkcs11.
+    // VerifyData(ReadOnlySpan, …) overloads; every array and span overload takes the same on-token path
+    // (Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl).
     internal static void Assert_TrySignData_Sha224_UnderAllowInsecure_RoundTrips(IPkcs11Backend backend, string curve)
     {
         backend.RequireMechanisms(CKM.CKM_ECDSA_SHA224);
@@ -218,9 +215,9 @@ internal static class ECDsaPkcs11TestCases
         _ => throw new ArgumentOutOfRangeException(nameof(hash), hash.Name, "Not a SHA-3 hash."),
     };
 
-    // TrySignData and VerifyData(span) sign and verify with the combined CKM_ECDSA_SHA3_* where the token
-    // has it, or hash with the BCL's SHA-3 before raw CKM_ECDSA; the byte[] overloads always hash with the
-    // BCL's. Returns whether the BCL has the hash, which the byte[] overloads need.
+    // Every array and span overload signs and verifies with the combined CKM_ECDSA_SHA3_* where the token has
+    // it, or hashes with the BCL's SHA-3 before raw CKM_ECDSA. Returns whether the BCL has the hash, which the
+    // BCL's own cross-check needs.
     private static bool RequireSha3(IPkcs11Backend backend, HashAlgorithmName hash)
     {
         bool bcl = BclSupports(hash);
@@ -243,20 +240,17 @@ internal static class ECDsaPkcs11TestCases
 
             byte[] destination = new byte[256];
             Assert.True(ec.TrySignData(data, destination, hash, out int written));
-            List<byte[]> signatures = [destination[..written]];
-            if (bcl)
-                signatures.AddRange([ec.SignData(data, hash), ec.SignData(data, 0, data.Length, hash)]);
+            List<byte[]> signatures = [destination[..written], ec.SignData(data, hash), ec.SignData(data, 0, data.Length, hash)];
 
             using var bclEc = bcl ? ECDsa.Create(ec.ExportParameters(includePrivateParameters: false)) : null;
             foreach (byte[] sig in signatures)
             {
                 Assert.True(ec.VerifyData(data.AsSpan(), sig, hash));
                 Assert.False(ec.VerifyData(tampered.AsSpan(), sig, hash));
-                if (bclEc is null)
-                    continue;
                 Assert.True(ec.VerifyData(data, sig, hash));
                 Assert.False(ec.VerifyData(tampered, sig, hash));
-                Assert.True(bclEc.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+                if (bclEc is not null)
+                    Assert.True(bclEc.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
             }
         });
     }
@@ -881,4 +875,142 @@ internal static class ECDsaPkcs11TestCases
 
     internal static void Assert_SignHash_NeverRepeatsItsNonce(IPkcs11Backend backend) =>
         WithEcDsa(backend, "P-256", (ec, _) => AssertNoNonceRepeats(ec.SignHash, i => SHA256.HashData(BitConverter.GetBytes(i))));
+
+    // === Every data overload, in both formats ==============================
+
+    internal static readonly DSASignatureFormat[] BothFormats =
+        [DSASignatureFormat.IeeeP1363FixedFieldConcatenation, DSASignatureFormat.Rfc3279DerSequence];
+
+    /// <summary>
+    /// Signs <paramref name="data"/> through every public <see cref="ECDsa"/> overload that takes the message as
+    /// an array or a span: each overload's name, the format its signature is in, and the signature. The
+    /// offset/count overloads sign the data from inside a longer buffer.
+    /// </summary>
+    internal static List<(string Overload, DSASignatureFormat Format, byte[] Signature)> SignEveryWay(ECDsa ec, byte[] data, HashAlgorithmName hash)
+    {
+        const DSASignatureFormat P1363 = DSASignatureFormat.IeeeP1363FixedFieldConcatenation;
+        byte[] padded = [0xA5, .. data, 0x5A];
+        byte[] destination = new byte[512];
+        List<(string, DSASignatureFormat, byte[])> signatures =
+        [
+            ("SignData(byte[], h)", P1363, ec.SignData(data, hash)),
+            ("SignData(byte[], int, int, h)", P1363, ec.SignData(padded, 1, data.Length, hash)),
+            ("SignData(ReadOnlySpan, h)", P1363, ec.SignData((ReadOnlySpan<byte>)data, hash)),
+            ("SignData(ReadOnlySpan, Span, h)", P1363, destination[..ec.SignData(data, destination, hash)]),
+            ("TrySignData(ReadOnlySpan, Span, h)", P1363, ec.TrySignData(data, destination, hash, out int written) ? destination[..written] : []),
+        ];
+        foreach (DSASignatureFormat format in BothFormats)
+        {
+            signatures.Add(($"SignData(byte[], h, {format})", format, ec.SignData(data, hash, format)));
+            signatures.Add(($"SignData(byte[], int, int, h, {format})", format, ec.SignData(padded, 1, data.Length, hash, format)));
+            signatures.Add(($"SignData(ReadOnlySpan, h, {format})", format, ec.SignData((ReadOnlySpan<byte>)data, hash, format)));
+            signatures.Add(($"SignData(ReadOnlySpan, Span, h, {format})", format, destination[..ec.SignData(data, destination, hash, format)]));
+            signatures.Add(($"TrySignData(ReadOnlySpan, Span, h, {format})", format,
+                ec.TrySignData(data, destination, hash, format, out written) ? destination[..written] : []));
+        }
+        return signatures;
+    }
+
+    /// <summary>
+    /// Verifies <paramref name="signature"/>, in <paramref name="format"/>, through every public <see cref="ECDsa"/>
+    /// overload that takes the message as an array or a span and accepts that format: each overload's name and
+    /// its verdict.
+    /// </summary>
+    internal static List<(string Overload, bool Verified)> VerifyEveryWay(ECDsa ec, byte[] data, byte[] signature, HashAlgorithmName hash, DSASignatureFormat format)
+    {
+        byte[] padded = [0xA5, .. data, 0x5A];
+        List<(string, bool)> verdicts =
+        [
+            ($"VerifyData(byte[], byte[], h, {format})", ec.VerifyData(data, signature, hash, format)),
+            ($"VerifyData(byte[], int, int, byte[], h, {format})", ec.VerifyData(padded, 1, data.Length, signature, hash, format)),
+            ($"VerifyData(ReadOnlySpan, ReadOnlySpan, h, {format})", ec.VerifyData((ReadOnlySpan<byte>)data, signature, hash, format)),
+        ];
+        if (format == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
+        {
+            verdicts.Add(("VerifyData(byte[], byte[], h)", ec.VerifyData(data, signature, hash)));
+            verdicts.Add(("VerifyData(byte[], int, int, byte[], h)", ec.VerifyData(padded, 1, data.Length, signature, hash)));
+            verdicts.Add(("VerifyData(ReadOnlySpan, ReadOnlySpan, h)", ec.VerifyData((ReadOnlySpan<byte>)data, (ReadOnlySpan<byte>)signature, hash)));
+        }
+        return verdicts;
+    }
+
+    // CKA_ALLOWED_MECHANISMS as the token reads it: a CK_ULONG array, at the platform's width.
+    internal static byte[] AllowedMechanisms(params CKM[] mechanisms)
+        => [.. mechanisms.SelectMany(m => BitConverter.GetBytes((ulong)m).AsSpan(0, KerckhoffsLabs.Security.Cryptography.Pkcs11.Native.UnmanagedMemory.NativeULongSize).ToArray())];
+
+    /// <summary>
+    /// Every <c>SignData</c>, <c>TrySignData</c> and <c>VerifyData</c> overload that takes the message as an array
+    /// or a span, in both signature formats, signs and verifies with a P-256 key whose CKA_ALLOWED_MECHANISMS names
+    /// only <c>CKM_ECDSA_SHA256</c> (PKCS#11 v3.2 §4.8): the adapter sends each one to the token's combined
+    /// mechanism, so a token that enforces the list refuses none of them, where it would refuse raw
+    /// <c>CKM_ECDSA</c> over a host-computed digest (§5.1.6, <c>CKR_KEY_FUNCTION_NOT_PERMITTED</c>). Every
+    /// signature verifies under the BCL from the exported public key in its own format and through every verify
+    /// overload of that format; a tampered message does not. On a module that refuses the list on a public key
+    /// only the private key carries it, and on one that refuses it on an EC key at all neither does.
+    /// </summary>
+    internal static void Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_EC_KEY_PAIR_GEN, CKM.CKM_ECDSA_SHA256);
+        HashAlgorithmName hash = HashAlgorithmName.SHA256;
+
+        using var session = OpenSession(backend);
+        string label = $"ec-dispatch-{Guid.NewGuid():N}";
+        byte[] id = TestKeys.IdFor(label);
+        byte[] allowed = AllowedMechanisms(CKM.CKM_ECDSA_SHA256);
+        // The list on both keys; then, for a module that refuses it on a public key, on the private key alone,
+        // which is the one whose use matters most; then, for one that refuses it on an EC key at all
+        // (wolfPKCS11), on neither, where the case still checks every overload against the BCL.
+        Pkcs11Key? generated = null;
+        foreach ((bool onPublicKey, bool onPrivateKey) in ((bool, bool)[])[(true, true), (false, true), (false, false)])
+        {
+            using var pubBuilder = ObjectTemplate.ForPublicKey(CKK.CKK_EC).Label(label).Id(id).Verify().EcParams(TestKeys.EcP256Oid);
+            using var privBuilder = ObjectTemplate.ForPrivateKey(CKK.CKK_EC).Label(label).Id(id).Sign();
+            if (onPublicKey)
+                pubBuilder.Attribute(CKA.CKA_ALLOWED_MECHANISMS, allowed);
+            if (onPrivateKey)
+                privBuilder.Attribute(CKA.CKA_ALLOWED_MECHANISMS, allowed);
+            using var pubTpl = pubBuilder.Build();
+            using var privTpl = privBuilder.Build();
+            try
+            {
+                generated = session.GenerateKeyPair(new Mechanism(CKM.CKM_EC_KEY_PAIR_GEN), pubTpl, privTpl);
+                break;
+            }
+            catch (Pkcs11Exception) when (onPrivateKey)
+            {
+                // Try with fewer lists.
+            }
+        }
+        Assert.NotNull(generated);
+
+        using var key = generated;
+        try
+        {
+            using var ec = new ECDsaPkcs11(key);
+            using var bcl = ECDsa.Create(ec.ExportParameters(includePrivateParameters: false));
+            byte[] data = Encoding.UTF8.GetBytes("every overload signs on the token");
+            byte[] tampered = [.. data];
+            tampered[0] ^= 0xFF;
+
+            foreach ((string overload, DSASignatureFormat format, byte[] signature) in SignEveryWay(ec, data, hash))
+            {
+                Assert.True(bcl.VerifyData(data, signature, hash, format), $"The BCL does not verify {overload}'s signature.");
+                foreach ((string verifier, bool verified) in VerifyEveryWay(ec, data, signature, hash, format))
+                    Assert.True(verified, $"{verifier} does not verify {overload}'s signature.");
+                foreach ((string verifier, bool verified) in VerifyEveryWay(ec, tampered, signature, hash, format))
+                    Assert.False(verified, $"{verifier} verifies {overload}'s signature over a tampered message.");
+            }
+        }
+        finally
+        {
+            try
+            {
+                key.Destroy();
+            }
+            catch (Pkcs11Exception ex)
+            {
+                TestContext.Current.SendDiagnosticMessage($"Cleanup could not destroy the key pair: {ex.Message}");
+            }
+        }
+    }
 }

@@ -16,15 +16,16 @@ namespace KerckhoffsLabs.Security.Cryptography.Pkcs11.Algorithms;
 /// <remarks>
 /// <para>
 /// Subclasses <see cref="DSA"/> so callers can pass this instance anywhere a BCL <c>DSA</c> is
-/// accepted. Signing forwards the full message to the combined <c>CKM_DSA_SHA*</c> mechanism so the
-/// token hashes and signs in one <c>C_Sign</c> call; if the token lacks the combined mechanism it
-/// falls back to hashing on the managed side and signing the digest with raw <c>CKM_DSA</c>. Both
-/// produce IEEE P1363 (r‖s) signatures, matching the BCL default — the base class converts to the
-/// DER format on request via the <c>DSASignatureFormat</c> overloads. Verification with a
-/// <c>DSASignatureFormat</c> converts a DER signature to r‖s here, sizing it from the key's
-/// <c>CKA_SUBPRIME</c>, and verifies it with raw <c>CKM_DSA</c>. The BCL has no SHA-224, so wherever a
-/// message is hashed before raw <c>CKM_DSA</c>, a SHA-224 digest is computed on the token with
-/// <c>CKM_SHA224</c> when the token offers it; without it, SHA-224 fails there as it does for the BCL's DSA.
+/// accepted. Every <c>SignData</c>, <c>TrySignData</c> and <c>VerifyData</c> overload that takes the message as
+/// an array or a span, in either <see cref="DSASignatureFormat"/>, forwards the full message to the combined
+/// <c>CKM_DSA_SHA*</c> mechanism, so the token hashes and signs it in one <c>C_Sign</c> call, when the token lists
+/// it for <c>CKF_SIGN</c> or <c>CKF_VERIFY</c>; otherwise the message is hashed on the managed side and the digest
+/// signed with raw <c>CKM_DSA</c>. The <see cref="Stream"/> overloads always hash on the managed side, as
+/// <c>C_Sign</c> takes the message in one part. The token signs in IEEE P1363 (r‖s), the BCL default; a DER
+/// signature is converted from and to it here, sizing r and s from the key's <c>CKA_SUBPRIME</c> when verifying.
+/// The BCL has no SHA-224, so wherever a message is hashed before raw <c>CKM_DSA</c>, a SHA-224 digest is computed
+/// on the token with <c>CKM_SHA224</c> when the token offers it; without it, SHA-224 fails there as it does for
+/// the BCL's DSA.
 /// </para>
 /// <para>
 /// Note: NIST FIPS 186-5 (2023) disallows DSA for signature generation; this adapter is for interop
@@ -68,6 +69,9 @@ public sealed class DSAPkcs11 : DSA
 {
     private readonly Pkcs11Key _key;
 
+    // The on-token path of every array and span sign and verify overload.
+    private readonly DssDataSigner _signer;
+
     // q's length in bytes, read from the public-key object on first use; 0 until then, which no key's q is.
     // Read and written with Volatile, so a thread racing the first write sees either 0 or the whole length.
     private int _subprimeLength;
@@ -85,6 +89,8 @@ public sealed class DSAPkcs11 : DSA
         if (key.KeyType != CKK.CKK_DSA)
             throw new ArgumentException($"Expected a DSA key, got {key.KeyType}.", nameof(key));
         _key = key;
+        // No fixed signature length: r‖s is twice q's length, and q is read from the public-key object.
+        _signer = new DssDataSigner(key, Pkcs11MechanismMap.DsaSign, CKM.CKM_DSA, 0, HashOnHost);
 
         // Reflect the token key's real prime-modulus size. Best-effort: the DSA base constructor
         // leaves KeySize=0 (via KeySizeValue), which we keep if the token doesn't expose CKA_PRIME —
@@ -139,7 +145,7 @@ public sealed class DSAPkcs11 : DSA
         return VerifyIeeeP1363(mech, rgbHash, rgbSignature);
     }
 
-    // Every verification with a DSASignatureFormat ends here. The base class sizes q through
+    // Every verification with a DSASignatureFormat ends in VerifyFormatted, through here for a digest. The base class sizes q through
     // ExportParameters(false) inside a catch of CryptographicException, which would turn a token error
     // (Pkcs11Exception) into false without ever reaching C_Verify; this reads q the same way and lets the
     // token's errors through.
@@ -149,17 +155,21 @@ public sealed class DSAPkcs11 : DSA
     /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when the key has no public-key object; <see cref="CKR.CKR_ATTRIBUTE_VALUE_INVALID"/> when its q is zero; otherwise propagated from reading the public key, as <see cref="ExportParameters(bool)"/> does, or from the underlying <c>C_Verify</c> call.</exception>
     protected override bool VerifySignatureCore(
         ReadOnlySpan<byte> hash, ReadOnlySpan<byte> signature, DSASignatureFormat signatureFormat)
+        => VerifyFormatted(new Mechanism(CKM.CKM_DSA), hash, signature, signatureFormat);
+
+    // Verifies a signature in either format with the mechanism, over its input: a digest for raw CKM_DSA, the
+    // message for a combined CKM_DSA_SHA* one.
+    private bool VerifyFormatted(Mechanism mechanism, ReadOnlySpan<byte> input, ReadOnlySpan<byte> signature, DSASignatureFormat signatureFormat)
     {
-        var mech = new Mechanism(CKM.CKM_DSA);
         switch (signatureFormat)
         {
             case DSASignatureFormat.IeeeP1363FixedFieldConcatenation:
-                return VerifyIeeeP1363(mech, hash, signature);
+                return VerifyIeeeP1363(mechanism, input, signature);
             case DSASignatureFormat.Rfc3279DerSequence:
                 // A malformed signature does not verify, as for the BCL's own conversion.
-                _key.Session.EnforcePolicy(new MechanismUseRequest(mech, CryptoOperation.Verify));
+                _key.Session.EnforcePolicy(new MechanismUseRequest(mechanism, CryptoOperation.Verify));
                 byte[]? ieee = DssSignatureEncoding.DerToIeeeP1363(signature, GetSubprimeLength());
-                return ieee is not null ? _key.Verify(mech, hash, ieee) : DoesNotVerify();
+                return ieee is not null ? _key.Verify(mechanism, input, ieee) : DoesNotVerify();
             default:
                 // The public overloads reject an unknown format before reaching here; as DSAOpenSsl.
                 throw new CryptographicException($"Unknown signature format '{signatureFormat}'.");
@@ -204,81 +214,108 @@ public sealed class DSAPkcs11 : DSA
     }
 
     // -----------------------------------------------------------------------
-    // Sign / verify data — combined on-token hash+sign (CKM_DSA_SHA*)
+    // Sign / verify data — every overload goes through one on-token path
     // -----------------------------------------------------------------------
+    //
+    // The BCL routes its SignData, TrySignData and VerifyData overloads through SignData(byte[], int, int, …)
+    // (which SignData(byte[], …) calls), TrySignData(ReadOnlySpan, …), SignDataCore(ReadOnlySpan, …) and
+    // TrySignDataCore (every DSASignatureFormat overload); VerifyData(byte[], int, int, …) (which
+    // VerifyData(byte[], byte[], …) calls), VerifyData(ReadOnlySpan, …) and VerifyDataCore(ReadOnlySpan, …).
+    // Left to the base class, each hashes on the host and signs the digest with raw CKM_DSA. Overriding all of
+    // them sends the message to the token whichever overload a caller picks.
 
     /// <inheritdoc/>
-    /// <exception cref="NotSupportedException">Thrown if <paramref name="hashAlgorithm"/> is not one of SHA-1/224/256/384/512.</exception>
+    /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="data"/> is <see langword="null"/>, or <paramref name="hashAlgorithm"/> has no name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="offset"/> or <paramref name="count"/> is negative or outside the bounds of <paramref name="data"/>.</exception>
+    /// <exception cref="NotSupportedException">Thrown if <paramref name="hashAlgorithm"/> is not one of SHA-1/224/256/384/512, or is SHA-224 on a token with neither <c>CKM_DSA_SHA224</c> nor the <c>CKM_SHA224</c> digest.</exception>
+    /// <exception cref="CryptoPolicyViolationException">Thrown unless the wrapped key's session's <see cref="Pkcs11Session.Policy"/> permits it: every <c>CKM_DSA</c> mechanism is gated.</exception>
+    /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Sign</c> call.</exception>
+    public override byte[] SignData(byte[] data, int offset, int count, HashAlgorithmName hashAlgorithm)
+    {
+        ReadOnlySpan<byte> message = DssDataSigner.Slice(data, offset, count, hashAlgorithm);
+        return _signer.Sign(message, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The message goes to the token whole, to be hashed and signed by the combined <c>CKM_DSA_SHA*</c>
+    /// mechanism when the token lists it for signing; otherwise it is hashed here and the digest signed with raw
+    /// <c>CKM_DSA</c>. Every <c>SignData</c> and <c>TrySignData</c> overload that takes the message as an array
+    /// or a span signs this way.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="hashAlgorithm"/> has no name.</exception>
+    /// <exception cref="NotSupportedException">Thrown if <paramref name="hashAlgorithm"/> is not one of SHA-1/224/256/384/512, or is SHA-224 on a token with neither <c>CKM_DSA_SHA224</c> nor the <c>CKM_SHA224</c> digest.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown unless the wrapped key's session's <see cref="Pkcs11Session.Policy"/> permits it: every <c>CKM_DSA</c> mechanism is gated.</exception>
     /// <exception cref="Pkcs11Exception">Propagated from the underlying <c>C_Sign</c> call.</exception>
     public override bool TrySignData(
         ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, out int bytesWritten)
     {
-        // No size check before signing: r‖s is twice q's length, and q is read from the token.
-        Mechanism combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
-        if (_key.SupportsMechanism(combined.Type))
-            return SignatureSpan.TrySign(_key, combined, data, destination, out bytesWritten);
-        byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Sign);
-        return SignatureSpan.TrySign(_key, new Mechanism(CKM.CKM_DSA), hash, destination, out bytesWritten);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
+        return _signer.TrySign(data, destination, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out bytesWritten);
     }
 
     /// <inheritdoc/>
+    /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
+    protected override byte[] SignDataCore(ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
+        => _signer.Sign(data, hashAlgorithm, signatureFormat);
+
+    /// <inheritdoc/>
+    /// <remarks>Signs on the token as <see cref="TrySignData(ReadOnlySpan{byte}, Span{byte}, HashAlgorithmName, out int)"/> does.</remarks>
+    protected override bool TrySignDataCore(
+        ReadOnlySpan<byte> data, Span<byte> destination, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat, out int bytesWritten)
+        => _signer.TrySign(data, destination, hashAlgorithm, signatureFormat, out bytesWritten);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The message goes to the token whole, to be hashed and verified by the combined <c>CKM_DSA_SHA*</c>
+    /// mechanism when the token lists it for verification; otherwise it is hashed here and the digest verified
+    /// with raw <c>CKM_DSA</c>. Every <c>VerifyData</c> overload that takes the message as an array or a span
+    /// verifies this way.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="hashAlgorithm"/> has no name.</exception>
     /// <exception cref="NotSupportedException">Thrown if <paramref name="hashAlgorithm"/> is not one of SHA-1/224/256/384/512.</exception>
     /// <exception cref="CryptoPolicyViolationException">Thrown unless the wrapped key's session's <see cref="Pkcs11Session.Policy"/> permits it: every <c>CKM_DSA</c> mechanism is gated.</exception>
     /// <exception cref="Pkcs11Exception"><see cref="CKR.CKR_OBJECT_HANDLE_INVALID"/> when the key has no public-key object; <see cref="CKR.CKR_ATTRIBUTE_VALUE_INVALID"/> when its q is zero; otherwise propagated from reading the public key, as <see cref="ExportParameters(bool)"/> does, or from the underlying <c>C_Verify</c> call.</exception>
     public override bool VerifyData(
         ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm)
     {
-        var combined = Pkcs11MechanismMap.DsaSign(hashAlgorithm);
-        if (_key.SupportsMechanism(combined.Type))
-            return VerifyIeeeP1363(combined, data, signature);
-
-        byte[] hash = HashData(hashAlgorithm, data, CryptoOperation.Verify);
-        var raw = new Mechanism(CKM.CKM_DSA);
-        return VerifyIeeeP1363(raw, hash, signature);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
+        return VerifyDataOnToken(data, signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
-    // The BCL routes these verification overloads through the protected HashData overrides, which are
-    // shared with the signing ones and cannot tell which direction called them. Overriding them here lets
-    // the hash be judged as a verification. The hashing and the digest verification are otherwise
-    // exactly what the base class does.
-
     /// <inheritdoc/>
-    /// <exception cref="CryptoPolicyViolationException">Thrown unless the wrapped key's session's <see cref="Pkcs11Session.Policy"/> permits <paramref name="hashAlgorithm"/> and <c>CKM_DSA</c> for verification.</exception>
+    /// <remarks>Verifies on the token as <see cref="VerifyData(ReadOnlySpan{byte}, ReadOnlySpan{byte}, HashAlgorithmName)"/> does.</remarks>
+    /// <exception cref="CryptoPolicyViolationException">Thrown unless the wrapped key's session's <see cref="Pkcs11Session.Policy"/> permits <paramref name="hashAlgorithm"/> and the mechanism for verification.</exception>
     public override bool VerifyData(byte[] data, int offset, int count, byte[] signature, HashAlgorithmName hashAlgorithm)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, data.Length);
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, data.Length - offset);
-        ArgumentNullException.ThrowIfNull(signature);
-        ThrowIfNoHashName(hashAlgorithm);
-
-        GuardHash(hashAlgorithm, CryptoOperation.Verify);
-        return VerifySignature(HashArray(data, offset, count, hashAlgorithm), signature);
+        ReadOnlySpan<byte> message = DssDataSigner.Slice(data, offset, count, signature, hashAlgorithm);
+        return VerifyDataOnToken(message, signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
+    // The Stream overloads hash on the host, since the token's C_Sign takes the message in one part, and sign
+    // or verify the digest with raw CKM_DSA. Verification hashes here, so that the hash is judged as a
+    // verification; the protected HashData overrides below are shared with signing and cannot tell which
+    // direction called them.
+
     /// <inheritdoc/>
+    /// <remarks>Hashes the stream on the host and verifies the digest with raw <c>CKM_DSA</c>.</remarks>
     /// <exception cref="CryptoPolicyViolationException">Thrown unless the wrapped key's session's <see cref="Pkcs11Session.Policy"/> permits <paramref name="hashAlgorithm"/> and <c>CKM_DSA</c> for verification.</exception>
     public override bool VerifyData(Stream data, byte[] signature, HashAlgorithmName hashAlgorithm)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(signature);
-        ThrowIfNoHashName(hashAlgorithm);
+        DssDataSigner.ThrowIfNoHashName(hashAlgorithm);
 
         GuardHash(hashAlgorithm, CryptoOperation.Verify);
         return VerifySignature(HashStream(data, hashAlgorithm), signature);
     }
 
     /// <inheritdoc/>
+    /// <remarks>Verifies on the token as <see cref="VerifyData(ReadOnlySpan{byte}, ReadOnlySpan{byte}, HashAlgorithmName)"/> does; a DER signature is converted to r‖s as <see cref="VerifySignatureCore"/> converts it.</remarks>
     protected override bool VerifyDataCore(
         ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
-    {
-        GuardHash(hashAlgorithm, CryptoOperation.Verify);
-        byte[] buffer = data.ToArray();
-        return VerifySignatureCore(HashArray(buffer, 0, buffer.Length, hashAlgorithm), signature, signatureFormat);
-    }
+        => VerifyDataOnToken(data, signature, hashAlgorithm, signatureFormat);
 
     /// <inheritdoc/>
     protected override bool VerifyDataCore(
@@ -288,8 +325,18 @@ public sealed class DSAPkcs11 : DSA
         return VerifySignatureCore(HashStream(data, hashAlgorithm), signature, signatureFormat);
     }
 
-    // With every verification overload above hashing on its own, the base class reaches these two only
-    // from its signing overloads (SignData, TrySignData and SignDataCore, with or without a format).
+    private bool VerifyDataOnToken(
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, HashAlgorithmName hashAlgorithm, DSASignatureFormat signatureFormat)
+    {
+        DssDataSigner.ThrowIfUnknown(signatureFormat);
+        Mechanism mechanism = _signer.Choose(hashAlgorithm, data, CKF.CKF_VERIFY, CryptoOperation.Verify, out byte[]? hash);
+        return VerifyFormatted(mechanism, hash is null ? data : hash, signature, signatureFormat);
+    }
+
+    // With every array and span overload above signing on its own, and the Stream verification overloads
+    // hashing on their own, the base class reaches HashData(Stream) only from its Stream signing overloads
+    // (SignData(Stream, …), with or without a format), and HashData(byte[], …) not at all; it still puts the
+    // hash to the session's policy, as a signature's.
 
     /// <inheritdoc/>
     protected override byte[] HashData(byte[] data, int offset, int count, HashAlgorithmName hashAlgorithm)
@@ -341,24 +388,14 @@ public sealed class DSAPkcs11 : DSA
 
     // As the BCL: a missing name is an ArgumentNullException and an empty one an ArgumentException, both
     // naming hashAlgorithm rather than its Name.
-    private static void ThrowIfNoHashName(HashAlgorithmName hashAlgorithm)
-    {
-        if (hashAlgorithm.Name is null)
-            throw new ArgumentNullException(nameof(hashAlgorithm));
-        if (hashAlgorithm.Name.Length == 0)
-            throw new ArgumentException("The value cannot be an empty string.", nameof(hashAlgorithm));
-    }
-
-    //
-    // .NET has no SHA-224 through any API, so without the combined CKM_DSA_SHA224 mechanism a SHA-224
-    // digest is the token's CKM_SHA224, as for the base class's overloads above. A token with neither
-    // falls through to the NotSupportedException below rather than to a hand-rolled SHA-224 (same
-    // compression function as SHA-256, different IV, truncated output) that this adapter has no business
-    // owning.
-    private byte[] HashData(HashAlgorithmName hashAlgorithm, ReadOnlySpan<byte> data, CryptoOperation operation)
-    {
-        GuardHash(hashAlgorithm, operation);
-        return hashAlgorithm.Name switch
+    // The array and span overloads' hasher, for a token without the combined CKM_DSA_SHA* mechanism; the
+    // caller has put the hash to the session's policy. .NET has no SHA-224 through any API, so without the
+    // combined CKM_DSA_SHA224 mechanism a SHA-224 digest is the token's CKM_SHA224, as for the Stream overloads
+    // above. A token with neither falls through to the NotSupportedException below rather than to a hand-rolled
+    // SHA-224 (same compression function as SHA-256, different IV, truncated output) that this adapter has no
+    // business owning.
+    private byte[] HashOnHost(HashAlgorithmName hashAlgorithm, ReadOnlySpan<byte> data)
+        => hashAlgorithm.Name switch
         {
             "SHA1" => SHA1.HashData(data),
             "SHA224" when CanDigestOnToken(hashAlgorithm) => DigestOnToken(data),
@@ -367,7 +404,6 @@ public sealed class DSAPkcs11 : DSA
             "SHA512" => SHA512.HashData(data),
             _ => throw new NotSupportedException($"DSA does not support hash {hashAlgorithm.Name}."),
         };
-    }
 
     // -----------------------------------------------------------------------
     // Key material

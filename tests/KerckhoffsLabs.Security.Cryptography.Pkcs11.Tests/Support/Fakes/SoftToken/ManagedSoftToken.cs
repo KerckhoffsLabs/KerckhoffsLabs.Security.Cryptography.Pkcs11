@@ -63,6 +63,11 @@ internal sealed partial class ManagedSoftToken : FakeModule
     /// implements either way — lets tests exercise an adapter's path for a token that lacks it.</summary>
     public bool AdvertisesAesKeyWrapKwp { get; set; } = true;
 
+    /// <summary>Whether <c>C_GetMechanismList</c> lists the combined hash-and-sign <c>CKM_ECDSA_SHA256/384/512</c>
+    /// and <c>CKM_DSA_SHA256/384/512</c>, which the token implements either way. Off by default, so an adapter
+    /// takes its hash-then-raw-mechanism path; tests turn it on to see the adapter choose the combined one.</summary>
+    public bool AdvertisesCombinedSignatureMechanisms { get; set; }
+
     /// <summary>The <c>CKF_*</c> flags <c>C_GetMechanismInfo</c> reports for <c>CKM_AES_KEY_WRAP_KWP</c>.
     /// Encryption, decryption, wrap and unwrap by default; a token can list the mechanism for
     /// <c>C_WrapKey</c>/<c>C_UnwrapKey</c> only (Craton HSM does), which tests set here.</summary>
@@ -93,6 +98,9 @@ internal sealed partial class ManagedSoftToken : FakeModule
             CKM.CKM_SHA256_HMAC, CKM.CKM_SHA384_HMAC, CKM.CKM_SHA512_HMAC,
             .. (CKM[])(AdvertisesAesKeyWrapKwp ? [CKM.CKM_AES_KEY_WRAP_KWP] : []),
             .. (CKM[])(Sha224Digest is not null ? [CKM.CKM_SHA224] : []),
+            .. (CKM[])(AdvertisesCombinedSignatureMechanisms
+                ? [CKM.CKM_ECDSA_SHA256, CKM.CKM_ECDSA_SHA384, CKM.CKM_ECDSA_SHA512, CKM.CKM_DSA_SHA256, CKM.CKM_DSA_SHA384, CKM.CKM_DSA_SHA512]
+                : []),
         ];
         if (mechanismList.IsNull) { count = (NativeCULong)mechs.Length; return CKR.CKR_OK; }
         if (mechanismList.Span.Length < mechs.Length) { count = (NativeCULong)mechs.Length; return CKR.CKR_BUFFER_TOO_SMALL; }

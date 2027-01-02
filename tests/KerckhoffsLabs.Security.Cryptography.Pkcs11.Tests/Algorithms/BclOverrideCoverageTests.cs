@@ -75,8 +75,18 @@ public sealed class BclOverrideCoverageTests
         "Hashes through the HashData override, which applies the session's hash policy, and signs or verifies with SignHash or VerifyHash, which the adapter overrides; the formats are converted around them.";
     private const string DsaThroughCreateSignature =
         "Signs or verifies with CreateSignature or VerifySignature, which the adapter overrides; the formats are converted around them.";
-    private const string DsaHashThroughOverride =
-        "Hashes through the HashData override, which puts the hash to the session's policy and computes SHA-224, which the BCL lacks, with the token's CKM_SHA224 digest when the token has it.";
+    private const string EcdsaSignOnToken =
+        "Validates and calls SignDataCore or TrySignDataCore, which the adapter overrides to sign the message on the token: with the combined CKM_ECDSA_* mechanism where the token lists it for signing, else over a host digest with raw CKM_ECDSA, converting to DER on request.";
+    private const string EcdsaVerifyOnToken =
+        "Validates and calls VerifyDataCore, which the adapter overrides to verify the message on the token: with the combined CKM_ECDSA_* mechanism where the token lists it for verification, else over a host digest with raw CKM_ECDSA, converting a DER signature to r‖s sized from the group order.";
+    private const string EcdsaHashUnreached =
+        "Reached only from the base class's array and span SignData, TrySignData and VerifyData paths, which the adapter overrides, so no ECDsaPkcs11 path hashes here.";
+    private const string DsaSignOnToken =
+        "Validates and calls SignDataCore or TrySignDataCore, which the adapter overrides to sign the message on the token: with the combined CKM_DSA_SHA* mechanism where the token lists it for signing, else over a host digest with raw CKM_DSA, converting to DER on request.";
+    private const string DsaVerifyOnToken =
+        "Validates and calls VerifyDataCore, which the adapter overrides to verify the message on the token: with the combined CKM_DSA_SHA* mechanism where the token lists it for verification, else over a host digest with raw CKM_DSA, converting a DER signature to r‖s sized from CKA_SUBPRIME.";
+    private const string DsaHashUnreached =
+        "Reached only from the base class's array and span SignData, TrySignData and VerifyData paths, which the adapter overrides, so no DSAPkcs11 path hashes here.";
     private const string DsaVerifyThroughCore =
         "Ends in VerifySignatureCore, through the VerifyDataCore overrides where it hashes; the adapter overrides it to verify with CKM_DSA on the token, converting a DER signature to r‖s sized from CKA_SUBPRIME, so a token error propagates rather than reading as false.";
     private const string DsaMaxSignatureSizeNeedsPublicObject =
@@ -194,13 +204,11 @@ public sealed class BclOverrideCoverageTests
         ["DSA.ImportFromPem(ReadOnlySpan<Char>)"] = ImportRefused,
         ["DSA.ImportPkcs8PrivateKey(ReadOnlySpan<Byte>, out Int32)"] = ImportRefused,
         ["DSA.ImportSubjectPublicKeyInfo(ReadOnlySpan<Byte>, out Int32)"] = ImportRefused,
-        ["DSA.SignData(Byte[], HashAlgorithmName)"] = DsaThroughCreateSignature,
-        ["DSA.SignData(Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaThroughCreateSignature,
-        ["DSA.SignData(Byte[], Int32, Int32, HashAlgorithmName)"] = DsaThroughCreateSignature,
-        ["DSA.SignData(Byte[], Int32, Int32, HashAlgorithmName, DSASignatureFormat)"] = DsaThroughCreateSignature,
+        ["DSA.SignData(Byte[], HashAlgorithmName)"] = ForwardsToOverride,
+        ["DSA.SignData(Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaSignOnToken,
+        ["DSA.SignData(Byte[], Int32, Int32, HashAlgorithmName, DSASignatureFormat)"] = DsaSignOnToken,
         ["DSA.SignData(Stream, HashAlgorithmName)"] = DsaThroughCreateSignature,
         ["DSA.SignData(Stream, HashAlgorithmName, DSASignatureFormat)"] = DsaThroughCreateSignature,
-        ["DSA.SignDataCore(ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = DsaThroughCreateSignature,
         ["DSA.SignDataCore(Stream, HashAlgorithmName, DSASignatureFormat)"] = DsaThroughCreateSignature,
         ["DSA.ToXmlString(Boolean)"] = XmlThroughParameters,
         ["DSA.TryCreateSignature(ReadOnlySpan<Byte>, Span<Byte>, DSASignatureFormat, out Int32)"] = DsaThroughCreateSignature,
@@ -210,13 +218,12 @@ public sealed class BclOverrideCoverageTests
         ["DSA.TryExportEncryptedPkcs8PrivateKey(ReadOnlySpan<Char>, PbeParameters, Span<Byte>, out Int32)"] = PrivateExportRefused,
         ["DSA.TryExportPkcs8PrivateKey(Span<Byte>, out Int32)"] = PrivateExportRefused,
         ["DSA.TryExportSubjectPublicKeyInfo(Span<Byte>, out Int32)"] = PublicExport,
-        ["DSA.TryHashData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, out Int32)"] = DsaHashThroughOverride,
-        ["DSA.TrySignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat, out Int32)"] = DsaThroughCreateSignature,
-        ["DSA.TrySignDataCore(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat, out Int32)"] = DsaThroughCreateSignature,
+        ["DSA.TryHashData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, out Int32)"] = DsaHashUnreached,
+        ["DSA.TrySignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat, out Int32)"] = DsaSignOnToken,
         ["DSA.VerifyData(Byte[], Byte[], HashAlgorithmName)"] = ForwardsToOverride,
-        ["DSA.VerifyData(Byte[], Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyThroughCore,
-        ["DSA.VerifyData(Byte[], Int32, Int32, Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyThroughCore,
-        ["DSA.VerifyData(ReadOnlySpan<Byte>, ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyThroughCore,
+        ["DSA.VerifyData(Byte[], Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyOnToken,
+        ["DSA.VerifyData(Byte[], Int32, Int32, Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyOnToken,
+        ["DSA.VerifyData(ReadOnlySpan<Byte>, ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyOnToken,
         ["DSA.VerifyData(Stream, Byte[], HashAlgorithmName, DSASignatureFormat)"] = DsaVerifyThroughCore,
         ["DSA.VerifySignature(Byte[], Byte[], DSASignatureFormat)"] = DsaVerifyThroughCore,
         ["DSA.VerifySignature(ReadOnlySpan<Byte>, ReadOnlySpan<Byte>)"] = DsaThroughCreateSignature,
@@ -252,16 +259,14 @@ public sealed class BclOverrideCoverageTests
         ["static ECDsa.Create(ECParameters)"] = StaticFactory,
         ["static ECDsa.Create(String)"] = StaticFactory,
         ["ECDsa.FromXmlString(String)"] = NoEcXmlFormat,
-        ["ECDsa.SignData(Byte[], HashAlgorithmName)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(Byte[], Int32, Int32, HashAlgorithmName)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(Byte[], Int32, Int32, HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(ReadOnlySpan<Byte>, HashAlgorithmName)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
+        ["ECDsa.SignData(Byte[], HashAlgorithmName)"] = ForwardsToOverride,
+        ["ECDsa.SignData(Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaSignOnToken,
+        ["ECDsa.SignData(Byte[], Int32, Int32, HashAlgorithmName, DSASignatureFormat)"] = EcdsaSignOnToken,
+        ["ECDsa.SignData(ReadOnlySpan<Byte>, HashAlgorithmName)"] = EcdsaSignOnToken,
+        ["ECDsa.SignData(ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaSignOnToken,
+        ["ECDsa.SignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName)"] = EcdsaSignOnToken,
+        ["ECDsa.SignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaSignOnToken,
         ["ECDsa.SignData(Stream, HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
-        ["ECDsa.SignDataCore(ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
         ["ECDsa.SignHash(Byte[], DSASignatureFormat)"] = EcdsaThroughSignHash,
         ["ECDsa.SignHash(ReadOnlySpan<Byte>)"] = EcdsaThroughSignHash,
         ["ECDsa.SignHash(ReadOnlySpan<Byte>, DSASignatureFormat)"] = EcdsaThroughSignHash,
@@ -269,16 +274,15 @@ public sealed class BclOverrideCoverageTests
         ["ECDsa.SignHash(ReadOnlySpan<Byte>, Span<Byte>, DSASignatureFormat)"] = EcdsaThroughSignHash,
         ["ECDsa.SignHashCore(ReadOnlySpan<Byte>, DSASignatureFormat)"] = EcdsaThroughSignHash,
         ["ECDsa.ToXmlString(Boolean)"] = NoEcXmlFormat,
-        ["ECDsa.TryHashData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, out Int32)"] = EcdsaThroughSignHash,
-        ["ECDsa.TrySignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat, out Int32)"] = EcdsaThroughSignHash,
-        ["ECDsa.TrySignDataCore(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat, out Int32)"] = EcdsaThroughSignHash,
+        ["ECDsa.TryHashData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, out Int32)"] = EcdsaHashUnreached,
+        ["ECDsa.TrySignData(ReadOnlySpan<Byte>, Span<Byte>, HashAlgorithmName, DSASignatureFormat, out Int32)"] = EcdsaSignOnToken,
         ["ECDsa.TrySignHash(ReadOnlySpan<Byte>, Span<Byte>, DSASignatureFormat, out Int32)"] = EcdsaThroughSignHash,
         ["ECDsa.TrySignHash(ReadOnlySpan<Byte>, Span<Byte>, out Int32)"] = EcdsaThroughSignHash,
         ["ECDsa.TrySignHashCore(ReadOnlySpan<Byte>, Span<Byte>, DSASignatureFormat, out Int32)"] = EcdsaThroughSignHash,
         ["ECDsa.VerifyData(Byte[], Byte[], HashAlgorithmName)"] = ForwardsToOverride,
-        ["ECDsa.VerifyData(Byte[], Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
-        ["ECDsa.VerifyData(Byte[], Int32, Int32, Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
-        ["ECDsa.VerifyData(ReadOnlySpan<Byte>, ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
+        ["ECDsa.VerifyData(Byte[], Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaVerifyOnToken,
+        ["ECDsa.VerifyData(Byte[], Int32, Int32, Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaVerifyOnToken,
+        ["ECDsa.VerifyData(ReadOnlySpan<Byte>, ReadOnlySpan<Byte>, HashAlgorithmName, DSASignatureFormat)"] = EcdsaVerifyOnToken,
         ["ECDsa.VerifyData(Stream, Byte[], HashAlgorithmName)"] = EcdsaThroughSignHash,
         ["ECDsa.VerifyData(Stream, Byte[], HashAlgorithmName, DSASignatureFormat)"] = EcdsaThroughSignHash,
         ["ECDsa.VerifyHash(Byte[], Byte[], DSASignatureFormat)"] = EcdsaThroughSignHash,

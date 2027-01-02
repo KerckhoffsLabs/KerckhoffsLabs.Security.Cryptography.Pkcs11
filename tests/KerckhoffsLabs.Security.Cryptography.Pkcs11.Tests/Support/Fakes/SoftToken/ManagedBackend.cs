@@ -62,7 +62,11 @@ internal sealed class ManagedBackend : IPkcs11Backend, IDisposable
 
     public string LibraryPath => nameof(ManagedSoftToken);
 
-    public Pkcs11Library Library { get; } = ManagedToken.NewLibrary();
+    /// <summary>A backend over a new token, or over <paramref name="token"/>, which a test configures and
+    /// observes.</summary>
+    public ManagedBackend(ManagedSoftToken? token = null) => Library = (token ?? new ManagedSoftToken()).Load();
+
+    public Pkcs11Library Library { get; }
 
     public NativeCULong SlotId => (NativeCULong)Library.GetSlotList().First().SlotId.Value;
 

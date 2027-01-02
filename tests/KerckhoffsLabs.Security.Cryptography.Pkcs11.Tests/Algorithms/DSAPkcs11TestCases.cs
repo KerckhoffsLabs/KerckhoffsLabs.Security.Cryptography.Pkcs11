@@ -167,14 +167,9 @@ internal static class DSAPkcs11TestCases
         });
     }
 
-    // DSA.SignData(byte[], HashAlgorithmName) is a NON-virtual convenience overload with no Span-input
-    // counterpart returning byte[] — it never calls TrySignData, and passing byte[] arguments to
-    // VerifyData picks the non-virtual byte[] overload over the virtual span one DSAPkcs11 overrides.
-    // Assert_SignVerifyData_AcrossHashAlgorithms_RoundTrips above (byte[] arguments throughout) never
-    // exercises DSAPkcs11's own TrySignData / VerifyData override / SignDataInternal — only the base
-    // class's generic-hash-then-CreateSignature(hash) path. This drives the actual combined-mechanism
-    // code this adapter exists for, via TrySignData directly and VerifyData with arguments explicitly
-    // typed as ReadOnlySpan<byte> so the compiler picks the virtual overload.
+    // The span overloads, driven directly with arguments typed as ReadOnlySpan<byte>: TrySignData and the virtual
+    // VerifyData(ReadOnlySpan, …). Every array and span overload takes the same on-token path
+    // (Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl).
     internal static void Assert_TrySignData_VerifyDataSpan_RoundTrips_AndRejectsTampering(IPkcs11Backend backend, string hashName)
     {
         // Without CKM_DSA_SHA224 (NSS before 3.52 does not advertise it) the adapter hashes before raw
@@ -496,4 +491,129 @@ internal static class DSAPkcs11TestCases
 
     internal static void Assert_CreateSignature_NeverRepeatsItsNonce(IPkcs11Backend backend) =>
         WithDsa(backend, dsa => AssertNoNonceRepeats(dsa.CreateSignature, i => SHA256.HashData(BitConverter.GetBytes(i))));
+
+    // === Every data overload, in both formats ==============================
+
+    /// <summary>
+    /// Signs <paramref name="data"/> through every public <see cref="DSA"/> overload that takes the message as an
+    /// array or a span: each overload's name, the format its signature is in, and the signature. The offset/count
+    /// overloads sign the data from inside a longer buffer.
+    /// </summary>
+    internal static List<(string Overload, DSASignatureFormat Format, byte[] Signature)> SignEveryWay(DSA dsa, byte[] data, HashAlgorithmName hash)
+    {
+        const DSASignatureFormat P1363 = DSASignatureFormat.IeeeP1363FixedFieldConcatenation;
+        byte[] padded = [0xA5, .. data, 0x5A];
+        byte[] destination = new byte[512];
+        List<(string, DSASignatureFormat, byte[])> signatures =
+        [
+            ("SignData(byte[], h)", P1363, dsa.SignData(data, hash)),
+            ("SignData(byte[], int, int, h)", P1363, dsa.SignData(padded, 1, data.Length, hash)),
+            ("TrySignData(ReadOnlySpan, Span, h)", P1363, dsa.TrySignData(data, destination, hash, out int written) ? destination[..written] : []),
+        ];
+        foreach (DSASignatureFormat format in ECDsaPkcs11TestCases.BothFormats)
+        {
+            signatures.Add(($"SignData(byte[], h, {format})", format, dsa.SignData(data, hash, format)));
+            signatures.Add(($"SignData(byte[], int, int, h, {format})", format, dsa.SignData(padded, 1, data.Length, hash, format)));
+            signatures.Add(($"TrySignData(ReadOnlySpan, Span, h, {format})", format,
+                dsa.TrySignData(data, destination, hash, format, out written) ? destination[..written] : []));
+        }
+        return signatures;
+    }
+
+    /// <summary>
+    /// Verifies <paramref name="signature"/>, in <paramref name="format"/>, through every public <see cref="DSA"/>
+    /// overload that takes the message as an array or a span and accepts that format: each overload's name and its
+    /// verdict.
+    /// </summary>
+    internal static List<(string Overload, bool Verified)> VerifyEveryWay(DSA dsa, byte[] data, byte[] signature, HashAlgorithmName hash, DSASignatureFormat format)
+    {
+        byte[] padded = [0xA5, .. data, 0x5A];
+        List<(string, bool)> verdicts =
+        [
+            ($"VerifyData(byte[], byte[], h, {format})", dsa.VerifyData(data, signature, hash, format)),
+            ($"VerifyData(byte[], int, int, byte[], h, {format})", dsa.VerifyData(padded, 1, data.Length, signature, hash, format)),
+            ($"VerifyData(ReadOnlySpan, ReadOnlySpan, h, {format})", dsa.VerifyData((ReadOnlySpan<byte>)data, signature, hash, format)),
+        ];
+        if (format == DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
+        {
+            verdicts.Add(("VerifyData(byte[], byte[], h)", dsa.VerifyData(data, signature, hash)));
+            verdicts.Add(("VerifyData(byte[], int, int, byte[], h)", dsa.VerifyData(padded, 1, data.Length, signature, hash)));
+            verdicts.Add(("VerifyData(ReadOnlySpan, ReadOnlySpan, h)", dsa.VerifyData((ReadOnlySpan<byte>)data, (ReadOnlySpan<byte>)signature, hash)));
+        }
+        return verdicts;
+    }
+
+    /// <summary>
+    /// Every <c>SignData</c>, <c>TrySignData</c> and <c>VerifyData</c> overload that takes the message as an array
+    /// or a span, in both signature formats, signs and verifies with a DSA key whose CKA_ALLOWED_MECHANISMS names only
+    /// <c>CKM_DSA_SHA256</c> (PKCS#11 v3.2 §4.8): the adapter sends each one to the token's combined mechanism, so a
+    /// token that enforces the list refuses none of them, where it would refuse raw <c>CKM_DSA</c> over a
+    /// host-computed digest. Every signature verifies under the BCL from the exported public key in its own format,
+    /// where the platform's BCL has 2048-bit DSA, and through every verify overload of that format; a tampered
+    /// message does not. A module that refuses the list on a key skips.
+    /// </summary>
+    internal static void Assert_EveryDataOverload_InBothFormats_SignsOnTokenAndInteroperatesWithBcl(IPkcs11Backend backend)
+    {
+        backend.RequireMechanisms(CKM.CKM_DSA_KEY_PAIR_GEN, CKM.CKM_DSA, CKM.CKM_DSA_SHA256);
+        HashAlgorithmName hash = HashAlgorithmName.SHA256;
+
+        using var session = OpenSession(backend);
+        string label = $"dsa-dispatch-{Guid.NewGuid():N}";
+        byte[] id = TestKeys.IdFor(label);
+        byte[] allowed = ECDsaPkcs11TestCases.AllowedMechanisms(CKM.CKM_DSA_SHA256);
+        using var pubTpl = ObjectTemplate.ForPublicKey(CKK.CKK_DSA)
+            .Label(label).Id(id).Verify()
+            .Attribute(CKA.CKA_PRIME, P)
+            .Attribute(CKA.CKA_SUBPRIME, Q)
+            .Attribute(CKA.CKA_BASE, G)
+            .Attribute(CKA.CKA_ALLOWED_MECHANISMS, allowed)
+            .Build();
+        using var privTpl = ObjectTemplate.ForPrivateKey(CKK.CKK_DSA)
+            .Label(label).Id(id).Sign().Attribute(CKA.CKA_ALLOWED_MECHANISMS, allowed).Build();
+
+        using var insecure = session.UsePolicy(CryptoPolicy.AllowInsecure); // every CKM_DSA* is gated
+        Pkcs11Key generated;
+        try
+        {
+#pragma warning disable KLPKCS11009 // DSA key generation is the set-up under test
+            generated = session.GenerateKeyPair(new Mechanism(CKM.CKM_DSA_KEY_PAIR_GEN), pubTpl, privTpl);
+#pragma warning restore KLPKCS11009
+        }
+        catch (Pkcs11Exception ex)
+        {
+            Assert.Skip($"The module refuses a DSA key pair whose CKA_ALLOWED_MECHANISMS names CKM_DSA_SHA256 ({ex.ReturnValue}).");
+            return;
+        }
+
+        using var key = generated;
+        try
+        {
+            using var dsa = new DSAPkcs11(key);
+            using DSA? bcl = DsaSupported ? DSA.Create(dsa.ExportParameters(includePrivateParameters: false)) : null;
+            byte[] data = Encoding.UTF8.GetBytes("every overload signs on the token");
+            byte[] tampered = [.. data];
+            tampered[0] ^= 0xFF;
+
+            foreach ((string overload, DSASignatureFormat format, byte[] signature) in SignEveryWay(dsa, data, hash))
+            {
+                if (bcl is not null)
+                    Assert.True(bcl.VerifyData(data, signature, hash, format), $"The BCL does not verify {overload}'s signature.");
+                foreach ((string verifier, bool verified) in VerifyEveryWay(dsa, data, signature, hash, format))
+                    Assert.True(verified, $"{verifier} does not verify {overload}'s signature.");
+                foreach ((string verifier, bool verified) in VerifyEveryWay(dsa, tampered, signature, hash, format))
+                    Assert.False(verified, $"{verifier} verifies {overload}'s signature over a tampered message.");
+            }
+        }
+        finally
+        {
+            try
+            {
+                key.Destroy();
+            }
+            catch (Pkcs11Exception ex)
+            {
+                TestContext.Current.SendDiagnosticMessage($"Cleanup could not destroy the key pair: {ex.Message}");
+            }
+        }
+    }
 }

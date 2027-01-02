@@ -19,16 +19,23 @@ internal sealed partial class ManagedSoftToken
     /// signature or MAC is not the length the mechanism produces.</summary>
     public Func<byte[], byte[]>? SignatureOverride { get; set; }
 
+    /// <summary>The mechanism of every <c>C_SignInit</c> the token accepted, in order — lets tests see which
+    /// mechanism an adapter chose.</summary>
+    public List<CKM> SignInitMechanisms { get; } = [];
+
+    /// <summary>The mechanism of every <c>C_VerifyInit</c> the token accepted, in order.</summary>
+    public List<CKM> VerifyInitMechanisms { get; } = [];
+
     // PssHash: for CKM_RSA_PKCS_PSS, the hash its parameters name.
     private readonly record struct SignOp(ulong Mechanism, ulong Key, byte[] Context, HashAlgorithmName PssHash = default);
 
     protected override CKR C_SignInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key)
-        => InitSignOp(_signOps, (ulong)session, ref mechanism, (ulong)key);
+        => InitSignOp(_signOps, SignInitMechanisms, (ulong)session, ref mechanism, (ulong)key);
 
     protected override CKR C_VerifyInit(NativeCULong session, CK_MECHANISM mechanism, NativeCULong key)
-        => InitSignOp(_verifyOps, (ulong)session, ref mechanism, (ulong)key);
+        => InitSignOp(_verifyOps, VerifyInitMechanisms, (ulong)session, ref mechanism, (ulong)key);
 
-    private CKR InitSignOp(Dictionary<ulong, SignOp> store, ulong session, ref CK_MECHANISM mech, ulong key)
+    private CKR InitSignOp(Dictionary<ulong, SignOp> store, List<CKM> log, ulong session, ref CK_MECHANISM mech, ulong key)
     {
         var m = (CKM)(ulong)mech.Mechanism;
         if (!_sessions.Contains(session)) return CKR.CKR_SESSION_HANDLE_INVALID;
@@ -40,6 +47,7 @@ internal sealed partial class ManagedSoftToken
         if (m == CKM.CKM_RSA_PKCS_PSS && !TryReadPssHash(ref mech, out pssHash))
             return CKR.CKR_MECHANISM_PARAM_INVALID;
         store[session] = new SignOp((ulong)m, key, context, pssHash);
+        log.Add(m);
         return CKR.CKR_OK;
     }
 
